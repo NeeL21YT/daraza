@@ -146,6 +146,10 @@ private fun Overview(state: DashboardUiState) {
             }
         }
         StatTile(stringResource(R.string.repayments_received), Modifier.fillMaxWidth()) { AmountText(s.totalRepaymentsReceived) }
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            StatTile(stringResource(R.string.total_principal_lent), Modifier.weight(1f).fillMaxHeight()) { AmountText(s.totalLent) }
+            StatTile(stringResource(R.string.interest_collected), Modifier.weight(1f).fillMaxHeight()) { AmountText(s.interestCollected) }
+        }
         if (!state.isLoading && !s.hasAnyLoans) {
             Text(stringResource(R.string.overview_empty_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

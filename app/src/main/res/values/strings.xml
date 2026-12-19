@@ -95,4 +95,26 @@
     <string name="about_product_value">Daraza is a personal lending manager for money lent, repayments and outstanding balances. Voice-first, never voice-only, and built to work offline.</string>
     <string name="about_build">Build</string>
     <string name="about_build_value">%1$s build · Stage 4.1</string>
+    <!-- Analytics (Stage 5) -->
+    <string name="nav_analytics">Analytics</string>
+    <string name="analytics_title">Analytics</string>
+    <string name="analytics_subtitle">Understand your lending activity at a glance.</string>
+    <string name="analytics_portfolio_overview">Portfolio overview</string>
+    <string name="analytics_money_movement">Money movement</string>
+    <string name="analytics_activity">Activity</string>
+    <string name="analytics_trends">Trends</string>
+    <string name="analytics_monthly_activity">Monthly activity</string>
+    <string name="analytics_empty_title">No activity in this period</string>
+    <string name="analytics_empty_body">Loans and repayments recorded in the selected period will appear here.</string>
+    <string name="analytics_balance_period_note">Outstanding balances are current values; the period filter applies to activity and movement below.</string>
+    <string name="analytics_interest_note">Accrued interest is not collected cash. Interest collected is taken only from recorded repayment allocations.</string>
+    <string name="analytics_rankings_basis">The largest active loan is ranked by current outstanding amount. No borrower risk judgement is made.</string>
+    <string name="analytics_largest_active_loan">Largest active loan</string>
+    <string name="analytics_closed_loans">Closed loans</string>
+    <string name="outstanding_interest">Outstanding interest</string>
+    <string name="total_principal_lent">Principal lent</string>
+    <string name="total_repayments">Repayments received</string>
+    <string name="interest_collected">Interest collected</string>
+    <string name="total_accrued_interest">Total accrued interest</string>
+    <string name="active_borrowers">Active borrowers</string>
 </resources>

@@ -56,6 +56,10 @@ data class PortfolioSummary(
     val totalRepaymentsReceived: Money,
     val totalLent: Money,
     val hasAnyLoans: Boolean,
+    /** Interest actually allocated to recorded repayments. */
+    val interestCollected: Money = Money.ZERO,
+    /** Interest accrued under the engine, including interest already paid. */
+    val totalAccruedInterest: Money = Money.ZERO,
 ) {
     companion object {
         val Empty = PortfolioSummary(Money.ZERO, Money.ZERO, Money.ZERO, 0, 0, 0, Money.ZERO, Money.ZERO, false)
@@ -67,6 +71,8 @@ data class PortfolioView(
     val borrowers: List<BorrowerSummary>,
     val loans: List<LoanSummary>,
     val summary: PortfolioSummary,
+    /** Complete local ledger projection for reporting and analytics. */
+    val transactions: List<ActivityItem> = emptyList(),
 )
 
 /** One line of "recent activity": a ledger entry with the borrower it concerns. */

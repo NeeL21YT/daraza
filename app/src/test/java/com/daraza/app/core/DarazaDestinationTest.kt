@@ -15,10 +15,11 @@ class DarazaDestinationTest {
         assertEquals("settings", DarazaDestination.Settings.route)
     }
 
-    @Test fun bottomBarHasFourDestinationsInOrder() {
+    @Test fun bottomBarHasFiveDestinationsInOrder() {
         assertEquals(
             listOf(
                 DarazaDestination.Home,
+                DarazaDestination.Analytics,
                 DarazaDestination.Ledger,
                 DarazaDestination.Assistant,
                 DarazaDestination.Settings,

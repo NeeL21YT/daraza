@@ -37,8 +37,23 @@ class RoomPortfolioRepository(db: DarazaDatabase) : PortfolioRepository {
     }
 
     override fun observePortfolio(asOf: Flow<LocalDate>): Flow<PortfolioView> =
-        combine(borrowers.observeAll(), snapshots(), asOf) { b, s, date ->
-            PortfolioCalculator.compute(b.map { it.toDomain() }, s, date)
+        combine(borrowers.observeAll(), snapshots(), asOf, ledger.observeAll(), loans.observeAll()) { b, s, date, transactions, loanRows ->
+            val view = PortfolioCalculator.compute(b.map { it.toDomain() }, s, date)
+            val names = b.associate { it.id to it.name }
+            val loanToBorrower = loanRows.associate { it.id to it.borrowerId }
+            val currencies = loanRows.associate { it.id to it.currencyCode }
+            view.copy(
+                transactions = transactions
+                    .asSequence()
+                    .sortedByDescending { it.recordedAt }
+                    .map { row ->
+                        ActivityItem(
+                            transaction = row.toDomain(currencies[row.loanId] ?: "INR"),
+                            borrowerName = names[loanToBorrower[row.loanId]].orEmpty(),
+                        )
+                    }
+                    .toList(),
+            )
         }.flowOn(Dispatchers.Default)
 
     override fun observeLoanDetail(loanId: String, asOf: Flow<LocalDate>): Flow<LoanDetailView?> =

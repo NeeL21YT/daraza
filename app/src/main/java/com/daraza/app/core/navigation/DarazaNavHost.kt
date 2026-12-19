@@ -17,6 +17,7 @@ import com.daraza.app.feature.ai.ProviderSettingsRoute
 import com.daraza.app.feature.ai.VoiceSettingsRoute
 import com.daraza.app.feature.assistant.AssistantNav
 import com.daraza.app.feature.assistant.AssistantRoute
+import com.daraza.app.feature.analytics.AnalyticsRoute
 import com.daraza.app.feature.borrower.BorrowerDetailsRoute
 import com.daraza.app.feature.borrower.BorrowerFormRoute
 import com.daraza.app.feature.borrower.BorrowerListRoute
@@ -67,6 +68,9 @@ fun DarazaNavHost(
                     onMicClick = { nav.navigateToTopLevel(DarazaDestination.Assistant) },
                 ),
             )
+        }
+        composable(DarazaDestination.Analytics.route) {
+            AnalyticsRoute()
         }
         composable(DarazaDestination.Ledger.route) {
             BorrowerListRoute(

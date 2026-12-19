@@ -66,6 +66,10 @@ object PortfolioCalculator {
             totalRepaymentsReceived = counted.fold(zero) { a, l -> a + (l.balance?.totalRepayments ?: zero) },
             totalLent = counted.fold(zero) { a, l -> a + l.loan.principal },
             hasAnyLoans = counted.isNotEmpty(),
+            interestCollected = counted.fold(zero) { a, l -> a + (l.balance?.interestPaid ?: zero) },
+            totalAccruedInterest = counted.fold(zero) { a, l ->
+                a + (l.balance?.totalInterest ?: zero) + (l.balance?.interestPaid ?: zero)
+            },
         )
     }
 
