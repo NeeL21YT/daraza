@@ -25,11 +25,14 @@ import com.daraza.app.util.SummaryShareHelper
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDate
+import java.util.zip.ZipInputStream
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -93,6 +96,12 @@ class LedgerSpreadsheetAndShareTest {
         assertEquals(1, exported.loans)
         assertEquals(1, exported.repayments)
 
+        val csvHeader = csvOut.toString(StandardCharsets.UTF_8.name()).lineSequence().first().removePrefix("\uFEFF")
+        assertTrue(csvHeader.contains("Borrower Name"))
+        assertTrue(csvHeader.contains("Interest Rate (%)"))
+        assertFalse(csvHeader.contains("borrower_name"))
+        assertFalse(csvHeader.contains("rate_percent"))
+
         val target = TestAppContainer()
         val imported = service(target).importCsv(ByteArrayInputStream(csvOut.toByteArray())) as SpreadsheetImportResult.Success
         assertEquals(1, imported.borrowersImported)
@@ -121,6 +130,21 @@ class LedgerSpreadsheetAndShareTest {
         assertEquals(1, exported.borrowers)
         assertEquals(1, exported.loans)
         assertEquals(1, exported.repayments)
+
+        val sheetXml = buildString {
+            ZipInputStream(ByteArrayInputStream(xlsxOut.toByteArray())).use { zip ->
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    if (e.name == "xl/worksheets/sheet2.xml") append(zip.readBytes().toString(StandardCharsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+        }
+        assertTrue(sheetXml.contains("Borrower Name"))
+        assertTrue(sheetXml.contains("Principal (INR)"))
+        assertTrue(sheetXml.contains("30/360"))
+        assertFalse(sheetXml.contains("borrower_name"))
+        assertFalse(sheetXml.contains("principal_inr"))
 
         val target = TestAppContainer()
         val imported = service(target).importXlsx(ByteArrayInputStream(xlsxOut.toByteArray())) as SpreadsheetImportResult.Success
@@ -157,6 +181,19 @@ class LedgerSpreadsheetAndShareTest {
         bmp.recycle()
         assertEquals("content", uri.scheme)
         assertTrue(uri.toString().contains(".fileprovider"))
+    }
+
+    @Test
+    fun legacySnakeCaseCsvStillImportsCleanly() = runBlocking {
+        val legacyCsv = """
+            record_type,borrower_name,phone,amount_inr,date,loan_type,interest_type,rate_percent,rate_period,day_count,compounding,allocation
+            BORROWER,Meera Das,9876500000,,,,,,,,,
+            LOAN,Meera Das,9876500000,15000,2027-10-01,OPEN_ENDED,SIMPLE,3,MONTHLY,THIRTY_360,NONE,INTEREST_FIRST
+        """.trimIndent()
+        val target = TestAppContainer()
+        val imported = service(target).importCsv(ByteArrayInputStream(legacyCsv.toByteArray(StandardCharsets.UTF_8))) as SpreadsheetImportResult.Success
+        assertEquals(1, imported.borrowersImported)
+        assertEquals(1, imported.loansImported)
     }
 }
 

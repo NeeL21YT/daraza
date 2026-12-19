@@ -88,12 +88,12 @@ class LedgerSpreadsheetService(
                     sb.appendLine(CSV_HEADERS.joinToString(",") { csvCell(it) })
                     snapshot.borrowers.forEach { b ->
                         val row = listOf(
-                            "BORROWER",
+                            "Borrower",
                             b.name,
                             b.phoneNumber.orEmpty(),
                             b.email.orEmpty(),
                             b.address.orEmpty(),
-                            b.isArchived.toString(),
+                            formatBoolean(b.isArchived),
                             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
                             b.notes.orEmpty(),
                         )
@@ -103,25 +103,25 @@ class LedgerSpreadsheetService(
                         val l = entry.loan
                         val c = entry.config
                         val row = listOf(
-                            "LOAN",
+                            "Loan",
                             entry.borrowerName,
                             entry.borrowerPhone.orEmpty(),
                             "", "", "",
                             AmountInput.toFieldText(l.principal),
                             l.lendingDate.toString(),
-                            l.loanType.name,
+                            formatLoanType(l.loanType),
                             l.maturityDate?.toString().orEmpty(),
-                            c?.calculationType?.name.orEmpty(),
+                            c?.calculationType?.let(::formatInterestType).orEmpty(),
                             c?.rate?.stripTrailingZeros()?.toPlainString().orEmpty(),
-                            c?.ratePeriod?.name.orEmpty(),
+                            c?.ratePeriod?.let(::formatRatePeriod).orEmpty(),
                             c?.customPeriodDays?.toString().orEmpty(),
-                            c?.dayCountConvention?.name.orEmpty(),
-                            c?.compoundingFrequency?.name.orEmpty(),
-                            c?.repaymentAllocation?.name.orEmpty(),
-                            c?.overdueRateEnabled?.toString().orEmpty(),
+                            c?.dayCountConvention?.let(::formatDayCount).orEmpty(),
+                            c?.compoundingFrequency?.let(::formatCompounding).orEmpty(),
+                            c?.repaymentAllocation?.let(::formatAllocation).orEmpty(),
+                            c?.overdueRateEnabled?.let(::formatBoolean).orEmpty(),
                             c?.overdueRate?.stripTrailingZeros()?.toPlainString().orEmpty(),
                             "", "", "",
-                            entry.status,
+                            entry.statusLabel,
                             entry.outstandingText,
                             l.notes.orEmpty(),
                         )
@@ -130,16 +130,16 @@ class LedgerSpreadsheetService(
                     snapshot.repayments.forEach { rep ->
                         val r = rep.repayment
                         val row = listOf(
-                            "REPAYMENT",
+                            "Repayment",
                             rep.borrowerName,
                             "",
                             "", "", "",
                             AmountInput.toFieldText(r.amount),
                             r.repaymentDate.toString(),
                             "", "", "", "", "", "", "", "", "", "", "",
-                            r.paymentMethod.name,
+                            formatPaymentMethod(r.paymentMethod),
                             r.reference.orEmpty(),
-                            r.isReversed.toString(),
+                            formatBoolean(r.isReversed),
                             "",
                             AmountInput.toFieldText(rep.loanPrincipal),
                             buildRepaymentNotes(rep.loanLendingDate, r.notes),
@@ -167,20 +167,13 @@ class LedgerSpreadsheetService(
                 try {
                     val snapshot = loadSnapshot()
                     val borrowerRows = buildList {
-                        add(listOf("borrower_name", "phone", "email", "address", "is_archived", "notes"))
+                        add(XLSX_BORROWER_HEADERS)
                         snapshot.borrowers.forEach { b ->
-                            add(listOf(b.name, b.phoneNumber.orEmpty(), b.email.orEmpty(), b.address.orEmpty(), b.isArchived.toString(), b.notes.orEmpty()))
+                            add(listOf(b.name, b.phoneNumber.orEmpty(), b.email.orEmpty(), b.address.orEmpty(), formatBoolean(b.isArchived), b.notes.orEmpty()))
                         }
                     }
                     val loanRows = buildList {
-                        add(
-                            listOf(
-                                "borrower_name", "phone", "principal_inr", "lending_date", "loan_type", "maturity_date",
-                                "interest_type", "rate_percent", "rate_period", "custom_period_days", "day_count",
-                                "compounding", "allocation", "overdue_rate_enabled", "overdue_rate_percent",
-                                "status", "outstanding_inr", "notes",
-                            ),
-                        )
+                        add(XLSX_LOAN_HEADERS)
                         snapshot.loans.forEach { e ->
                             val l = e.loan
                             val c = e.config
@@ -190,18 +183,18 @@ class LedgerSpreadsheetService(
                                     e.borrowerPhone.orEmpty(),
                                     AmountInput.toFieldText(l.principal),
                                     l.lendingDate.toString(),
-                                    l.loanType.name,
+                                    formatLoanType(l.loanType),
                                     l.maturityDate?.toString().orEmpty(),
-                                    c?.calculationType?.name.orEmpty(),
+                                    c?.calculationType?.let(::formatInterestType).orEmpty(),
                                     c?.rate?.stripTrailingZeros()?.toPlainString().orEmpty(),
-                                    c?.ratePeriod?.name.orEmpty(),
+                                    c?.ratePeriod?.let(::formatRatePeriod).orEmpty(),
                                     c?.customPeriodDays?.toString().orEmpty(),
-                                    c?.dayCountConvention?.name.orEmpty(),
-                                    c?.compoundingFrequency?.name.orEmpty(),
-                                    c?.repaymentAllocation?.name.orEmpty(),
-                                    c?.overdueRateEnabled?.toString().orEmpty(),
+                                    c?.dayCountConvention?.let(::formatDayCount).orEmpty(),
+                                    c?.compoundingFrequency?.let(::formatCompounding).orEmpty(),
+                                    c?.repaymentAllocation?.let(::formatAllocation).orEmpty(),
+                                    c?.overdueRateEnabled?.let(::formatBoolean).orEmpty(),
                                     c?.overdueRate?.stripTrailingZeros()?.toPlainString().orEmpty(),
-                                    e.status,
+                                    e.statusLabel,
                                     e.outstandingText,
                                     l.notes.orEmpty(),
                                 ),
@@ -209,7 +202,7 @@ class LedgerSpreadsheetService(
                         }
                     }
                     val repaymentRows = buildList {
-                        add(listOf("borrower_name", "lending_date", "principal_inr", "payment_date", "amount_inr", "payment_method", "reference", "is_reversed", "notes"))
+                        add(XLSX_REPAYMENT_HEADERS)
                         snapshot.repayments.forEach { rep ->
                             val r = rep.repayment
                             add(
@@ -219,9 +212,9 @@ class LedgerSpreadsheetService(
                                     AmountInput.toFieldText(rep.loanPrincipal),
                                     r.repaymentDate.toString(),
                                     AmountInput.toFieldText(r.amount),
-                                    r.paymentMethod.name,
+                                    formatPaymentMethod(r.paymentMethod),
                                     r.reference.orEmpty(),
-                                    r.isReversed.toString(),
+                                    formatBoolean(r.isReversed),
                                     r.notes.orEmpty(),
                                 ),
                             )
@@ -270,9 +263,9 @@ class LedgerSpreadsheetService(
                             "LOAN" -> loanTable += map
                             else -> {
                                 when {
-                                    firstVal(map, "payment_date", "repayment_date") != null -> repaymentTable += map
+                                    firstVal(map, "payment_date", "repayment_date", "amount_paid_inr") != null -> repaymentTable += map
                                     firstVal(map, "principal_inr", "principal", "amount_inr", "amount") != null -> loanTable += map
-                                    firstVal(map, "borrower_name", "name") != null -> borrowerTable += map
+                                    firstVal(map, "borrower_name", "name", "borrower") != null -> borrowerTable += map
                                 }
                             }
                         }
@@ -306,9 +299,9 @@ class LedgerSpreadsheetService(
                             "loan" in lower -> loanTable += mapped
                             else -> mapped.forEach { m ->
                                 when {
-                                    firstVal(m, "payment_date", "repayment_date") != null -> repaymentTable += m
+                                    firstVal(m, "payment_date", "repayment_date", "amount_paid_inr") != null -> repaymentTable += m
                                     firstVal(m, "principal_inr", "principal", "amount_inr", "amount") != null -> loanTable += m
-                                    firstVal(m, "borrower_name", "name") != null -> borrowerTable += m
+                                    firstVal(m, "borrower_name", "name", "borrower") != null -> borrowerTable += m
                                 }
                             }
                         }
@@ -356,7 +349,7 @@ class LedgerSpreadsheetService(
 
         // 1. Borrowers
         for (row in borrowerRows) {
-            val name = firstVal(row, "borrower_name", "name")?.trim().orEmpty()
+            val name = firstVal(row, "borrower_name", "name", "borrower")?.trim().orEmpty()
             val phone = firstVal(row, "phone", "phone_number")?.trim()?.takeIf { it.isNotEmpty() }
             val existing = findMatchingBorrower(allBorrowers, name, phone)
             if (existing != null || name.isEmpty()) {
@@ -372,7 +365,7 @@ class LedgerSpreadsheetService(
             )
             if (created == null) {
                 skipped++
-            } else if (firstVal(row, "is_archived")?.equals("true", ignoreCase = true) == true) {
+            } else if (parseBoolean(firstVal(row, "archived", "is_archived"))) {
                 borrowers.archiveBorrower(created.id)
             }
         }
@@ -385,8 +378,8 @@ class LedgerSpreadsheetService(
             val borrowerName = firstVal(row, "borrower_name", "borrower", "name")?.trim().orEmpty()
             val phone = firstVal(row, "phone", "phone_number")
             val principal = parseMoney(firstVal(row, "principal_inr", "principal", "amount_inr", "amount"))
-            val lendingDate = parseDate(firstVal(row, "lending_date", "date", "start_date"))
-            val rate = parseDecimal(firstVal(row, "rate_percent", "rate", "interest_rate"))
+            val lendingDate = parseDate(firstVal(row, "lending_date", "loan_lending_date", "date", "start_date"))
+            val rate = parseDecimal(firstVal(row, "interest_rate_percent", "rate_percent", "rate", "interest_rate"))
             if (borrowerName.isEmpty() || principal == null || !principal.isPositive || lendingDate == null || rate == null || rate <= BigDecimal.ZERO) {
                 skipped++
                 continue
@@ -407,14 +400,14 @@ class LedgerSpreadsheetService(
             val ratePeriod = parseEnum<InterestRatePeriod>(firstVal(row, "rate_period")) ?: InterestRatePeriod.MONTHLY
             val calcType = parseEnum<InterestCalculationType>(firstVal(row, "interest_type", "calculation_type"))
                 ?: InterestCalculationType.SIMPLE
-            val dayCount = parseEnum<DayCountConvention>(firstVal(row, "day_count", "day_count_convention"))
+            val dayCount = parseDayCount(firstVal(row, "day_count_basis", "day_count", "day_count_convention"))
                 ?: InterestConfiguration.defaultDayCountFor(ratePeriod)
             val compounding = parseEnum<CompoundingFrequency>(firstVal(row, "compounding", "compounding_frequency"))
                 ?: if (calcType == InterestCalculationType.COMPOUND) CompoundingFrequency.MONTHLY else CompoundingFrequency.NONE
             val allocation = parseEnum<RepaymentAllocation>(firstVal(row, "allocation", "repayment_allocation"))
                 ?: RepaymentAllocation.INTEREST_FIRST
             val customDays = firstVal(row, "custom_period_days")?.toIntOrNull()
-            val overdueEnabled = firstVal(row, "overdue_rate_enabled")?.equals("true", ignoreCase = true) == true
+            val overdueEnabled = parseBoolean(firstVal(row, "overdue_rate_enabled"))
             val overdueRate = if (overdueEnabled) parseDecimal(firstVal(row, "overdue_rate_percent", "overdue_rate")) else null
 
             val config = InterestConfiguration(
@@ -462,22 +455,32 @@ class LedgerSpreadsheetService(
 
         val sortedRepayments = repaymentRows.sortedBy { parseDate(firstVal(it, "payment_date", "repayment_date", "date")) ?: LocalDate.MIN }
         for (row in sortedRepayments) {
-            if (firstVal(row, "is_reversed")?.equals("true", ignoreCase = true) == true) {
+            if (parseBoolean(firstVal(row, "reversed", "is_reversed"))) {
                 skipped++
                 continue
             }
             val borrowerName = firstVal(row, "borrower_name", "borrower", "name")?.trim().orEmpty()
             val borrower = findMatchingBorrower(allBorrowers, borrowerName, firstVal(row, "phone"))
             val payDate = parseDate(firstVal(row, "payment_date", "repayment_date", "date"))
-            val amount = parseMoney(firstVal(row, "amount_inr", "amount", "payment_amount"))
+            val amount = parseMoney(firstVal(row, "amount_paid_inr", "amount_inr", "amount", "payment_amount"))
             if (borrower == null || payDate == null || amount == null || !amount.isPositive) {
                 skipped++
                 continue
             }
             val loanNotesRaw = firstVal(row, "notes").orEmpty()
             val (encodedLendingDate, cleanNotes) = extractCsvRepaymentNotes(loanNotesRaw)
-            val targetLendingDate = parseDate(firstVal(row, "lending_date")) ?: encodedLendingDate
-            val targetPrincipal = parseMoney(firstVal(row, "principal_inr", "principal", "outstanding_inr"))
+            val targetLendingDate = parseDate(firstVal(row, "loan_lending_date", "lending_date")) ?: encodedLendingDate
+            val targetPrincipal = parseMoney(
+                firstVal(
+                    row,
+                    "loan_principal_inr",
+                    "outstanding_or_loan_principal_inr",
+                    "outstanding_balance_inr",
+                    "principal_inr",
+                    "principal",
+                    "outstanding_inr",
+                ),
+            )
             val candidateLoans = existingLoans.filter { it.borrowerId == borrower.id }
             val matchedLoan = when {
                 targetLendingDate != null && targetPrincipal != null ->
@@ -538,7 +541,7 @@ class LedgerSpreadsheetService(
                 borrowerName = borrower?.name ?: summary?.borrowerName.orEmpty(),
                 borrowerPhone = borrower?.phoneNumber,
                 config = cfg,
-                status = (summary?.status ?: loan.status).name,
+                statusLabel = formatLoanStatus((summary?.status ?: loan.status).name),
                 outstandingText = summary?.balance?.totalOutstanding?.let { AmountInput.toFieldText(it) } ?: "",
             )
         }
@@ -561,7 +564,7 @@ class LedgerSpreadsheetService(
         val borrowerName: String,
         val borrowerPhone: String?,
         val config: InterestConfiguration?,
-        val status: String,
+        val statusLabel: String,
         val outstandingText: String,
     )
 
@@ -666,10 +669,77 @@ class LedgerSpreadsheetService(
     }
 
     private fun normalizeHeader(raw: String): String =
-        raw.trim().lowercase(Locale.US).replace(' ', '_').replace('-', '_')
+        raw.trim()
+            .lowercase(Locale.US)
+            .replace("%", "percent")
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
 
     private fun firstVal(map: Map<String, String>, vararg keys: String): String? =
         keys.firstNotNullOfOrNull { k -> map[k]?.trim()?.takeIf { it.isNotEmpty() } }
+
+    private fun formatBoolean(value: Boolean): String = if (value) "Yes" else "No"
+
+    private fun formatLoanType(type: LoanType): String = when (type) {
+        LoanType.OPEN_ENDED -> "Open Ended"
+        LoanType.FIXED_TERM -> "Fixed Term"
+    }
+
+    private fun formatInterestType(type: InterestCalculationType): String = when (type) {
+        InterestCalculationType.SIMPLE -> "Simple"
+        InterestCalculationType.COMPOUND -> "Compound"
+    }
+
+    private fun formatRatePeriod(period: InterestRatePeriod): String = when (period) {
+        InterestRatePeriod.DAILY -> "Daily"
+        InterestRatePeriod.WEEKLY -> "Weekly"
+        InterestRatePeriod.MONTHLY -> "Monthly"
+        InterestRatePeriod.QUARTERLY -> "Quarterly"
+        InterestRatePeriod.HALF_YEARLY -> "Half Yearly"
+        InterestRatePeriod.YEARLY -> "Yearly"
+        InterestRatePeriod.CUSTOM -> "Custom"
+    }
+
+    private fun formatDayCount(convention: DayCountConvention): String = when (convention) {
+        DayCountConvention.THIRTY_360 -> "30/360"
+        DayCountConvention.ACTUAL_365 -> "Actual/365"
+        DayCountConvention.ACTUAL_360 -> "Actual/360"
+        DayCountConvention.ACTUAL_ACTUAL -> "Actual/Actual"
+    }
+
+    private fun formatCompounding(freq: CompoundingFrequency): String = when (freq) {
+        CompoundingFrequency.NONE -> "None"
+        CompoundingFrequency.DAILY -> "Daily"
+        CompoundingFrequency.WEEKLY -> "Weekly"
+        CompoundingFrequency.MONTHLY -> "Monthly"
+        CompoundingFrequency.QUARTERLY -> "Quarterly"
+        CompoundingFrequency.HALF_YEARLY -> "Half Yearly"
+        CompoundingFrequency.YEARLY -> "Yearly"
+        CompoundingFrequency.ANNIVERSARY -> "Anniversary"
+    }
+
+    private fun formatAllocation(allocation: RepaymentAllocation): String = when (allocation) {
+        RepaymentAllocation.INTEREST_FIRST -> "Interest First"
+        RepaymentAllocation.PRINCIPAL_FIRST -> "Principal First"
+        RepaymentAllocation.PROPORTIONAL -> "Proportional"
+    }
+
+    private fun formatPaymentMethod(method: PaymentMethod): String = when (method) {
+        PaymentMethod.CASH -> "Cash"
+        PaymentMethod.UPI -> "UPI"
+        PaymentMethod.BANK_TRANSFER -> "Bank Transfer"
+        PaymentMethod.OTHER -> "Other"
+    }
+
+    private fun formatLoanStatus(raw: String): String = when (raw.uppercase(Locale.US)) {
+        "DRAFT" -> "Draft"
+        "ACTIVE" -> "Active"
+        "MATURED" -> "Matured"
+        "OVERDUE" -> "Overdue"
+        "SETTLED" -> "Settled"
+        "CANCELLED" -> "Cancelled"
+        else -> raw
+    }
 
     // ========================================================================= XLSX writer (OOXML ZIP)
 
@@ -748,8 +818,22 @@ class LedgerSpreadsheetService(
             """</styleSheet>"""
 
     private fun worksheetXml(sheet: XlsxSheet): String = buildString {
+        val colCount = sheet.rows.maxOfOrNull { it.size } ?: 0
+        val widths = IntArray(colCount) { cIdx ->
+            val maxLen = sheet.rows.maxOfOrNull { r -> r.getOrNull(cIdx)?.length ?: 0 } ?: 10
+            (maxLen + 4).coerceIn(12, 40)
+        }
         append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
-        append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+        append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
+        if (colCount > 0) {
+            append("<cols>")
+            widths.forEachIndexed { idx, w ->
+                val col = idx + 1
+                append("""<col min="$col" max="$col" width="$w" customWidth="1"/>""")
+            }
+            append("</cols>")
+        }
+        append("<sheetData>")
         sheet.rows.forEachIndexed { rIdx, row ->
             val rowNum = rIdx + 1
             append("""<row r="$rowNum">""")
@@ -970,6 +1054,22 @@ class LedgerSpreadsheetService(
         return null
     }
 
+    private fun parseBoolean(raw: String?): Boolean {
+        val norm = raw?.trim()?.lowercase(Locale.US) ?: return false
+        return norm == "true" || norm == "yes" || norm == "1"
+    }
+
+    private fun parseDayCount(raw: String?): DayCountConvention? {
+        if (raw.isNullOrBlank()) return null
+        return when (raw.trim().uppercase(Locale.US)) {
+            "30/360" -> DayCountConvention.THIRTY_360
+            "ACTUAL/365" -> DayCountConvention.ACTUAL_365
+            "ACTUAL/360" -> DayCountConvention.ACTUAL_360
+            "ACTUAL/ACTUAL" -> DayCountConvention.ACTUAL_ACTUAL
+            else -> parseEnum(raw)
+        }
+    }
+
     private inline fun <reified E : Enum<E>> parseEnum(raw: String?): E? {
         if (raw.isNullOrBlank()) return null
         val norm = raw.trim().uppercase(Locale.US).replace(' ', '_').replace('-', '_')
@@ -986,12 +1086,25 @@ class LedgerSpreadsheetService(
             DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ENGLISH),
             DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH),
         )
+        private val XLSX_BORROWER_HEADERS = listOf(
+            "Borrower Name", "Phone", "Email", "Address", "Archived", "Notes",
+        )
+        private val XLSX_LOAN_HEADERS = listOf(
+            "Borrower Name", "Phone", "Principal (INR)", "Lending Date", "Loan Type", "Maturity Date",
+            "Interest Type", "Interest Rate (%)", "Rate Period", "Custom Period Days", "Day Count Basis",
+            "Compounding", "Repayment Allocation", "Overdue Rate Enabled", "Overdue Rate (%)",
+            "Status", "Outstanding Balance (INR)", "Notes",
+        )
+        private val XLSX_REPAYMENT_HEADERS = listOf(
+            "Borrower Name", "Loan Lending Date", "Loan Principal (INR)", "Payment Date",
+            "Amount Paid (INR)", "Payment Method", "Reference", "Reversed", "Notes",
+        )
         private val CSV_HEADERS = listOf(
-            "record_type", "borrower_name", "phone", "email", "address", "is_archived",
-            "amount_inr", "date", "loan_type", "maturity_date", "interest_type",
-            "rate_percent", "rate_period", "custom_period_days", "day_count",
-            "compounding", "allocation", "overdue_rate_enabled", "overdue_rate_percent",
-            "payment_method", "reference", "is_reversed", "status", "outstanding_inr", "notes",
+            "Record Type", "Borrower Name", "Phone", "Email", "Address", "Archived",
+            "Amount (INR)", "Date", "Loan Type", "Maturity Date", "Interest Type",
+            "Interest Rate (%)", "Rate Period", "Custom Period Days", "Day Count Basis",
+            "Compounding", "Repayment Allocation", "Overdue Rate Enabled", "Overdue Rate (%)",
+            "Payment Method", "Reference", "Reversed", "Status", "Outstanding or Loan Principal (INR)", "Notes",
         )
     }
 }
