@@ -317,7 +317,7 @@ Dependency direction: `feature → core / ui / domain`, `data → domain`, and o
 7. **Offline core, opt-in network.** Lending features never need the network or the microphone. Keys are stored encrypted only; there is no Daraza server.
 8. **Atomic mutations.** Every multi-record financial change is one Room transaction through `LendingService`; the UI never sees raw database errors (`DomainResult`).
 9. **Centralized theming and language.** `MainViewModel` exposes the single authoritative theme, text-size and language streams; the splash screen is held until saved values load, so there is no wrong-theme flash.
-10. **Low-end device friendliness.** No bundled fonts, vector icons, stable-key lazy lists, a lazily created database, no background services or polling, and only the `en` and `hi` resource locales packaged.
+10. **Low-end device friendliness.** No bundled fonts, vector drawables for all UI icons (the only bitmaps are the launcher icons and the dashboard logo), stable-key lazy lists, a lazily created database, no background services or polling, and only the `en` and `hi` resource locales packaged.
 
 ---
 
