@@ -1,0 +1,170 @@
+package com.daraza.app.feature.repayment
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.daraza.app.R
+import com.daraza.app.core.common.LocalAppContainer
+import com.daraza.app.core.common.LocalSnackbar
+import com.daraza.app.core.designsystem.Size
+import com.daraza.app.core.designsystem.Spacing
+import com.daraza.app.domain.model.LoanStatus
+import com.daraza.app.domain.model.Repayment
+import com.daraza.app.feature.common.labelRes
+import com.daraza.app.ui.components.AmountText
+import com.daraza.app.ui.components.ConfirmDialog
+import com.daraza.app.ui.components.DarazaCard
+import com.daraza.app.ui.components.DarazaTextField
+import com.daraza.app.ui.components.EmptyState
+import com.daraza.app.ui.components.LoadingView
+import com.daraza.app.ui.components.ScreenTopBar
+import com.daraza.app.ui.components.ValueRow
+import com.daraza.app.ui.components.asString
+import com.daraza.app.ui.theme.AmountTextStyle
+import com.daraza.app.util.DateFormatter
+
+@Composable
+fun RepaymentHistoryRoute(loanId: String, onBack: () -> Unit, onCorrect: (String) -> Unit) {
+    val container = LocalAppContainer.current
+    val viewModel: RepaymentHistoryViewModel = viewModel(
+        factory = RepaymentHistoryViewModel.factory(container.portfolioRepository, container.repaymentRepository, loanId, container.todayTicker.today),
+    )
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbar.current
+    LaunchedEffect(state.error) { state.error?.let { snackbar(it); viewModel.onEvent(RepaymentHistoryEvent.ErrorShown) } }
+    RepaymentHistoryScreen(state, viewModel::onEvent, onBack, onCorrect)
+}
+
+@Composable
+fun RepaymentHistoryScreen(state: RepaymentHistoryUiState, onEvent: (RepaymentHistoryEvent) -> Unit, onBack: () -> Unit, onCorrect: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        ScreenTopBar(title = stringResource(R.string.repayment_history_title), onBack = onBack)
+        when {
+            state.isLoading -> LoadingView()
+            state.repayments.isEmpty() -> Column(Modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.Center) {
+                EmptyState(painterResource(R.drawable.ic_nav_ledger), stringResource(R.string.repayments_empty_title), stringResource(R.string.repayments_empty_body), Modifier.fillMaxWidth())
+            }
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = Spacing.screenHorizontal, vertical = Spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                items(items = state.repayments, key = { it.id }) { r -> RepaymentRow(r) { onEvent(RepaymentHistoryEvent.Open(r)) } }
+            }
+        }
+    }
+    state.selected?.let { r ->
+        RepaymentDetailDialog(
+            repayment = r,
+            canCorrect = r.id == state.latestActiveId && !r.isReversed && state.loanStatus != LoanStatus.CANCELLED,
+            onDismiss = { onEvent(RepaymentHistoryEvent.CloseDetail) },
+            onCorrect = { onEvent(RepaymentHistoryEvent.CloseDetail); onCorrect(r.id) },
+            onReverse = { onEvent(RepaymentHistoryEvent.ReverseClicked) },
+        )
+        if (state.showReverse) {
+            ConfirmDialog(
+                title = stringResource(R.string.reverse_confirm_title),
+                confirmLabel = stringResource(R.string.action_reverse),
+                onConfirm = { onEvent(RepaymentHistoryEvent.ConfirmReverse) },
+                onDismiss = { onEvent(RepaymentHistoryEvent.DismissReverse) },
+                isBusy = state.isWorking,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(stringResource(R.string.reverse_confirm_body), style = MaterialTheme.typography.bodyLarge)
+                    DarazaTextField(
+                        value = state.reason, onValueChange = { onEvent(RepaymentHistoryEvent.ReasonChanged(it)) },
+                        label = stringResource(R.string.field_correction_reason), error = state.reasonError.asString(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepaymentRow(r: Repayment, onClick: () -> Unit) {
+    DarazaCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                Text(DateFormatter.format(r.repaymentDate), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.repayment_row_split, com.daraza.app.util.CurrencyFormatter.formatInr(r.allocationToInterest.amountInPaise), com.daraza.app.util.CurrencyFormatter.formatInr(r.allocationToPrincipal.amountInPaise)),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(r.paymentMethod.labelRes()) + (r.reference?.let { " · $it" } ?: ""),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (r.isReversed) Text(stringResource(R.string.repayment_reversed_tag), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(stringResource(R.string.label_received), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AmountText(
+                    r.amount, style = AmountTextStyle.Compact.copy(textDecoration = if (r.isReversed) TextDecoration.LineThrough else TextDecoration.None),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepaymentDetailDialog(repayment: Repayment, canCorrect: Boolean, onDismiss: () -> Unit, onCorrect: () -> Unit, onReverse: () -> Unit) {
+    val fmt = com.daraza.app.util.CurrencyFormatter::formatInr
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.repayment_detail_title, DateFormatter.format(repayment.repaymentDate))) },
+        text = {
+            Column {
+                ValueRow(stringResource(R.string.label_received), fmt(repayment.amount.amountInPaise))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ValueRow(stringResource(R.string.label_goes_to_interest), fmt(repayment.allocationToInterest.amountInPaise))
+                ValueRow(stringResource(R.string.label_goes_to_principal), fmt(repayment.allocationToPrincipal.amountInPaise))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ValueRow(stringResource(R.string.field_payment_method), stringResource(repayment.paymentMethod.labelRes()))
+                repayment.reference?.let { ValueRow(stringResource(R.string.field_reference), it) }
+                repayment.notes?.let { ValueRow(stringResource(R.string.field_notes), it) }
+                ValueRow(stringResource(R.string.label_recorded_on), DateFormatter.format(repayment.createdAt))
+                repayment.reversedAt?.let { ValueRow(stringResource(R.string.repayment_reversed_tag), DateFormatter.format(it)) }
+                if (!repayment.isReversed && !canCorrect) {
+                    Text(stringResource(R.string.correct_only_latest), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xs))
+                }
+            }
+        },
+        confirmButton = {
+            if (canCorrect) Button(onClick = onCorrect, modifier = Modifier.heightIn(min = Size.minTouchTarget)) { Text(stringResource(R.string.action_correct_repayment)) }
+            else TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+        },
+        dismissButton = {
+            if (canCorrect) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                    TextButton(onClick = onReverse) { Text(stringResource(R.string.action_reverse)) }
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+                }
+            }
+        },
+    )
+}

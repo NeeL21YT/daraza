@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base theme: only the window chrome. All real styling lives in Compose (ui/theme). -->
+    <style name="Theme.Daraza" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/daraza_window_background</item>
+    </style>
+
+    <!-- Launch theme: system splash screen, replaced by Theme.Daraza once the activity starts. -->
+    <style name="Theme.Daraza.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/daraza_brand</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Daraza</item>
+    </style>
+</resources>
