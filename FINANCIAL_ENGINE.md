@@ -28,7 +28,7 @@ arithmetic (Python `Fraction`, no floating point) and then compared with the Kot
 16. [Worked examples](#16-worked-examples)
 17. [Assumptions and decisions](#17-assumptions-and-decisions)
 18. [Test coverage](#18-test-coverage)
-19. [Ready for Stage 3, and known limits](#19-ready-for-stage-3-and-known-limits)
+19. [Who uses the engine, and known limits](#19-who-uses-the-engine-and-known-limits)
 
 ---
 
@@ -50,12 +50,15 @@ domain/                       pure Kotlin: no Android, no Room, no Compose, no c
 │   ├── LoanMaturityCalculator    status as of a date
 │   ├── RepaymentAllocator        interest-first / principal-first / proportional
 │   ├── LoanSettlementCalculator  what it takes to close a loan
+│   ├── LoanEstimator             the preview shown before a loan is confirmed
+│   ├── PortfolioCalculator       values every loan on one date and sums the dashboard / analytics totals
 │   └── LoanOperations            validated, allocated repayments & adjustments; reversal rules
 └── repository/               interfaces only
 
 data/
 ├── local/                    Room entities, DAOs, triggers, migrations, mappers
-└── repository/               LendingService (transactions + ledger) and thin repository classes
+├── repository/               LendingService (transactions + ledger) and thin repository classes
+└── backup/                   encrypted database backup and CSV/XLSX import and export (no interest arithmetic)
 ```
 
 Dependency rules, enforced by the package layout:
@@ -65,7 +68,7 @@ Dependency rules, enforced by the package layout:
 * The engine never reads the system clock. Every function takes an explicit date. `LendingService` holds the only
   `Clock` (for "today" in validation), fixed to `Asia/Kolkata` (see §11).
 * There is **one** balance API, `LoanBalanceCalculator.calculate(snapshot, asOfDate)` (exposed as
-  `LoanRepository.getLoanBalance`). The dashboard, assistant, reports and a future web client must all use it.
+  `LoanRepository.getLoanBalance`). The dashboard, analytics, assistant, exports and any future client must all use it.
 * AI never touches balances. All financial mutations go through `LoanOperations` validation and are
   appended to the ledger.
 
@@ -78,7 +81,7 @@ Dependency rules, enforced by the package layout:
   `Long` at the explicit rounding boundaries in §10.
 * `+`, `−`, unary `−`, `× Long` and `timesRate` use `Math.*Exact`. Overflow throws `DomainException(FinancialOverflow)`,
   which public APIs return as `DomainResult.Failure(FinancialOverflow)`. It never silently wraps.
-* Mixing currencies throws `CurrencyMismatch`. Only `INR` is accepted for loans in Stage 2 (`InvalidCurrency`).
+* Mixing currencies throws `CurrencyMismatch`. Only `INR` is accepted for loans (`InvalidCurrency`).
 * `Money.parseRupees("25500.75")` never rounds: more than two decimals is an error.
 * Largest accepted principal: `10^15` paise (₹10 trillion). It keeps interest arithmetic inside a `Long` for any
   supported rate and horizon.
@@ -322,7 +325,7 @@ Repayments additionally cannot be deleted, edited (amount, date, allocation) or 
 
 ## 13. Database and migrations
 
-Room database **version 2** (schemas exported to `app/schemas/`). All money `INTEGER` paise, rates `TEXT` (plain decimal), dates `TEXT`, timestamps `INTEGER`.
+Room database **version 3** (schemas for versions 1, 2 and 3 exported to `app/schemas/`). All money `INTEGER` paise, rates `TEXT` (plain decimal), dates `TEXT`, timestamps `INTEGER`.
 
 | table | notes |
 |---|---|
@@ -332,6 +335,7 @@ Room database **version 2** (schemas exported to `app/schemas/`). All money `INT
 | `loan_interest_configurations` | the loan's rate history (link table) |
 | `repayments` | stores the permanent `allocation_to_*_paise`; `reversed_at` |
 | `financial_transactions` | append-only ledger (see §12) |
+| `conversations`, `conversation_messages` | the assistant's local chat history (added in version 3). Not part of the financial model: no balance is derived from them, and deleting a conversation cascades only to its own messages. |
 
 Indexes on every foreign key, `(loan_id, effective_date)`, `(loan_id, repayment_date)`, `status`, and a **unique** index on `idempotency_key`.
 Foreign keys are enforced (tested with raw SQL). Every multi-record change runs in one Room transaction (`LendingService.atomic`);
@@ -341,7 +345,13 @@ a failure at any step rolls back all of it (tested by forcing a mid-operation fa
 leaves `app_meta` untouched, and adds the audit triggers. There is **no** `fallbackToDestructiveMigration()`; opening a v1 file
 without the migration fails loudly (tested). Verified three ways: `MigrationTestHelper` schema validation; data preserved after migrating a
 seeded v1 database; and a real upgrade of the Stage 1 install on a physical phone (user_version 1 → 2, `app_meta` row kept).
-Stage 2 had not shipped before this schema was finalised, so version 2 contains the final rate-period columns directly.
+Version 2 contains the final rate-period columns directly.
+
+**Migration 2 → 3** is purely additive: it creates the two conversation tables and their index (SQL copied from the exported `3.json`) and touches no lending table, so every borrower, loan, repayment and ledger entry is preserved. It is covered by a migration test.
+
+**Idempotent creation.** Retrying a request must never duplicate money records: ledger entries carry a unique `idempotency_key`, loan creation takes a request id that becomes the loan id (repeating it returns the existing loan), a repayment can be created with a caller-supplied id, and `NewBorrower.id` (optional) makes borrower creation return the existing borrower instead of a second one. Assistant proposals reuse their own id for this, so confirming twice is harmless.
+
+**Backup and restore** (`data/backup`) copy and replace the *whole database file*, never rows. A restore therefore preserves ids, relationships, timestamps and the audit triggers exactly, and cannot trip the append-only protections. Restore is validated first (decrypt, version check, SQLite `integrity_check`). No balance is recomputed or altered by a backup, restore, export or import; imported rows pass the same validators as manual entry.
 
 ## 14. Errors
 
@@ -351,7 +361,7 @@ Public operations return `DomainResult<T>` (`Success` / `Failure(DomainError)`);
 `DateBeforeLendingDate`, `DateInFuture`, `OutOfOrderEntry`, `DateOutOfRange`, `InvalidBorrower`, `BorrowerNotFound`, `BorrowerArchived`, `LoanNotFound`,
 `RepaymentNotFound`, `LoanAlreadySettled`, `LoanNotActive`, `LoanHasFinancialHistory`, `ConcurrentModification`, `DuplicateTransaction`,
 `RepaymentAlreadyReversed`, `ReversalNotAllowed`, `InvalidAdjustment`, `InconsistentHistory`, `StorageFailure`. Each has a user-presentable message.
-`Flow` observers map rows without catching: a corrupt stored row would surface to the collector (Stage 3 ViewModels should `.catch`).
+`Flow` observers map rows without catching: a corrupt stored row would surface to the collector (ViewModels should `.catch`).
 
 ## 15. Rate changes and adjustments
 
@@ -430,7 +440,7 @@ Decisions made while implementing (change here and in the tests if you disagree)
 5. **Completed compounding periods use the nominal periodic rate**, incomplete ones use day-count (so 12% per quarter is exactly 12% per quarter on any convention).
 6. **Overdue rate replaces** the standard rate after maturity (not additive) and uses the same rate-period unit.
 7. **Interest payments settle capitalised interest before accrued interest.**
-8. **Entry ordering:** no entry dated before the latest entry; only the latest active entry is reversible (Stage 4 may add re-allocation).
+8. **Entry ordering:** no entry dated before the latest entry; only the latest active entry is reversible (re-allocation is not supported).
 9. **Rate changes** may not change calculation type, compounding frequency or day-count convention.
 10. **Overpayment is rejected** (no overpayment policy exists yet). Principal write-offs are not supported.
 11. **Allocation split is recorded at entry time** and replayed as stored.
@@ -438,11 +448,13 @@ Decisions made while implementing (change here and in the tests if you disagree)
 13. **`ACTUAL_ACTUAL`** converts day-based rates with a 365 nominal year, and scales by 365/366 inside leap years.
 14. **30E/360** (not US 30/360) is the `THIRTY_360` implementation.
 15. **`DRAFT`** loans accrue nothing; **`CANCELLED`** loans owe nothing and require no repayments or adjustments to exist.
-16. **No UI uses the lending repositories yet**, so the Stage 1 dashboard still shows true zeros.
+16. **Every screen reads the engine.** The dashboard, analytics, ledger, loan and borrower screens, exports and the assistant all take their figures from `LoanBalanceCalculator` / `PortfolioCalculator`; with no loans the app shows true zeros and no sample data.
+17. **Portfolio totals** (`PortfolioCalculator.summarize`) count every loan except `DRAFT` and `CANCELLED` toward *lent* and *repaid*, and only open loans (`ACTIVE`, `MATURED`, `OVERDUE`) toward *outstanding*. *Interest collected* is the interest allocated to recorded repayments (`interestPaid`); *total accrued interest* is interest still owed plus interest already paid. A loan whose balance cannot be calculated is shown with its error and contributes zero rather than an invented figure.
+18. **AI output is never a source of figures.** The assistant may word an answer, but any wording containing an amount the engine did not produce is discarded and the engine's own sentence is shown.
 
 ## 18. Test coverage
 
-**298 JVM unit tests** (`./gradlew :app:testDebugUnitTest`), all asserting exact paise (no floating-point comparisons):
+**532 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing when this section was last updated). The 274 below cover the engine, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
 
 | suite | tests | covers |
 |---|---|---|
@@ -454,19 +466,19 @@ Decisions made while implementing (change here and in the tests if you disagree)
 | `EdgeCaseTest` | 28 | zero/tiny/huge, overflow, rounding ties, invalid dates, out-of-order, duplicate ids, rate changes |
 | `ValidationTest` | 23 | configuration, loan and borrower validation |
 | `MoneyTest` / `SnapshotAndResultTest` / `MetadataCodecTest` | 21 / 8 / 9 | value object, event ordering & result helpers, ledger JSON |
-| Stage 1 suites | 48 | currency formatting, theme, text size, navigation, assistant, preferences |
+| `PortfolioCalculatorTest` | 24 | portfolio totals, status counting, borrower summaries, filters and search |
+
+The other 258 JVM tests cover the surrounding app rather than the engine: currency and amount formatting, theme, text-size and language preferences, navigation routes, credentials and PIN, the Gemini and Sarvam clients (against a mock server), intent parsing and validation, the assistant engine, and speech input and output.
 
 The independent reference implementation is included as `tools/financial-oracle/oracle.py` so the expected values can be reproduced. I also mutation-tested the engine: switching `HALF_UP` to `DOWN`, shifting the 30E day count, or drifting the monthly boundary makes 11, 3 and 15 tests fail respectively.
 
-**56 instrumented tests** on real SQLite (`./gradlew :app:connectedDebugAndroidTest`, run on the emulator): borrower archival; foreign keys (raw SQL);
+**On-device tests on real SQLite** (`./gradlew :app:connectedDebugAndroidTest`; run it on an emulator, never a phone holding real data, because Gradle uninstalls the app afterwards). The data-layer files alone (`LendingRepositoryTest`, `PortfolioAndWorkflowTest`, `MigrationAndPersistenceTest`) hold 82 test methods; the whole on-device suite defines 266, including ViewModel, assistant, storage, spreadsheet and Compose UI tests. The full suite was last run end to end at the Stage 4.1 milestone (251 tests, passing); it has grown since and has not been re-run in full for this update. The data-layer tests cover: borrower archival; foreign keys (raw SQL);
 append-only ledger and repayment immutability triggers; atomic rollback on mid-operation failure; duplicate ids; reversal and replacement;
 settlement; maturity/overdue events written once; rate changes; adjustments; as-known-at reconstruction; compound loans end-to-end;
-migration 1→2 (schema validation, data kept, triggers present, no destructive fallback); and persistence after closing and reopening a file database.
+migrations 1→2 and 2→3 (schema validation, data kept, triggers present, no destructive fallback); idempotent creation; and persistence after closing and reopening a file database.
 
-## 19. Ready for Stage 3, and known limits
+## 19. Who uses the engine, and known limits
 
-Ready: borrower and loan management UI can be built directly on `BorrowerRepository`, `InterestRepository`, `LoanRepository`, `RepaymentRepository` and
-`LoanBalance` (all available from `AppContainer`), with `DomainError.message` for user-facing text and `Flow`s for lists.
+Every consumer goes through the same interfaces: `BorrowerRepository`, `InterestRepository`, `LoanRepository`, `RepaymentRepository`, `PortfolioRepository` and `LoanBalance`, all available from `AppContainer`, with `DomainError.message` for user-facing text and `Flow`s for lists. The manual screens, the analytics dashboard, spreadsheet export and the assistant's confirmation flow all read and write through them; none contains interest arithmetic.
 
-Known limits (documented, not hidden): only the latest entry can be reversed or have older-dated siblings inserted before it; no overpayment or principal
-write-off; one currency; the dashboard summary is not yet backed by real loans; `observe*` flows do not catch corrupt rows.
+Known limits (documented, not hidden): only the latest entry can be reversed or have older-dated siblings inserted before it; no overpayment or principal write-off; one currency; `observe*` flows do not catch corrupt rows.
