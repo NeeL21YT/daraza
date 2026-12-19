@@ -12,9 +12,8 @@ on-device recognition where the phone has it, and Sarvam as an optional fallback
 The assistant only ever **proposes**: every loan, repayment or borrower it understands appears as a card you must confirm, with the figures calculated by the local engine.
 Everything works without it, and offline.
 
-Details: [FINANCIAL_ENGINE.md](FINANCIAL_ENGINE.md) (formulas, rounding, ledger), [STAGE_3_IMPLEMENTATION.md](STAGE_3_IMPLEMENTATION.md) (screens, workflows) and
-[STAGE_4_IMPLEMENTATION.md](STAGE_4_IMPLEMENTATION.md) (assistant, keys, voice, what is and is not verified). Voice accuracy has **not** been measured: see
-[tools/voice-test-phrases.md](tools/voice-test-phrases.md).
+Details: [FINANCIAL_ENGINE.md](FINANCIAL_ENGINE.md) (formulas, rounding, ledger) and
+[tools/voice-test-phrases.md](tools/voice-test-phrases.md) (voice accuracy test protocol).
 
 ## What is and is not implemented
 
