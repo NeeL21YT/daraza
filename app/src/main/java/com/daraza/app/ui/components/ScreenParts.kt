@@ -101,24 +101,23 @@ fun MessageView(
     }
 }
 
-/** Status as words AND colour (never colour alone). */
+/** Status as words AND colour (never colour alone), styled as a soft pill matching the mockups. */
 @Composable
 fun StatusChip(status: LoanStatus, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
+    val ext = com.daraza.app.ui.theme.DarazaTheme.colors
     val (container, content) = when (status) {
-        LoanStatus.ACTIVE -> scheme.primaryContainer to scheme.onPrimaryContainer
-        LoanStatus.MATURED -> scheme.tertiaryContainer to scheme.onTertiaryContainer
-        LoanStatus.OVERDUE -> scheme.errorContainer to scheme.onErrorContainer
-        LoanStatus.SETTLED -> scheme.secondaryContainer to scheme.onSecondaryContainer
-        LoanStatus.DRAFT, LoanStatus.CANCELLED -> scheme.surfaceVariant to scheme.onSurfaceVariant
+        LoanStatus.ACTIVE -> ext.mintTile to ext.onMintTile
+        LoanStatus.MATURED -> ext.amberTile to ext.onAmberTile
+        LoanStatus.OVERDUE -> ext.roseTile to ext.onRoseTile
+        LoanStatus.SETTLED -> ext.tealTile to ext.onTealTile
+        LoanStatus.DRAFT, LoanStatus.CANCELLED -> ext.neutralTile to ext.onNeutralTile
     }
-    Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.small, modifier = modifier) {
-        Text(
-            text = stringResource(status.labelRes()),
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
-        )
-    }
+    StatusBadgePill(
+        text = stringResource(status.labelRes()),
+        containerColor = container,
+        contentColor = content,
+        modifier = modifier,
+    )
 }
 
 /** A row of single-select chips (filters, sort, payment method). */
@@ -194,16 +193,22 @@ fun HintCard(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** "Step 2 of 6" with a progress bar. */
+/** "Step 2 of 6" with a rounded capsule progress bar. */
 @Composable
 fun StepHeader(step: Int, total: Int, title: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(
+    val ext = com.daraza.app.ui.theme.DarazaTheme.colors
+    Column(modifier = modifier.fillMaxWidth().padding(bottom = Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        StatusBadgePill(
             text = stringResource(R.string.step_of, step, total),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            containerColor = ext.mintTile,
+            contentColor = ext.onMintTile,
         )
-        LinearProgressIndicator(progress = { step.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(
+            progress = { step.toFloat() / total },
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = ext.mintTile,
+        )
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
     }
 }

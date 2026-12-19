@@ -3,6 +3,7 @@ package com.daraza.app.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.daraza.app.domain.model.TextSize
@@ -16,6 +17,13 @@ fun ThemeMode.resolveIsDark(systemIsDark: Boolean): Boolean = when (this) {
     ThemeMode.SYSTEM -> systemIsDark
     ThemeMode.LIGHT -> false
     ThemeMode.DARK -> true
+}
+
+object DarazaTheme {
+    val colors: DarazaExtendedColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalDarazaColors.current
 }
 
 /**
@@ -34,7 +42,11 @@ fun DarazaTheme(
         density = density.density,
         fontScale = textSize.effectiveFontScale(density.fontScale),
     )
-    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+    val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
+    CompositionLocalProvider(
+        LocalDensity provides scaledDensity,
+        LocalDarazaColors provides extendedColors,
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarazaDarkColors else DarazaLightColors,
             typography = DarazaTypography,

@@ -43,6 +43,9 @@ object AmountTextStyle {
     /** Secondary figures in stat tiles. */
     val Standard = base.copy(fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp)
 
+    /** Tight KPI figures inside 2-up pastel tiles and summaries. */
+    val Tile = base.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 25.sp)
+
     /** Amounts inside rows/lists. */
     val Compact = base.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp)
 }

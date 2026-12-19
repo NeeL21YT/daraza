@@ -13,14 +13,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.daraza.app.core.designsystem.Spacing
+import com.daraza.app.ui.theme.DarazaTheme
 
-/** Flat, hairline-bordered card: the base container for every grouped block of content. */
+/** Elevated clean card with subtle hairline border matching the Daraza mockups. */
 @Composable
 fun DarazaCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    border: BorderStroke? = BorderStroke(1.dp, DarazaTheme.colors.hairlineBorder),
     contentPadding: Dp = Spacing.md,
     content: @Composable ColumnScope.() -> Unit,
 ) {
