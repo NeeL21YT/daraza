@@ -164,3 +164,7 @@ or open the project in Android Studio and press Run.
 - `android:allowBackup` is `false` for now (privacy-conscious default). Revisit alongside export/backup in Stage 8.
 - Database upgrades are never destructive: every schema change needs a migration, exported schema JSON and a migration test (see `DarazaMigrations`).
 - The release build is unsigned; no signing keys or secrets are in this repository.
+
+## License
+
+[MIT](LICENSE) © 2026 NeeL21YT
