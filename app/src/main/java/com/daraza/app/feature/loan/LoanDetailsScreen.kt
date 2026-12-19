@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,11 +121,17 @@ fun LoanDetailsRoute(loanId: String, actions: LoanDetailsActions) {
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LoanDetailsScreen(state, actions, viewModel::onCancelEvent)
+    val cancel by viewModel.cancel.collectAsStateWithLifecycle()
+    LoanDetailsScreen(state, actions, cancel, viewModel::onCancelEvent)
 }
 
 @Composable
-fun LoanDetailsScreen(state: LoanDetailsUiState, actions: LoanDetailsActions, onCancelEvent: (CancelLoanEvent) -> Unit = {}) {
+fun LoanDetailsScreen(
+    state: LoanDetailsUiState,
+    actions: LoanDetailsActions,
+    cancel: CancelLoanState = CancelLoanState(),
+    onCancelEvent: (CancelLoanEvent) -> Unit = {},
+) {
     val context = LocalContext.current
     val snackbar = com.daraza.app.core.common.LocalSnackbar.current
     var showSharePicker by remember { mutableStateOf(false) }
@@ -155,27 +162,7 @@ fun LoanDetailsScreen(state: LoanDetailsUiState, actions: LoanDetailsActions, on
         }
     }
 
-    if (state.cancel.visible) {
-        ConfirmDialog(
-            title = stringResource(R.string.cancel_loan_title),
-            confirmLabel = stringResource(R.string.cancel_loan_confirm),
-            dismissLabel = stringResource(R.string.cancel_loan_keep),
-            onConfirm = { onCancelEvent(CancelLoanEvent.Confirm) },
-            onDismiss = { onCancelEvent(CancelLoanEvent.Dismiss) },
-            isBusy = state.cancel.isWorking,
-            error = state.cancel.error.asString(),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(R.string.cancel_loan_body), style = MaterialTheme.typography.bodyLarge)
-                DarazaTextField(
-                    value = state.cancel.reason,
-                    onValueChange = { onCancelEvent(CancelLoanEvent.ReasonChanged(it)) },
-                    label = stringResource(R.string.field_cancel_reason),
-                    error = state.cancel.reasonError.asString(),
-                )
-            }
-        }
-    }
+    if (cancel.visible) CancelLoanDialog(cancel, onCancelEvent)
 
     val d = state.detail
     val balance = d?.balance
@@ -217,6 +204,38 @@ fun LoanDetailsScreen(state: LoanDetailsUiState, actions: LoanDetailsActions, on
             onShareText = { SummaryShareHelper.shareAsText(context, spec, subject, noAppMsg, snackbar) },
             onDismiss = { showSharePicker = false },
         )
+    }
+}
+
+/**
+ * The reason is kept in this composable's own state, not in the ViewModel: every keystroke is applied to the field
+ * immediately, whatever the keyboard (including predictive and Hindi input). It is handed over once, on confirm.
+ */
+@Composable
+private fun CancelLoanDialog(cancel: CancelLoanState, onEvent: (CancelLoanEvent) -> Unit) {
+    var reason by rememberSaveable { mutableStateOf("") }
+    var showRequired by rememberSaveable { mutableStateOf(false) }
+    ConfirmDialog(
+        title = stringResource(R.string.cancel_loan_title),
+        confirmLabel = stringResource(R.string.cancel_loan_confirm),
+        dismissLabel = stringResource(R.string.cancel_loan_keep),
+        onConfirm = {
+            if (reason.isBlank()) showRequired = true else onEvent(CancelLoanEvent.Confirm(reason))
+        },
+        onDismiss = { onEvent(CancelLoanEvent.Dismiss) },
+        isBusy = cancel.isWorking,
+        error = cancel.error.asString(),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Text(stringResource(R.string.cancel_loan_body), style = MaterialTheme.typography.bodyLarge)
+            DarazaTextField(
+                value = reason,
+                onValueChange = { reason = it; showRequired = false },
+                label = stringResource(R.string.field_cancel_reason),
+                error = if (showRequired) stringResource(R.string.error_reason_required) else null,
+                enabled = !cancel.isWorking,
+            )
+        }
     }
 }
 

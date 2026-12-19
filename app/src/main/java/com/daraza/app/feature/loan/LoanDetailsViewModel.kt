@@ -37,14 +37,14 @@ data class LoanDetailsUiState(
     val projections: List<LoanBalance> = emptyList(),
     /** True only when the engine would allow cancelling: an unsettled loan with no repayments recorded. */
     val canCancel: Boolean = false,
-    val cancel: CancelLoanState = CancelLoanState(),
 )
 
-/** The "Cancel loan" confirmation: a reason is mandatory and nothing is saved until the user confirms. */
+/**
+ * The "Cancel loan" confirmation. The reason text is deliberately NOT here: it lives in the dialog itself, so typing never
+ * waits on this ViewModel (which reloads balances) and no keystroke can be dropped or move the cursor.
+ */
 data class CancelLoanState(
     val visible: Boolean = false,
-    val reason: String = "",
-    val reasonError: FieldMessage? = null,
     val isWorking: Boolean = false,
     val error: FieldMessage? = null,
 )
@@ -52,8 +52,8 @@ data class CancelLoanState(
 sealed interface CancelLoanEvent {
     data object Open : CancelLoanEvent
     data object Dismiss : CancelLoanEvent
-    data class ReasonChanged(val text: String) : CancelLoanEvent
-    data object Confirm : CancelLoanEvent
+    /** [reason] is the text the user typed; a blank reason is refused. */
+    data class Confirm(val reason: String) : CancelLoanEvent
 }
 
 /** Live loan details. Every balance and projection comes from `LoanBalanceCalculator` via repositories. */
@@ -69,26 +69,24 @@ class LoanDetailsViewModel(
 
     private val cancelState = MutableStateFlow(CancelLoanState())
 
+    /** Separate from [uiState] so the dialog never depends on the heavier balance stream. */
+    val cancel: StateFlow<CancelLoanState> = cancelState
+
     fun onCancelEvent(event: CancelLoanEvent) {
         when (event) {
             CancelLoanEvent.Open -> cancelState.value = CancelLoanState(visible = true)
             CancelLoanEvent.Dismiss -> cancelState.update { if (it.isWorking) it else CancelLoanState() }
-            is CancelLoanEvent.ReasonChanged -> cancelState.update { it.copy(reason = event.text, reasonError = null, error = null) }
-            CancelLoanEvent.Confirm -> confirmCancel()
+            is CancelLoanEvent.Confirm -> confirmCancel(event.reason)
         }
     }
 
-    private fun confirmCancel() {
+    private fun confirmCancel(reason: String) {
         val current = cancelState.value
         val repo = loans ?: return
-        if (current.isWorking) return
-        if (current.reason.isBlank()) {
-            cancelState.update { it.copy(reasonError = FieldMessage.Res(R.string.error_reason_required)) }
-            return
-        }
+        if (current.isWorking || reason.isBlank()) return
         cancelState.update { it.copy(isWorking = true, error = null) }
         viewModelScope.launch {
-            when (val result = repo.cancelLoan(loanId, current.reason.trim())) {
+            when (val result = repo.cancelLoan(loanId, reason.trim())) {
                 is DomainResult.Success<*> -> cancelState.value = CancelLoanState()
                 is DomainResult.Failure -> cancelState.update {
                     it.copy(
@@ -101,7 +99,7 @@ class LoanDetailsViewModel(
     }
 
     val uiState: StateFlow<LoanDetailsUiState> =
-        combine(portfolio.observeLoanDetail(loanId, today), repaymentFlow, today, cancelState) { detail, reps, currentDay, cancel ->
+        combine(portfolio.observeLoanDetail(loanId, today), repaymentFlow, today) { detail, reps, currentDay ->
             val projected = if (detail != null && loans != null && detail.status.isOpen) {
                 val targetDates = buildList {
                     detail.loan.maturityDate?.takeIf { it.isAfter(currentDay) }?.let { add(it) }
@@ -121,7 +119,6 @@ class LoanDetailsViewModel(
                 projections = projected,
                 canCancel = loans != null && detail != null && reps.isEmpty() &&
                     (detail.status.isOpen || detail.status == LoanStatus.DRAFT),
-                cancel = cancel,
             )
         }
             .catch { emit(LoanDetailsUiState(isLoading = false, notFound = true)) }

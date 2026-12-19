@@ -224,7 +224,9 @@ class WorkflowUiTest : UiTestBase() {
         assertShown("Cancel this loan?")
         // A reason is mandatory: confirming without one saves nothing.
         tap("Yes, cancel loan"); assertShown("Please say why.")
-        typeInto("Reason for cancelling", "Entered by mistake")
+        typeInto("Reason for cancelling", "Entered by mistake, wrong person")
+        // The text appears exactly as typed and the "say why" message clears as soon as typing starts.
+        assertShown("Entered by mistake, wrong person"); assertNotShown("Please say why.")
         tap("Yes, cancel loan")
         waitForText("Cancelled", substring = false)
         assertNotShown("Cancel this loan?")
