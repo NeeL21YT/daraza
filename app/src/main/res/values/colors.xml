@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="daraza_brand">#087F5B</color>
+    <color name="daraza_launcher_background">#05634A</color>
     <color name="daraza_window_background">#F7F8F5</color>
 </resources>

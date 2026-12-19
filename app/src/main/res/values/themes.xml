@@ -7,7 +7,7 @@
 
     <!-- Launch theme: system splash screen, replaced by Theme.Daraza once the activity starts. -->
     <style name="Theme.Daraza.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/daraza_brand</item>
+        <item name="windowSplashScreenBackground">@color/daraza_launcher_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/daraza_logo</item>
         <item name="postSplashScreenTheme">@style/Theme.Daraza</item>
     </style>
