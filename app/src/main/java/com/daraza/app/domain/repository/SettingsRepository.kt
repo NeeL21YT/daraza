@@ -1,5 +1,6 @@
 package com.daraza.app.domain.repository
 
+import com.daraza.app.domain.model.AppLanguage
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -14,4 +15,9 @@ interface SettingsRepository {
     val textSize: Flow<TextSize>
 
     suspend fun setTextSize(size: TextSize)
+
+    /** Emits the saved app interface language, defaulting to [AppLanguage.ENGLISH]. */
+    val appLanguage: Flow<AppLanguage>
+
+    suspend fun setAppLanguage(language: AppLanguage)
 }

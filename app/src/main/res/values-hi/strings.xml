@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tagline">बस बोलिए। हिसाब हम संभाल लेंगे।</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">होम</string>
+    <string name="nav_ledger">खाता</string>
+    <string name="nav_assistant">सहायक</string>
+    <string name="nav_settings">सेटिंग्स</string>
+
+    <!-- Dashboard -->
+    <string name="greeting_morning">सुप्रभात</string>
+    <string name="greeting_afternoon">नमस्कार</string>
+    <string name="greeting_evening">शुभ संध्या</string>
+    <string name="greeting_hello">नमस्ते</string>
+    <string name="dashboard_intro">मैं Daraza हूँ। आपके दिए गए उधार का हिसाब रखने में मदद करूँगा।</string>
+    <string name="dashboard_assistant_title">आज मैं आपकी क्या मदद करूँ?</string>
+    <string name="dashboard_assistant_body">अपने उधार के रिकॉर्ड के बारे में पूछें या जो करना है वह बताएँ।</string>
+    <string name="dashboard_assistant_note">लिखें या बोलें। कुछ भी सेव होने से पहले आपकी पुष्टि ली जाती है।</string>
+    <string name="dashboard_mic_cd">Daraza से बात करें</string>
+    <string name="overview_title">सारांश</string>
+    <string name="total_outstanding">कुल बकाया</string>
+    <string name="active_loans">सक्रिय लोन</string>
+    <string name="interest_accrued">जुड़ा हुआ ब्याज</string>
+    <string name="overview_empty_note">अभी कोई उधार रिकॉर्ड नहीं है। लोन जोड़ते ही ये आँकड़े अपडेट हो जाएँगे।</string>
+    <string name="quick_actions_title">त्वरित कार्य</string>
+    <string name="action_add_loan">लोन जोड़ें</string>
+    <string name="action_record_repayment">भुगतान दर्ज करें</string>
+    <string name="action_view_ledger">खाता देखें</string>
+    <string name="recent_activity_title">हाल की गतिविधि</string>
+    <string name="recent_activity_empty_title">अभी कोई गतिविधि नहीं</string>
+    <string name="recent_activity_empty_body">आपके द्वारा दर्ज किए गए लोन और भुगतान यहाँ दिखेंगे।</string>
+
+    <!-- Ledger -->
+    <string name="ledger_title">मेरा खाता</string>
+    <string name="ledger_search_placeholder">नाम या फ़ोन से खोजें</string>
+    <string name="ledger_search_clear_cd">खोज साफ़ करें</string>
+    <string name="filter_all">सभी</string>
+    <string name="filter_active">सक्रिय</string>
+    <string name="filter_overdue">अतिदेय</string>
+    <string name="filter_settled">चुक्ता</string>
+    <string name="ledger_add_loan">लोन जोड़ें</string>
+    <string name="ledger_empty_title">आपके उधार के रिकॉर्ड यहाँ दिखेंगे।</string>
+    <string name="ledger_empty_body">दिए गए पैसे, भुगतान और बकाया राशि का हिसाब एक ही जगह रखें।</string>
+
+    <!-- Assistant -->
+    <string name="assistant_opening">नमस्ते! मैं Daraza हूँ। आप मुझसे अपने उधार के रिकॉर्ड के बारे में पूछ सकते हैं या जो करना है वह बता सकते हैं।</string>
+    <string name="prompt_owed">मुझे कुल कितना पैसा मिलना बाकी है?</string>
+    <string name="prompt_new_loan">मुझे नया लोन दर्ज करना है।</string>
+    <string name="prompt_not_repaid">किसने अभी तक भुगतान नहीं किया है?</string>
+    <string name="prompt_interest">मैंने कितना ब्याज कमाया है?</string>
+    <string name="assistant_input_placeholder">Daraza को संदेश लिखें</string>
+    <string name="assistant_send_cd">संदेश भेजें</string>
+    <string name="assistant_suggestions_cd">सुझाए गए प्रश्न</string>
+    <string name="assistant_from_you">आप</string>
+    <string name="assistant_from_daraza">Daraza</string>
+
+    <!-- Settings -->
+    <string name="settings_title">सेटिंग्स</string>
+    <string name="settings_appearance">दिखावट</string>
+    <string name="theme_system">सिस्टम के अनुसार</string>
+    <string name="theme_system_desc">फ़ोन की सेटिंग के बराबर रखें</string>
+    <string name="theme_light">लाइट</string>
+    <string name="theme_light_desc">हमेशा लाइट थीम रखें</string>
+    <string name="theme_dark">डार्क</string>
+    <string name="theme_dark_desc">हमेशा डार्क थीम रखें</string>
+    <string name="settings_text_size">अक्षरों का आकार</string>
+    <string name="text_size_standard">सामान्य</string>
+    <string name="text_size_standard_desc">डिफ़ॉल्ट आकार</string>
+    <string name="text_size_large">बड़ा</string>
+    <string name="text_size_large_desc">पढ़ने में आसान</string>
+    <string name="text_size_extra_large">बहुत बड़ा</string>
+    <string name="text_size_extra_large_desc">सबसे बड़े अक्षर, पढ़ने में सबसे आसान</string>
+    <string name="settings_app_language">ऐप की भाषा</string>
+    <string name="app_lang_english_desc">मेनू और स्क्रीन के लिए डिफ़ॉल्ट भाषा</string>
+    <string name="app_lang_hindi_desc">मेनू और स्क्रीन हिन्दी में दिखाएँ</string>
+    <string name="settings_preferences">प्राथमिकताएँ</string>
+    <string name="pref_currency">मुद्रा</string>
+    <string name="pref_currency_value">भारतीय रुपया (INR)</string>
+    <string name="pref_regional">सहायक और आवाज़ भाषाएँ</string>
+    <string name="pref_regional_value">हिन्दी और अंग्रेज़ी</string>
+    <string name="settings_privacy">गोपनीयता</string>
+    <string name="privacy_local_title">आपके फ़ोन पर सुरक्षित</string>
+    <string name="privacy_local_body">आपके सभी रिकॉर्ड इस फ़ोन के लोकल डेटाबेस में रहते हैं। Daraza का कोई सर्वर नहीं है और आपका डेटा अपलोड नहीं होता।</string>
+    <string name="privacy_offline_title">ऑफ़लाइन काम करता है</string>
+    <string name="privacy_offline_body">लोन, भुगतान, बकाया, विश्लेषण और एन्क्रिप्टेड बैकअप बिना इंटरनेट के काम करते हैं। इंटरनेट केवल वैकल्पिक सहायक और आवाज़ के लिए, आपकी अपनी कुंजियों के साथ उपयोग होता है।</string>
+    <string name="privacy_no_account_title">अकाउंट की ज़रूरत नहीं</string>
+    <string name="privacy_no_account_body">कोई साइन-अप या लॉगिन नहीं है। ऐप खोलें और शुरू करें।</string>
+    <string name="settings_backup">बैकअप और रिकवरी</string>
+    <string name="backup_export_title">एन्क्रिप्टेड बैकअप बनाएँ</string>
+    <string name="backup_export_body">Android स्टोरेज के ज़रिए पासफ़्रेज़ से सुरक्षित AES-256-GCM फ़ाइल में पूरा लोकल डेटा एक्सपोर्ट करें।</string>
+    <string name="backup_export_action">बैकअप बनाएँ</string>
+    <string name="backup_restore_title">बैकअप रीस्टोर करें</string>
+    <string name="backup_restore_body">सक्रिय डेटा बदलने से पहले चेकसम, फ़ॉर्मैट और SQLite अखंडता की जाँच की जाती है।</string>
+    <string name="backup_restore_action">बैकअप चुनें</string>
+    <string name="backup_local_note_title">केवल मैनुअल बैकअप</string>
+    <string name="backup_local_note_body">केवल इसी फ़ोन पर सहेजा गया बैकअप फ़ोन खोने से सुरक्षा नहीं देता। ऑटोमैटिक बैकअप और डिवाइस सिंक अभी चालू नहीं हैं।</string>
+    <string name="backup_restore_confirm_title">लोकल डेटा बदलें?</string>
+    <string name="backup_restore_confirm_body">रीस्टोर करने पर सक्रिय लोकल डेटाबेस की जगह यह बैकअप आ जाएगा। इसे वापस नहीं किया जा सकता।</string>
+    <string name="backup_restore_decrypt_title">बैकअप अनलॉक करें</string>
+    <string name="backup_protect_title">बैकअप सुरक्षित करें</string>
+    <string name="backup_decrypt_hint">यह बैकअप बनाते समय उपयोग किया गया पासफ़्रेज़ दर्ज करें।</string>
+    <string name="backup_protect_hint">कम से कम 8 अक्षर चुनें। रीइंस्टॉल के बाद रीस्टोर करने के लिए यही पासफ़्रेज़ चाहिए होगा।</string>
+    <string name="backup_passphrase_label">पासफ़्रेज़</string>
+    <string name="action_continue">आगे बढ़ें</string>
+    <string name="action_proceed">जारी रखें</string>
+    <string name="backup_open_input_err">चुना गया बैकअप खोला नहीं जा सका</string>
+    <string name="backup_restore_success">बैकअप सफलतापूर्वक रीस्टोर हो गया</string>
+    <string name="backup_open_output_err">चुना गया स्थान खोला नहीं जा सका</string>
+    <string name="backup_create_success">एन्क्रिप्टेड बैकअप सफलतापूर्वक बन गया</string>
+    <string name="settings_about">ऐप के बारे में</string>
+    <string name="about_application">एप्लिकेशन</string>
+    <string name="about_version">संस्करण</string>
+    <string name="about_version_value">%1$s (%2$d)</string>
+    <string name="about_product">विवरण</string>
+    <string name="about_product_value">Daraza एक ऑफ़लाइन-फ़र्स्ट व्यक्तिगत उधार प्रबंधक है जिसमें ब्याज गणना, पोर्टफोलियो विश्लेषण, एन्क्रिप्टेड लोकल बैकअप और वैकल्पिक वॉयस सहायक शामिल हैं।</string>
+    <string name="about_build">बिल्ड</string>
+    <string name="about_build_value">%1$s बिल्ड</string>
+
+    <!-- Analytics (Stage 5) -->
+    <string name="nav_analytics">विश्लेषण</string>
+    <string name="analytics_title">विश्लेषण</string>
+    <string name="analytics_subtitle">अपने उधार लेन-देन को एक नज़र में समझें।</string>
+    <string name="analytics_portfolio_overview">पोर्टफोलियो सारांश</string>
+    <string name="analytics_money_movement">धन प्रवाह</string>
+    <string name="analytics_activity">गतिविधि</string>
+    <string name="analytics_trends">रुझान</string>
+    <string name="analytics_monthly_activity">मासिक गतिविधि</string>
+    <string name="analytics_empty_title">इस अवधि में कोई गतिविधि नहीं</string>
+    <string name="analytics_empty_body">चुनी गई अवधि में दर्ज लोन और भुगतान यहाँ दिखेंगे।</string>
+    <string name="analytics_balance_period_note">बकाया राशि वर्तमान मान है; अवधि फ़िल्टर नीचे की गतिविधि और लेन-देन पर लागू होता है।</string>
+    <string name="analytics_interest_note">जुड़ा ब्याज प्राप्त नकद नहीं है। वसूला गया ब्याज केवल दर्ज भुगतान बँटवारे से गिना जाता है।</string>
+    <string name="analytics_rankings_basis">सबसे बड़ा सक्रिय लोन वर्तमान बकाया के आधार पर है। उधारकर्ता का कोई जोखिम मूल्यांकन नहीं किया जाता।</string>
+    <string name="analytics_largest_active_loan">सबसे बड़ा सक्रिय लोन</string>
+    <string name="analytics_closed_loans">बंद हुए लोन</string>
+    <string name="outstanding_interest">बकाया ब्याज</string>
+    <string name="total_principal_lent">कुल दिया गया मूलधन</string>
+    <string name="total_repayments">प्राप्त भुगतान</string>
+    <string name="interest_collected">प्राप्त ब्याज</string>
+    <string name="total_accrued_interest">कुल जुड़ा ब्याज</string>
+    <string name="active_borrowers">सक्रिय उधारकर्ता</string>
+    <string name="analytics_month_summary">दिया गया %1$s · प्राप्त %2$s</string>
+    <string name="analytics_period_today">आज</string>
+    <string name="analytics_period_this_week">इस सप्ताह</string>
+    <string name="analytics_period_this_month">इस माह</string>
+    <string name="analytics_period_last_month">पिछला माह</string>
+    <string name="analytics_period_last_3_months">पिछले 3 माह</string>
+    <string name="analytics_period_last_6_months">पिछले 6 माह</string>
+    <string name="analytics_period_this_year">इस वर्ष</string>
+    <string name="analytics_period_previous_year">पिछला वर्ष</string>
+    <string name="analytics_period_all_time">अब तक का पूरा</string>
+</resources>
+

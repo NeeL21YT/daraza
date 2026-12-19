@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.daraza.app.domain.model.AppLanguage
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import com.daraza.app.domain.repository.SettingsRepository
@@ -30,12 +31,25 @@ class SettingsViewModel(private val repository: SettingsRepository, private val 
     val textSize: StateFlow<TextSize> = repository.textSize
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TextSize.Default)
 
+    val appLanguage: StateFlow<AppLanguage> = repository.appLanguage
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppLanguage.Default)
+
     fun onTextSizeSelected(size: TextSize) {
         viewModelScope.launch { repository.setTextSize(size) }
     }
 
     fun onThemeSelected(mode: ThemeMode) {
         viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    fun onAppLanguageSelected(language: AppLanguage) {
+        viewModelScope.launch {
+            repository.setAppLanguage(language)
+            ai?.settings?.setVoice { v ->
+                val targetReply = if (language == AppLanguage.HINDI) "hi-IN" else "en-IN"
+                if (v.replyLanguage == targetReply) v else v.copy(replyLanguage = targetReply, speaker = "")
+            }
+        }
     }
 
     companion object {

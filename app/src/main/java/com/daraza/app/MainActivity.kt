@@ -52,7 +52,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
             CompositionLocalProvider(LocalAppContainer provides container) {
                 DarazaTheme(darkTheme = darkTheme, textSize = appearance.textSize) {
-                    DarazaApp()
+                    DarazaApp(initialLanguage = appearance.appLanguage)
                 }
             }
         }

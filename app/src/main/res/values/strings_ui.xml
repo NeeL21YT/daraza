@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dashboard polish -->
+    <string name="dashboard_see_all">See all</string>
+    <string name="dashboard_search_cd">Search ledger</string>
+    <string name="dashboard_reports_cd">View analytics</string>
+    <plurals name="dashboard_across_active">
+        <item quantity="one">Across %d active loan</item>
+        <item quantity="other">Across %d active loans</item>
+    </plurals>
+    <string name="dashboard_overdue_count">%d overdue</string>
+
+    <!-- Analytics charts & tabs -->
+    <string name="analytics_tab_overview">Overview</string>
+    <string name="analytics_tab_loans">Loans</string>
+    <string name="analytics_tab_borrowers">Borrowers</string>
+    <string name="analytics_repayment_trend">Repayment trend</string>
+    <string name="analytics_repayment_rate">Repayment rate</string>
+    <string name="analytics_total_borrowers">Total borrowers</string>
+    <string name="analytics_loan_distribution">Loan distribution</string>
+    <string name="analytics_legend_lent">Lent</string>
+    <string name="analytics_legend_repaid">Repaid</string>
+    <string name="analytics_legend_outstanding">Outstanding</string>
+    <string name="analytics_of_total_lent">of total lent</string>
+    <string name="analytics_period_select_cd">Choose reporting period</string>
+    <string name="analytics_borrowers_active_sub">%1$d active · %2$d settled</string>
+    <string name="analytics_no_loans_period">No loans to display here yet.</string>
+    <string name="analytics_no_borrowers_period">No borrowers recorded yet.</string>
+    <string name="analytics_export_cd">Export ledger</string>
+    <string name="analytics_trend_vs_prev">%1$s vs previous period</string>
+
+    <!-- Ledger & Borrower Details -->
+    <string name="ledger_subtitle">Manage all your borrowers</string>
+    <string name="ledger_mode_borrowers">Borrowers</string>
+    <string name="ledger_mode_transactions">Transactions</string>
+    <string name="ledger_sort_menu_cd">Sort and filter options</string>
+    <string name="ledger_today_group">Today · %1$s</string>
+    <string name="ledger_yesterday_group">Yesterday · %1$s</string>
+    <string name="ledger_stat_total">Total</string>
+    <string name="ledger_stat_active">Active</string>
+    <string name="ledger_stat_overdue">Overdue</string>
+    <string name="ledger_stat_settled">Settled</string>
+    <string name="borrower_call_action">Call</string>
+    <string name="borrower_sms_action">Message</string>
+    <string name="borrower_share_action">Share summary</string>
+    <string name="borrower_share_subject">Loan summary for %1$s</string>
+    <string name="borrower_share_body">Borrower: %1$s\nTotal lent: %2$s\nRepayments received: %3$s\nTotal outstanding: %4$s\nActive loans: %5$d</string>
+    <string name="borrower_no_app_for_action">No matching app found on this device.</string>
+    <string name="borrower_tab_overview">Overview</string>
+    <string name="borrower_tab_loans">Loans</string>
+    <string name="borrower_tab_activity">Transactions</string>
+    <string name="borrower_activity_empty">No transactions recorded for this borrower yet.</string>
+    <string name="loan_tab_overview">Overview</string>
+    <string name="loan_tab_repayments">Repayments</string>
+    <string name="loan_tab_projection">Projection</string>
+    <string name="loan_progress_title">Loan progress</string>
+    <string name="asst_view_analytics">View analytics</string>
+    <string name="share_choose_title">Share summary</string>
+    <string name="share_option_image_title">Share as image</string>
+    <string name="share_option_image_desc">Formatted Daraza card for WhatsApp and messaging apps</string>
+    <string name="share_option_text_title">Share as text</string>
+    <string name="share_option_text_desc">Plain readable text message</string>
+    <string name="share_card_as_of">As of %1$s</string>
+    <string name="share_card_footer">Prepared with Daraza</string>
+
+    <!-- Loan Details & Transactions -->
+    <string name="loan_progress_label">%1$d%% repaid</string>
+    <string name="loan_repaid_count">%1$s repaid</string>
+    <string name="tx_filter_all">All</string>
+    <string name="tx_filter_loans">Loans</string>
+    <string name="tx_filter_repayments">Repayments</string>
+    <string name="tx_filter_other">Other</string>
+    <string name="tx_details_title">Transaction details</string>
+    <string name="tx_status_completed">Completed</string>
+    <string name="tx_effective_date">Effective date</string>
+    <string name="tx_recorded_date">Recorded on</string>
+    <string name="tx_type_label">Type</string>
+    <string name="tx_net_summary">Transactions shown</string>
+    <string name="tx_share_receipt">Share summary</string>
+
+    <!-- Repayment & Loan Form -->
+    <string name="repayment_type_label">Repayment type</string>
+    <string name="repayment_type_partial">Partial repayment</string>
+    <string name="repayment_type_full">Full settlement</string>
+    <string name="repayment_summary_total_loan">Total loan</string>
+    <string name="repayment_summary_repaid">Total repaid</string>
+    <string name="repayment_summary_outstanding">Outstanding</string>
+
+    <!-- Assistant welcome capabilities & labels -->
+    <string name="asst_cap_speak_title">Speak</string>
+    <string name="asst_cap_speak_sub">Hindi / English</string>
+    <string name="asst_cap_actions_title">Quick actions</string>
+    <string name="asst_cap_actions_sub">Add, Repay, Check</string>
+    <string name="asst_cap_insights_title">Get insights</string>
+    <string name="asst_cap_insights_sub">Balances &amp; due</string>
+
+    <!-- Settings & Backup & Restore screen -->
+    <string name="settings_account_data">Account &amp; data</string>
+    <string name="settings_appearance_sub">Light, dark or system</string>
+    <string name="settings_text_size_sub">Adjust display text scale</string>
+    <string name="settings_backup_row_title">Backup &amp; restore</string>
+    <string name="settings_backup_row_subtitle">Encrypted .dzb file on your device</string>
+    <string name="backup_hero_title">Keep your data safe</string>
+    <string name="backup_hero_body">Create an encrypted backup of your loans, borrowers, and records, and restore it anytime.</string>
+    <string name="backup_section_create">Create backup</string>
+    <string name="backup_device_row_title">Backup to device</string>
+    <string name="backup_device_row_body">Save an encrypted backup file (.dzb) on this phone.</string>
+    <string name="backup_section_restore">Restore data</string>
+    <string name="backup_file_row_title">Restore from file</string>
+    <string name="backup_file_row_body">Select a .dzb backup file from your device.</string>
+    <string name="backup_info_title">Ledger records on device</string>
+    <string name="backup_info_counts">%1$d borrowers · %2$d loans · %3$s encryption</string>
+    <string name="backup_info_format">AES-256 encrypted local archive</string>
+
+    <!-- Import / Export CSV & XLSX -->
+    <string name="settings_import_export_title">Import / Export</string>
+    <string name="settings_import_export_sub">CSV, XLSX</string>
+    <string name="ie_hero_title">Spreadsheet import &amp; export</string>
+    <string name="ie_hero_body">Export your borrowers, loans and repayments to Excel (.xlsx) or CSV, or import records safely on this device.</string>
+    <string name="ie_section_export">Export ledger</string>
+    <string name="ie_export_xlsx_title">Export as Excel (.xlsx)</string>
+    <string name="ie_export_xlsx_body">Multi-sheet workbook (Borrowers, Loans, Repayments)</string>
+    <string name="ie_export_csv_title">Export as CSV (.csv)</string>
+    <string name="ie_export_csv_body">Universal spreadsheet compatible with Excel and Sheets</string>
+    <string name="ie_section_import">Import records</string>
+    <string name="ie_import_xlsx_title">Import from Excel (.xlsx)</string>
+    <string name="ie_import_xlsx_body">Read Borrowers, Loans and Repayments sheets cleanly</string>
+    <string name="ie_import_csv_title">Import from CSV (.csv)</string>
+    <string name="ie_import_csv_body">Import a Daraza CSV or external loan CSV file</string>
+    <string name="ie_safety_note">Matching existing records are preserved and never duplicated; invalid rows are skipped with a count summary.</string>
+    <string name="ie_export_success">Exported %1$d borrowers, %2$d loans and %3$d repayments.</string>
+    <string name="ie_export_failed">Export failed: %1$s</string>
+    <string name="ie_import_success">Imported %1$d borrowers, %2$d loans, %3$d repayments (%4$d skipped).</string>
+    <string name="ie_import_failed">Import failed: %1$s</string>
+    <string name="ie_working">Processing spreadsheet…</string>
+</resources>
+

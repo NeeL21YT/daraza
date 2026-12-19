@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.daraza.app.domain.model.AppLanguage
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import com.daraza.app.domain.repository.SettingsRepository
@@ -31,6 +32,11 @@ class DataStoreSettingsRepository(
         .map { prefs -> TextSize.fromStorageValue(prefs[TEXT_SIZE_KEY]) }
         .distinctUntilChanged()
 
+    override val appLanguage: Flow<AppLanguage> = dataStore.data
+        .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
+        .map { prefs -> AppLanguage.fromStorageValue(prefs[APP_LANGUAGE_KEY]) }
+        .distinctUntilChanged()
+
     override suspend fun setTextSize(size: TextSize) {
         dataStore.edit { prefs -> prefs[TEXT_SIZE_KEY] = size.storageValue }
     }
@@ -39,8 +45,13 @@ class DataStoreSettingsRepository(
         dataStore.edit { prefs -> prefs[THEME_MODE_KEY] = mode.storageValue }
     }
 
+    override suspend fun setAppLanguage(language: AppLanguage) {
+        dataStore.edit { prefs -> prefs[APP_LANGUAGE_KEY] = language.storageValue }
+    }
+
     private companion object {
         val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
         val TEXT_SIZE_KEY = stringPreferencesKey("text_size")
+        val APP_LANGUAGE_KEY = stringPreferencesKey("app_language")
     }
 }

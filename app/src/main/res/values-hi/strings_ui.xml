@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dashboard polish -->
+    <string name="dashboard_see_all">सभी देखें</string>
+    <string name="dashboard_search_cd">खाता खोजें</string>
+    <string name="dashboard_reports_cd">विश्लेषण देखें</string>
+    <plurals name="dashboard_across_active">
+        <item quantity="one">%d सक्रिय लोन में</item>
+        <item quantity="other">%d सक्रिय लोन में</item>
+    </plurals>
+    <string name="dashboard_overdue_count">%d समय से ऊपर</string>
+
+    <!-- Analytics charts & tabs -->
+    <string name="analytics_tab_overview">सारांश</string>
+    <string name="analytics_tab_loans">लोन</string>
+    <string name="analytics_tab_borrowers">उधारकर्ता</string>
+    <string name="analytics_repayment_trend">भुगतान रुझान</string>
+    <string name="analytics_repayment_rate">वापसी दर</string>
+    <string name="analytics_total_borrowers">कुल उधारकर्ता</string>
+    <string name="analytics_loan_distribution">लोन वितरण</string>
+    <string name="analytics_legend_lent">दिया गया</string>
+    <string name="analytics_legend_repaid">लौटाया गया</string>
+    <string name="analytics_legend_outstanding">बकाया</string>
+    <string name="analytics_of_total_lent">कुल दिए गए में से</string>
+    <string name="analytics_period_select_cd">अवधि चुनें</string>
+    <string name="analytics_borrowers_active_sub">%1$d सक्रिय · %2$d चुकता</string>
+    <string name="analytics_no_loans_period">अभी दिखाने के लिए कोई लोन नहीं है।</string>
+    <string name="analytics_no_borrowers_period">अभी कोई उधारकर्ता दर्ज नहीं है।</string>
+    <string name="analytics_export_cd">लेजर निर्यात करें</string>
+    <string name="analytics_trend_vs_prev">पिछली अवधि से %1$s</string>
+
+    <!-- Ledger & Borrower Details -->
+    <string name="ledger_subtitle">सभी उधारकर्ताओं का प्रबंधन करें</string>
+    <string name="ledger_mode_borrowers">उधारकर्ता</string>
+    <string name="ledger_mode_transactions">लेन-देन</string>
+    <string name="ledger_sort_menu_cd">क्रम व फ़िल्टर विकल्प</string>
+    <string name="ledger_today_group">आज · %1$s</string>
+    <string name="ledger_yesterday_group">कल · %1$s</string>
+    <string name="ledger_stat_total">कुल</string>
+    <string name="ledger_stat_active">सक्रिय</string>
+    <string name="ledger_stat_overdue">समय से ऊपर</string>
+    <string name="ledger_stat_settled">चुकता</string>
+    <string name="borrower_call_action">कॉल</string>
+    <string name="borrower_sms_action">संदेश</string>
+    <string name="borrower_share_action">सारांश साझा करें</string>
+    <string name="borrower_share_subject">%1$s का लोन सारांश</string>
+    <string name="borrower_share_body">उधारकर्ता: %1$s\nकुल दिया गया: %2$s\nप्राप्त भुगतान: %3$s\nकुल बकाया: %4$s\nसक्रिय लोन: %5$d</string>
+    <string name="borrower_no_app_for_action">इस फ़ोन पर उपयुक्त ऐप नहीं मिला।</string>
+    <string name="borrower_tab_overview">सारांश</string>
+    <string name="borrower_tab_loans">लोन</string>
+    <string name="borrower_tab_activity">लेन-देन</string>
+    <string name="borrower_activity_empty">इस उधारकर्ता का कोई लेन-देन अभी दर्ज नहीं है।</string>
+    <string name="loan_tab_overview">सारांश</string>
+    <string name="loan_tab_repayments">भुगतान</string>
+    <string name="loan_tab_projection">अनुमान</string>
+    <string name="loan_progress_title">लोन प्रगति</string>
+    <string name="asst_view_analytics">विश्लेषण देखें</string>
+    <string name="share_choose_title">सारांश साझा करें</string>
+    <string name="share_option_image_title">इमेज के रूप में साझा करें</string>
+    <string name="share_option_image_desc">WhatsApp और संदेश ऐप्स के लिए Daraza कार्ड</string>
+    <string name="share_option_text_title">टेक्स्ट के रूप में साझा करें</string>
+    <string name="share_option_text_desc">सरल पढ़ने योग्य संदेश</string>
+    <string name="share_card_as_of">%1$s तक का विवरण</string>
+    <string name="share_card_footer">Daraza द्वारा तैयार</string>
+
+    <!-- Loan Details & Transactions -->
+    <string name="loan_progress_label">%1$d%% चुकाया गया</string>
+    <string name="loan_repaid_count">%1$s चुकाया गया</string>
+    <string name="tx_filter_all">सभी</string>
+    <string name="tx_filter_loans">लोन</string>
+    <string name="tx_filter_repayments">भुगतान</string>
+    <string name="tx_filter_other">अन्य</string>
+    <string name="tx_details_title">लेन-देन विवरण</string>
+    <string name="tx_status_completed">पूर्ण</string>
+    <string name="tx_effective_date">प्रभावी तिथि</string>
+    <string name="tx_recorded_date">दर्ज तिथि</string>
+    <string name="tx_type_label">प्रकार</string>
+    <string name="tx_net_summary">दिखाए गए लेन-देन</string>
+    <string name="tx_share_receipt">सारांश साझा करें</string>
+
+    <!-- Repayment & Loan Form -->
+    <string name="repayment_type_label">भुगतान प्रकार</string>
+    <string name="repayment_type_partial">आंशिक भुगतान</string>
+    <string name="repayment_type_full">पूरा निपटान</string>
+    <string name="repayment_summary_total_loan">कुल लोन</string>
+    <string name="repayment_summary_repaid">कुल भुगतान</string>
+    <string name="repayment_summary_outstanding">बकाया</string>
+
+    <!-- Assistant welcome capabilities & labels -->
+    <string name="asst_cap_speak_title">बोलकर पूछें</string>
+    <string name="asst_cap_speak_sub">हिन्दी / अंग्रेज़ी</string>
+    <string name="asst_cap_actions_title">त्वरित कार्य</string>
+    <string name="asst_cap_actions_sub">जोड़ें, भुगतान, जाँच</string>
+    <string name="asst_cap_insights_title">जानकारी पाएँ</string>
+    <string name="asst_cap_insights_sub">बकाया व हिसाब</string>
+
+    <!-- Settings & Backup & Restore screen -->
+    <string name="settings_account_data">खाता और डेटा</string>
+    <string name="settings_appearance_sub">लाइट, डार्क या सिस्टम</string>
+    <string name="settings_text_size_sub">लिखावट का आकार चुनें</string>
+    <string name="settings_backup_row_title">बैकअप और रीस्टोर</string>
+    <string name="settings_backup_row_subtitle">आपके फ़ोन पर एन्क्रिप्टेड .dzb फ़ाइल</string>
+    <string name="backup_hero_title">अपना डेटा सुरक्षित रखें</string>
+    <string name="backup_hero_body">अपने लोन, उधारकर्ताओं और रिकॉर्ड का एन्क्रिप्टेड बैकअप बनाएँ और कभी भी रीस्टोर करें।</string>
+    <string name="backup_section_create">बैकअप बनाएँ</string>
+    <string name="backup_device_row_title">फ़ोन में बैकअप लें</string>
+    <string name="backup_device_row_body">इस फ़ोन में एन्क्रिप्टेड बैकअप फ़ाइल (.dzb) सहेजें।</string>
+    <string name="backup_section_restore">डेटा रीस्टोर करें</string>
+    <string name="backup_file_row_title">फ़ाइल से रीस्टोर करें</string>
+    <string name="backup_file_row_body">अपने फ़ोन से .dzb बैकअप फ़ाइल चुनें।</string>
+    <string name="backup_info_title">फ़ोन पर खाता रिकॉर्ड</string>
+    <string name="backup_info_counts">%1$d उधारकर्ता · %2$d लोन · %3$s सुरक्षा</string>
+    <string name="backup_info_format">AES-256 एन्क्रिप्टेड लोकल बैकअप</string>
+
+    <!-- Import / Export CSV & XLSX -->
+    <string name="settings_import_export_title">इंपोर्ट / एक्सपोर्ट</string>
+    <string name="settings_import_export_sub">CSV, XLSX</string>
+    <string name="ie_hero_title">स्प्रेडशीट इंपोर्ट और एक्सपोर्ट</string>
+    <string name="ie_hero_body">अपने उधारकर्ता, लोन और भुगतान Excel (.xlsx) या CSV में एक्सपोर्ट करें, या फ़ाइल से सुरक्षित रूप से इंपोर्ट करें।</string>
+    <string name="ie_section_export">लेजर एक्सपोर्ट करें</string>
+    <string name="ie_export_xlsx_title">Excel (.xlsx) में एक्सपोर्ट करें</string>
+    <string name="ie_export_xlsx_body">अलग शीट के साथ कार्यपुस्तिका (Borrowers, Loans, Repayments)</string>
+    <string name="ie_export_csv_title">CSV (.csv) में एक्सपोर्ट करें</string>
+    <string name="ie_export_csv_body">Excel और Google Sheets के साथ संगत फ़ाइल</string>
+    <string name="ie_section_import">रिकॉर्ड इंपोर्ट करें</string>
+    <string name="ie_import_xlsx_title">Excel (.xlsx) से इंपोर्ट करें</string>
+    <string name="ie_import_xlsx_body">.xlsx फ़ाइल से उधारकर्ता, लोन व भुगतान जोड़ें</string>
+    <string name="ie_import_csv_title">CSV (.csv) से इंपोर्ट करें</string>
+    <string name="ie_import_csv_body">Daraza CSV या बाहरी लोन CSV फ़ाइल इंपोर्ट करें</string>
+    <string name="ie_safety_note">पहले से मौजूद समान रिकॉर्ड सुरक्षित रहते हैं और दोहराए नहीं जाते; अमान्य पंक्तियाँ छोड़ दी जाती हैं।</string>
+    <string name="ie_export_success">%1$d उधारकर्ता, %2$d लोन और %3$d भुगतान एक्सपोर्ट हुए।</string>
+    <string name="ie_export_failed">एक्सपोर्ट विफल: %1$s</string>
+    <string name="ie_import_success">%1$d उधारकर्ता, %2$d लोन, %3$d भुगतान इंपोर्ट हुए (%4$d छोड़े गए)।</string>
+    <string name="ie_import_failed">इंपोर्ट विफल: %1$s</string>
+    <string name="ie_working">स्प्रेडशीट संसाधित हो रही है…</string>
+</resources>
+

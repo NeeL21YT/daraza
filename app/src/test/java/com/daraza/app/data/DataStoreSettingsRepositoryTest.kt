@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.daraza.app.data.repository.DataStoreSettingsRepository
+import com.daraza.app.domain.model.AppLanguage
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import java.io.File
@@ -93,5 +94,25 @@ class DataStoreSettingsRepositoryTest {
         store.edit { it[stringPreferencesKey("theme_mode")] = "neon-pink" }
         assertEquals(ThemeMode.SYSTEM, DataStoreSettingsRepository(store).themeMode.first())
         scope.coroutineContext[Job]!!.cancel()
+    }
+
+    @Test fun appLanguageDefaultsToEnglishAndPersistsHindi() = runTest {
+        val scope1 = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val store1 = PreferenceDataStoreFactory.create(scope = scope1) { file() }
+        val repo1 = DataStoreSettingsRepository(store1)
+        assertEquals(AppLanguage.ENGLISH, repo1.appLanguage.first())
+        repo1.setAppLanguage(AppLanguage.HINDI)
+        scope1.coroutineContext[Job]!!.cancel()
+
+        val scope2 = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val store2 = PreferenceDataStoreFactory.create(scope = scope2) { file() }
+        assertEquals(AppLanguage.HINDI, DataStoreSettingsRepository(store2).appLanguage.first())
+        scope2.coroutineContext[Job]!!.cancel()
+
+        val scope3 = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val store3 = PreferenceDataStoreFactory.create(scope = scope3) { file() }
+        store3.edit { it[stringPreferencesKey("app_language")] = "unknown-lang" }
+        assertEquals(AppLanguage.ENGLISH, DataStoreSettingsRepository(store3).appLanguage.first())
+        scope3.coroutineContext[Job]!!.cancel()
     }
 }

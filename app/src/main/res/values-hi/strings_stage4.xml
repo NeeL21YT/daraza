@@ -1,0 +1,328 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings entry -->
+    <string name="settings_ai">AI और आवाज़</string>
+    <string name="ai_gemini_row_desc">आप जो पूछते हैं उसे समझता है। आपकी अपनी Gemini कुंजी चाहिए।</string>
+    <string name="ai_sarvam_row_desc">आपकी बात सुनता है और जवाब पढ़कर सुनाता है। आपकी अपनी Sarvam कुंजी चाहिए।</string>
+    <string name="ai_voice_row_desc">भाषाएँ, वॉयस इनपुट और बोलकर जवाब</string>
+    <string name="ai_pin_row_set">PIN सेट है। सहेजी गई कुंजी दिखाते समय फिंगरप्रिंट की जगह उपयोग हो सकता है।</string>
+    <string name="ai_pin_row_unset">वैकल्पिक। फिंगरप्रिंट उपलब्ध न होने पर सहेजी गई कुंजी दिखाने के लिए उपयोग करें।</string>
+
+    <!-- Provider status -->
+    <string name="ai_status_not_configured">सेटअप नहीं हुआ</string>
+    <string name="ai_status_configured">कुंजी सहेजी गई, जाँच बाकी</string>
+    <string name="ai_status_connected">जुड़ा हुआ</string>
+    <string name="ai_status_failed">कनेक्शन विफल</string>
+    <string name="ai_status_invalid_key">अमान्य API कुंजी</string>
+    <string name="ai_status_unavailable">अस्थायी रूप से अनुपलब्ध</string>
+    <string name="ai_status_unrecoverable">कुंजी फिर से दर्ज करनी होगी</string>
+    <string name="ai_help_not_configured">इसे चालू करने के लिए अपनी API कुंजी जोड़ें। इसके बिना भी Daraza के बाकी सभी फ़ीचर काम करते हैं।</string>
+    <string name="ai_help_configured">आपकी कुंजी सहेजी गई है, पर सफल टेस्ट के बाद ही इसे जुड़ा हुआ माना जाएगा।</string>
+    <string name="ai_help_connected">पिछला कनेक्शन टेस्ट सफल रहा।</string>
+    <string name="ai_help_failed">पिछले टेस्ट में सेवा से संपर्क नहीं हो सका। इंटरनेट जाँचकर फिर प्रयास करें।</string>
+    <string name="ai_help_invalid">सेवा ने इस कुंजी को अस्वीकार कर दिया। सही कुंजी जाँचें या बदलें।</string>
+    <string name="ai_help_unavailable">सेवा व्यस्त है या आपकी सीमा पूरी हो गई है। थोड़ी देर बाद प्रयास करें।</string>
+    <string name="ai_help_unrecoverable">सहेजी गई कुंजी पढ़ी नहीं जा सकी। कृपया इसे फिर से दर्ज करें।</string>
+
+    <!-- Provider screen -->
+    <string name="ai_gemini_role">Gemini आपके लिखे या बोले गए संदेश समझता है और उत्तर समझाता है। यह कभी बकाया नहीं गिनता — गणना Daraza आपके फ़ोन पर करता है।</string>
+    <string name="ai_sarvam_role">Sarvam आपकी आवाज़ को टेक्स्ट में बदलता है और जवाब पढ़कर सुनाता है। चैट या गणना के लिए इसका उपयोग नहीं होता।</string>
+    <string name="ai_section_status">स्थिति</string>
+    <string name="ai_section_key">API कुंजी</string>
+    <string name="ai_section_model">Gemini मॉडल</string>
+    <string name="ai_section_voice_models">आवाज़ मॉडल</string>
+    <string name="ai_section_privacy">फ़ोन से बाहर क्या जाता है</string>
+    <string name="ai_last_tested">अंतिम जाँच %1$s</string>
+    <string name="ai_test_connection">कनेक्शन जाँचें</string>
+    <string name="ai_testing">जाँच जारी है…</string>
+    <string name="ai_sarvam_test_note">टेस्ट में Sarvam से एक छोटा शब्द बोलने को कहा जाता है, जिससे बहुत थोड़ा Sarvam क्रेडिट उपयोग होता है।</string>
+    <string name="ai_no_key_body">कोई कुंजी सहेजी नहीं गई। अपनी कुंजी पेस्ट करें; यह फ़ोन पर एन्क्रिप्ट होकर रहती है।</string>
+    <string name="ai_add_key">API कुंजी जोड़ें</string>
+    <string name="ai_reveal_key">कुंजी दिखाएँ</string>
+    <string name="ai_hide_key">कुंजी छिपाएँ</string>
+    <string name="ai_copy_key">कुंजी कॉपी करें</string>
+    <string name="ai_replace_key">कुंजी बदलें</string>
+    <string name="ai_delete_key">कुंजी हटाएँ</string>
+    <string name="ai_key_unreadable">अपाठ्य</string>
+    <string name="ai_key_hidden_cd">API कुंजी छिपी हुई है</string>
+    <string name="ai_key_shown_cd">API कुंजी स्क्रीन पर दिख रही है</string>
+    <string name="ai_key_auto_hide">यह 30 सेकंड में या स्क्रीन छोड़ने पर फिर से छिप जाएगी।</string>
+    <string name="ai_add_title">%1$s कुंजी जोड़ें</string>
+    <string name="ai_replace_title">%1$s कुंजी बदलें</string>
+    <string name="ai_key_dialog_body">अपनी API कुंजी पेस्ट करें। यह फ़ोन के सुरक्षित हार्डवेयर से एन्क्रिप्ट होती है।</string>
+    <string name="ai_key_dialog_note">फ़ीचर उपयोग करने पर कुंजी केवल प्रदाता के सर्वर को भेजी जाती है। Daraza का अपना कोई सर्वर नहीं है।</string>
+    <string name="ai_key_label">API कुंजी</string>
+    <string name="ai_key_empty">पहले अपनी API कुंजी पेस्ट करें।</string>
+    <string name="ai_key_short">यह कुंजी बहुत छोटी लग रही है।</string>
+    <string name="ai_key_long">यह कुंजी बहुत लंबी लग रही है।</string>
+    <string name="ai_key_chars">कुंजी में स्पेस या विशेष चिह्न नहीं होने चाहिए। कृपया जाँचें।</string>
+    <string name="ai_delete_title">यह कुंजी हटाएँ?</string>
+    <string name="ai_delete_body">सहेजी गई %1$s कुंजी इस फ़ोन से मिटा दी जाएगी। आपके उधार रिकॉर्ड को कुछ नहीं होगा।</string>
+    <string name="ai_delete_confirm">कुंजी हटाएँ</string>
+    <string name="ai_msg_saved">कुंजी सहेजी गई। जाँचने के लिए टेस्ट चलाएँ।</string>
+    <string name="ai_msg_storage_failed">कुंजी सुरक्षित रूप से सहेजी नहीं जा सकी।</string>
+    <string name="ai_msg_deleted">कुंजी हटाई गई।</string>
+    <string name="ai_msg_copied">कुंजी कॉपी हुई। एक मिनट में क्लिपबोर्ड से हट जाएगी।</string>
+    <string name="ai_msg_test_passed">जुड़ गया।</string>
+    <string name="ai_msg_model_saved">मॉडल सहेजा गया। जाँचने के लिए टेस्ट चलाएँ।</string>
+    <string name="ai_msg_model_invalid">यह मान्य मॉडल नाम नहीं है।</string>
+    <string name="ai_model_note_default">डिफ़ॉल्ट। नवीनतम स्थिर Flash मॉडल।</string>
+    <string name="ai_model_note_previous">पिछली पीढ़ी का Flash मॉडल।</string>
+    <string name="ai_model_note_lite">सबसे तेज़ और किफ़ायती।</string>
+    <string name="ai_model_custom">कोई अन्य मॉडल नाम</string>
+    <string name="ai_model_custom_hint">उदाहरण के लिए कोई नया Flash मॉडल</string>
+    <string name="ai_model_use">इस मॉडल का उपयोग करें</string>
+    <string name="ai_model_fallback_title">ऑटोमैटिक मॉडल फ़ॉलबैक</string>
+    <string name="ai_model_fallback_desc_on">यदि चुना गया मॉडल जवाब न दे, तो क्रम से आज़माएँ: %1$s</string>
+    <string name="ai_model_fallback_desc_off">केवल ऊपर चुना गया मॉडल उपयोग करें।</string>
+    <string name="ai_stt_title">आवाज़ से टेक्स्ट: Saaras v4</string>
+    <string name="ai_stt_body">वैकल्पिक। केवल तब उपयोग होता है जब आप वॉयस इनपुट के लिए Sarvam चुनें। 29 सेकंड तक की रिकॉर्डिंग को टेक्स्ट में बदलता है (Hinglish सहित)।</string>
+    <string name="ai_tts_title">टेक्स्ट से आवाज़: Bulbul v4 Flash</string>
+    <string name="ai_tts_body">जवाबों को अंग्रेज़ी और हिन्दी में पढ़कर सुनाता है; अन्य भाषाओं के लिए फ़ोन की आवाज़ का उपयोग होता है।</string>
+    <string name="ai_gemini_privacy">चैट करते समय आपका संदेश Google को जाता है। रिकॉर्ड से जुड़े सवालों में केवल उसी प्रश्न के आँकड़े भेजे जाते हैं; आपका पूरा खाता या फ़ोन नंबर कभी नहीं भेजे जाते।</string>
+    <string name="ai_sarvam_privacy">रिकॉर्डिंग केवल टेक्स्ट बनाने के लिए और जवाब का टेक्स्ट केवल पढ़कर सुनाने के लिए Sarvam को जाता है। Daraza कुछ सहेजता नहीं है।</string>
+    <string name="ai_byok_limit">आपकी कुंजी स्टोर रहते समय एन्क्रिप्ट रहती है, पर अनुरोध भेजते समय ऐप द्वारा पढ़ी जानी ज़रूरी होती है।</string>
+
+    <!-- Authentication gate -->
+    <string name="ai_auth_title">पुष्टि करें कि यह आप हैं</string>
+    <string name="ai_auth_subtitle">सहेजी गई API कुंजी देखने, कॉपी करने या बदलने के लिए</string>
+    <string name="ai_auth_use_pin">Daraza PIN उपयोग करें</string>
+    <string name="ai_nomethod_title">पुष्टि का तरीका सेट करें</string>
+    <string name="ai_nomethod_body">इस फ़ोन में फिंगरप्रिंट या स्क्रीन लॉक उपलब्ध नहीं है और Daraza PIN भी सेट नहीं है। कुंजी देखने के लिए PIN सेट करें।</string>
+    <string name="ai_pin_set_up">PIN सेट करें</string>
+    <string name="ai_pin_title">अपना Daraza PIN दर्ज करें</string>
+    <string name="ai_pin_prompt">जारी रखने के लिए अपना PIN दर्ज करें।</string>
+    <string name="ai_pin_label">PIN</string>
+    <string name="ai_pin_unlock">आगे बढ़ें</string>
+    <plurals name="ai_pin_locked">
+        <item quantity="one">बहुत अधिक गलत प्रयास। %d सेकंड बाद फिर कोशिश करें।</item>
+        <item quantity="other">बहुत अधिक गलत प्रयास। %d सेकंड बाद फिर कोशिश करें।</item>
+    </plurals>
+    <plurals name="ai_pin_wrong">
+        <item quantity="one">गलत PIN। अस्थायी लॉक से पहले %d प्रयास बाकी।</item>
+        <item quantity="other">गलत PIN। अस्थायी लॉक से पहले %d प्रयास बाकी।</item>
+    </plurals>
+
+    <!-- PIN screen -->
+    <string name="ai_pin_screen_title">Daraza PIN</string>
+    <string name="ai_pin_explain">4 से 8 अंकों का PIN जो सहेजी गई कुंजी दिखाते समय फिंगरप्रिंट की जगह काम आता है। Daraza PIN को कभी सादे रूप में नहीं रखता।</string>
+    <string name="ai_pin_choose">PIN चुनें</string>
+    <string name="ai_pin_current">वर्तमान PIN</string>
+    <string name="ai_pin_new">नया PIN</string>
+    <string name="ai_pin_repeat">PIN दोहराएँ</string>
+    <string name="ai_pin_set">PIN सेट करें</string>
+    <string name="ai_pin_change">PIN बदलें</string>
+    <string name="ai_pin_remove">PIN हटाएँ</string>
+    <string name="ai_pin_saved">PIN सहेजा गया।</string>
+    <string name="ai_pin_removed">PIN हटाया गया।</string>
+    <string name="ai_pin_format">4 से 8 अंक उपयोग करें।</string>
+    <string name="ai_pin_mismatch">दोनों PIN मेल नहीं खाते।</string>
+    <string name="ai_pin_current_wrong">वर्तमान PIN सही नहीं है।</string>
+    <string name="ai_pin_locked_generic">बहुत अधिक गलत प्रयास। थोड़ी देर बाद प्रयास करें।</string>
+
+    <!-- Voice settings -->
+    <string name="ai_voice_title">आवाज़ और भाषा</string>
+    <string name="ai_voice_reply_language">सहायक इस भाषा में जवाब दे</string>
+    <string name="ai_voice_reply_note">किसी समर्थित भाषा में लिखने पर सहायक उसी भाषा में जवाब देता है।</string>
+    <string name="ai_voice_spoken_sarvam">Sarvam की आवाज़ से सुनाया जा सकता है</string>
+    <string name="ai_voice_spoken_device">इस भाषा के लिए Sarvam आवाज़ नहीं है। फ़ोन में आवाज़ होने पर पढ़कर सुनाया जाएगा।</string>
+    <string name="ai_voice_speech_language">बोलते समय समझें</string>
+    <string name="ai_voice_auto">अपने आप पहचानें</string>
+    <string name="ai_voice_auto_desc">अधिकांश बोली जाने वाली भाषाओं में काम करता है</string>
+    <string name="ai_voice_prefs">प्राथमिकताएँ</string>
+    <string name="ai_voice_input">वॉयस इनपुट</string>
+    <string name="ai_voice_input_desc">सहायक में माइक्रोफ़ोन बटन दिखाएँ</string>
+    <string name="ai_voice_spoken">बोलकर जवाब</string>
+    <string name="ai_voice_spoken_desc">हर जवाब अपने आप पढ़कर सुनाएँ। आप किसी भी जवाब पर सुनें बटन भी दबा सकते हैं।</string>
+    <string name="ai_voice_speaker">आवाज़</string>
+    <string name="ai_voice_speaker_default">डिफ़ॉल्ट आवाज़</string>
+    <string name="ai_voice_speaker_default_desc">Sarvam की मानक आवाज़</string>
+    <string name="ai_voice_speaker_custom">कोई अन्य आवाज़ नाम</string>
+    <string name="ai_voice_speaker_custom_hint">छोटे अक्षर, अंक और अंडरस्कोर</string>
+    <string name="ai_voice_speaker_use">इस आवाज़ का उपयोग करें</string>
+
+    <!-- Provider and key errors -->
+    <string name="ai_err_not_configured">पहले सेटिंग्स में अपनी API कुंजी जोड़ें।</string>
+    <string name="ai_err_invalid_key">सेवा ने आपकी API कुंजी अस्वीकार कर दी। सेटिंग्स में जाँचें।</string>
+    <string name="ai_err_key_unrecoverable">आपकी सहेजी गई कुंजी पढ़ी नहीं जा सकी। कृपया सेटिंग्स में फिर से दर्ज करें।</string>
+    <string name="ai_err_quota">इस सेवा की उपयोग सीमा पूरी हो गई है। प्लान जाँचकर फिर प्रयास करें।</string>
+    <string name="ai_err_rate_limited">सेवा को बहुत अधिक अनुरोध मिल रहे हैं। कृपया थोड़ी देर बाद प्रयास करें।</string>
+    <plurals name="ai_err_rate_limited_seconds">
+        <item quantity="one">कृपया %d सेकंड प्रतीक्षा करें, फिर प्रयास करें।</item>
+        <item quantity="other">कृपया %d सेकंड प्रतीक्षा करें, फिर प्रयास करें।</item>
+    </plurals>
+    <string name="ai_err_model">चुना गया AI मॉडल उपलब्ध नहीं है। सेटिंग्स में दूसरा मॉडल चुनें।</string>
+    <string name="ai_err_network">इंटरनेट से संपर्क नहीं हो सका। कनेक्शन जाँचें और फिर प्रयास करें।</string>
+    <string name="ai_err_timeout">जवाब आने में बहुत समय लगा। कृपया फिर प्रयास करें।</string>
+    <string name="ai_err_server">सेवा में अभी समस्या आ रही है। कृपया थोड़ी देर बाद प्रयास करें।</string>
+    <string name="ai_err_invalid_response">ऐसा उत्तर मिला जिसे समझा नहीं जा सका। कृपया फिर प्रयास करें।</string>
+    <string name="ai_err_blocked">सेवा ने इसका जवाब देने से मना कर दिया। बात अलग तरीके से लिखें।</string>
+    <string name="ai_err_unsupported_request">सेवा यह अनुरोध सँभाल नहीं सकी। कृपया फिर प्रयास करें।</string>
+    <string name="ai_err_language">यह भाषा यहाँ समर्थित नहीं है।</string>
+    <string name="ai_err_audio_format">यह रिकॉर्डिंग फ़ॉर्मैट समर्थित नहीं है।</string>
+    <string name="ai_err_audio_long">रिकॉर्डिंग 30 सेकंड से अधिक लंबी है। कृपया छोटा बोलें।</string>
+    <string name="ai_err_audio_empty">कुछ सुनाई नहीं दिया। कृपया माइक के थोड़ा पास आकर बोलें।</string>
+    <string name="ai_err_cancelled">रद्द किया गया।</string>
+
+    <!-- Assistant -->
+    <string name="asst_subtitle_ready">अपने शब्दों में लिखकर या बोलकर पूछें</string>
+    <string name="asst_subtitle_setup">चैट शुरू करने के लिए अपनी Gemini कुंजी जोड़ें</string>
+    <string name="asst_history">इतिहास</string>
+    <string name="asst_new">नया</string>
+    <string name="asst_load_older">पुराने संदेश दिखाएँ</string>
+    <string name="asst_setup_title">सहायक चालू करें</string>
+    <string name="asst_setup_body">Daraza का सहायक आपकी बात समझने के लिए आपकी अपनी Google Gemini कुंजी उपयोग करता है। आपके रिकॉर्ड इसी फ़ोन में रहते हैं।</string>
+    <string name="asst_setup_button">Gemini कुंजी जोड़ें</string>
+    <string name="asst_open_settings">सेटिंग्स खोलें</string>
+    <string name="asst_err_not_configured">सहायक को आपकी Gemini कुंजी चाहिए। इसे सेटिंग्स में जोड़ें और फिर संदेश भेजें।</string>
+    <string name="asst_err_key_now_ready">आपकी Gemini कुंजी तैयार है। संदेश भेजने के लिए फिर प्रयास करें दबाएँ।</string>
+    <string name="asst_manual_still_works">आप होम और खाता टैब से खुद भी लोन और भुगतान जोड़ सकते हैं।</string>
+    <string name="asst_retry">फिर प्रयास करें</string>
+    <string name="asst_listen">सुनें</string>
+    <string name="asst_stop_listening">रोकें</string>
+    <string name="asst_open_loan">लोन खोलें</string>
+    <string name="asst_open_borrower">उधारकर्ता खोलें</string>
+    <string name="asst_you_chose">आपने चुना: %1$s</string>
+    <string name="asst_figures_title">आपके खाते से आँकड़े</string>
+    <string name="asst_figures_note">इस फ़ोन पर Daraza द्वारा गणना की गई।</string>
+    <string name="asst_saved_label">सेव हुआ</string>
+    <string name="asst_understood">मैंने यह समझा</string>
+    <string name="asst_nothing_saved_yet">जब तक आप पुष्टि नहीं करते, कुछ भी सेव नहीं होता।</string>
+    <string name="asst_confirm">पुष्टि करें</string>
+    <string name="asst_saving">सेव हो रहा है…</string>
+    <string name="asst_status_saved">सेव हो गया। यह अब आपके खाते में है।</string>
+    <string name="asst_status_cancelled">रद्द किया गया। कुछ सेव नहीं हुआ।</string>
+    <string name="asst_status_replaced">नीचे संपादित संस्करण से बदल दिया गया।</string>
+    <string name="asst_status_closed">अब सक्रिय नहीं है।</string>
+    <string name="asst_dismiss">हटाएँ</string>
+
+    <!-- Voice states -->
+    <string name="asst_phase_initializing">माइक शुरू हो रहा है…</string>
+    <string name="asst_phase_recording">सुन रहा हूँ। अब बोलें।</string>
+    <string name="asst_phase_processing">आपने जो कहा उसे समझा जा रहा है…</string>
+    <string name="asst_phase_thinking">सोच रहा हूँ…</string>
+    <string name="asst_phase_waiting">आपकी पुष्टि की प्रतीक्षा</string>
+    <string name="asst_phase_executing">खाते में सेव हो रहा है…</string>
+    <string name="asst_phase_speaking">बोल रहा हूँ…</string>
+    <string name="asst_phase_error">कुछ गलत हो गया</string>
+    <string name="asst_listening_time">सुन रहा हूँ %1$s</string>
+    <plurals name="asst_recording_cd">
+        <item quantity="one">सुन रहा हूँ, %d सेकंड</item>
+        <item quantity="other">सुन रहा हूँ, %d सेकंड</item>
+    </plurals>
+    <string name="asst_not_listening_cd">माइक अभी नहीं सुन रहा है</string>
+    <string name="asst_stop">रोकें</string>
+    <string name="asst_mic_cd">बोलकर संदेश भेजें</string>
+    <string name="asst_check_heard">मैंने यह सुना। इसे जाँच लें, ज़रूरत हो तो सुधारें, फिर भेजें दबाएँ।</string>
+    <string name="asst_use_heard">सुना हुआ उपयोग करें</string>
+    <string name="asst_you_said">आपने कहा: %1$s</string>
+    <string name="asst_hearing">सुनाई दे रहा है</string>
+    <string name="asst_detected_language">पहचानी गई भाषा: %1$s</string>
+    <string name="asst_retry_transcription">फिर प्रयास करें</string>
+    <string name="asst_try_on_device">ऑन-डिवाइस आज़माएँ</string>
+    <string name="asst_try_sarvam">इस बार Sarvam उपयोग करें</string>
+    <string name="asst_type_instead">इसके बजाय लिखें</string>
+    <string name="asst_provider_default">फ़ोन की स्पीच सेवा उपयोग हो रही है</string>
+    <string name="asst_provider_on_device">ऑन-डिवाइस पहचान उपयोग हो रही है</string>
+    <string name="asst_provider_sarvam">Sarvam उपयोग हो रहा है: ऑडियो Sarvam को भेजा जाता है</string>
+    <string name="asst_info_not_on_device">यहाँ ऑन-डिवाइस पहचान उपलब्ध नहीं है, इसलिए फ़ोन की स्पीच सेवा उपयोग हो रही है।</string>
+    <string name="asst_info_on_device_fallback">फ़ोन की स्पीच सेवा उपलब्ध नहीं है, इसलिए ऑन-डिवाइस पहचान उपयोग हो रही है।</string>
+    <string name="asst_info_sarvam_language">फ़ोन इस भाषा को पहचान नहीं सका, इसलिए Sarvam का उपयोग हो रहा है।</string>
+    <string name="asst_info_cancelled">वॉयस इनपुट रद्द। कुछ नहीं रखा गया।</string>
+    <string name="asst_speech_no_voice">इसे पढ़कर सुना नहीं सका: फ़ोन पर इस भाषा की आवाज़ उपलब्ध नहीं है। टेक्स्ट ऊपर है।</string>
+    <string name="asst_speech_failed">आवाज़ सेवा काम नहीं कर सकी, इसलिए पढ़कर सुना नहीं पाया। टेक्स्ट ऊपर है।</string>
+
+    <!-- Voice permission -->
+    <string name="asst_mic_why_title">माइक्रोफ़ोन की अनुमति दें?</string>
+    <string name="asst_mic_why_body">Daraza माइक केवल तब उपयोग करता है जब आप यहाँ बोल रहे होते हैं। यह बैकग्राउंड में कभी नहीं सुनता और रिकॉर्डिंग नहीं रखता।</string>
+    <string name="asst_mic_allow">आगे बढ़ें</string>
+    <string name="asst_mic_denied_title">माइक्रोफ़ोन बंद है</string>
+    <string name="asst_mic_denied_body">वॉयस इनपुट के लिए माइक की अनुमति ज़रूरी है। आप फ़ोन की ऐप सेटिंग्स में इसे चालू कर सकते हैं या टाइप कर सकते हैं।</string>
+    <string name="asst_open_app_settings">ऐप सेटिंग्स</string>
+    <string name="asst_mic_unavailable_title">माइक्रोफ़ोन उपलब्ध नहीं</string>
+    <string name="asst_mic_unavailable_body">माइक शुरू नहीं हो सका। संभव है कोई अन्य ऐप इसे उपयोग कर रहा हो। आप टाइप कर सकते हैं।</string>
+    <string name="asst_need_sarvam_title">Sarvam के लिए कुंजी चाहिए</string>
+    <string name="asst_need_sarvam_body">आपने वॉयस इनपुट के लिए Sarvam चुना है पर कोई कुंजी सहेजी नहीं गई है। सेटिंग्स में जोड़ें या फ़ोन की पहचान चुनें।</string>
+    <string name="asst_pasted_key_title">यह API कुंजी जैसा लगता है</string>
+    <string name="asst_pasted_key_body">मैंने इसे भेजा या सहेजा नहीं है। कुंजियाँ सेटिंग्स, AI और आवाज़ में जोड़ें जहाँ वे एन्क्रिप्ट होकर रहती हैं।</string>
+
+    <!-- Editing a proposal -->
+    <string name="asst_edit_title">विवरण बदलें</string>
+    <string name="asst_edit_note">अभी कुछ सेव नहीं हुआ है। पुष्टि करने के लिए आपको नया विवरण दिखेगा।</string>
+    <string name="asst_edit_name">नाम</string>
+    <string name="asst_edit_phone">फ़ोन नंबर (वैकल्पिक)</string>
+    <string name="asst_edit_amount_lent">दी गई राशि</string>
+    <string name="asst_edit_amount_paid">चुकाई गई राशि</string>
+    <string name="asst_edit_rate">ब्याज दर (%1$s)</string>
+    <string name="asst_edit_lending_date">लोन देने की तारीख</string>
+    <string name="asst_edit_payment_date">भुगतान की तारीख</string>
+    <string name="asst_edit_review">समीक्षा करें</string>
+    <string name="asst_period_day">% प्रति दिन</string>
+    <string name="asst_period_week">% प्रति सप्ताह</string>
+    <string name="asst_period_month">% प्रति माह</string>
+    <string name="asst_period_quarter">% प्रति 3 माह</string>
+    <string name="asst_period_half">% प्रति 6 माह</string>
+    <string name="asst_period_year">% प्रति वर्ष</string>
+    <string name="asst_period_custom">% प्रति कस्टम अवधि</string>
+
+    <!-- History -->
+    <string name="asst_history_title">बातचीत</string>
+    <string name="asst_new_conversation">नई बातचीत</string>
+    <string name="asst_history_empty">अभी कोई सहेजी गई बातचीत नहीं।</string>
+    <plurals name="asst_messages">
+        <item quantity="one">%d संदेश</item>
+        <item quantity="other">%d संदेश</item>
+    </plurals>
+    <string name="asst_delete">हटाएँ</string>
+    <string name="asst_delete_all">सभी बातचीत हटाएँ</string>
+    <string name="asst_delete_title">यह बातचीत हटाएँ?</string>
+    <string name="asst_delete_body">चैट इस फ़ोन से हट जाएगी। इसके ज़रिए सेव किए गए लोन और भुगतान आपके खाते में बने रहेंगे।</string>
+    <string name="asst_delete_all_title">सभी बातचीत हटाएँ?</string>
+    <string name="asst_delete_all_body">सभी सहेजी गई चैट हट जाएँगी। आपका खाता सुरक्षित रहेगा।</string>
+    <string name="asst_delete_confirm">हटाएँ</string>
+    <string name="asst_history_privacy">बातचीत केवल इसी फ़ोन पर सहेजी जाती है। API कुंजियाँ और वॉयस रिकॉर्डिंग इनमें कभी नहीं रहतीं।</string>
+
+    <!-- Voice input (Stage 4.1) -->
+    <string name="ai_voice_engine">आवाज़ टेक्स्ट कैसे बनती है</string>
+    <string name="ai_voice_engine_auto">स्वचालित</string>
+    <string name="ai_voice_engine_auto_desc">फ़ोन की स्पीच सेवा या ऑन-डिवाइस पहचान का उपयोग करें। Sarvam कुंजी नहीं चाहिए।</string>
+    <string name="ai_voice_engine_none">इस फ़ोन में स्पीच पहचान सेवा नहीं है। आप टाइप कर सकते हैं या Sarvam उपयोग कर सकते हैं।</string>
+    <string name="ai_voice_engine_on_device">ऑन-डिवाइस को प्राथमिकता</string>
+    <string name="ai_voice_engine_on_device_yes">उपलब्ध। भाषा पैक होने पर बिना इंटरनेट काम कर सकता है।</string>
+    <string name="ai_voice_engine_on_device_no">इस फ़ोन पर उपलब्ध नहीं।</string>
+    <string name="ai_voice_engine_service">फ़ोन स्पीच सेवा को प्राथमिकता</string>
+    <string name="ai_voice_engine_service_yes">उपलब्ध। इंटरनेट उपयोग हो सकता है।</string>
+    <string name="ai_voice_engine_service_no">कोई स्पीच सेवा नहीं मिली।</string>
+    <string name="ai_voice_engine_sarvam">Sarvam Saaras v4</string>
+    <string name="ai_voice_engine_sarvam_yes">तैयार। आपकी रिकॉर्डिंग Sarvam को भेजी जाएगी।</string>
+    <string name="ai_voice_engine_sarvam_no">पहले अपनी Sarvam कुंजी जोड़ें।</string>
+    <string name="ai_voice_engine_note">कौन-सा इंजन और भाषाएँ काम करेंगी यह आपके फ़ोन पर निर्भर करता है।</string>
+    <string name="ai_voice_fallback">फ़ोन न समझ पाए तो Sarvam उपयोग करें</string>
+    <string name="ai_voice_fallback_desc">डिफ़ॉल्ट रूप से बंद। चालू करने पर जब फ़ोन आपकी भाषा न समझ सके तब रिकॉर्डिंग Sarvam को भेजी जाती है।</string>
+    <string name="ai_voice_hinglish">हिन्दी + अंग्रेज़ी (Hinglish)</string>
+    <string name="ai_voice_hinglish_desc">हिन्दी और अंग्रेज़ी मिले वाक्यों के लिए, जैसे "Rahul ko five thousand diye"</string>
+    <string name="ai_voice_auto_desc_native">फ़ोन की सेवा चुनती है। भाषा पहचान के लिए Android 14 या नया होना ज़रूरी है।</string>
+    <string name="ai_voice_lang_available">आपके फ़ोन की स्पीच सेवा द्वारा समर्थित</string>
+    <string name="ai_voice_lang_installed">इंस्टॉल है। बिना इंटरनेट काम करता है।</string>
+    <string name="ai_voice_lang_download">ऑन-डिवाइस पैक अभी इंस्टॉल नहीं है</string>
+    <string name="ai_voice_lang_unknown">इस फ़ोन पर पुष्टि नहीं हो सकी। आज़माकर देखें।</string>
+    <string name="ai_voice_lang_sarvam">Sarvam द्वारा समर्थित</string>
+    <string name="ai_voice_lang_unsupported">समर्थित नहीं</string>
+    <string name="ai_voice_download">डाउनलोड करें</string>
+    <string name="ai_voice_download_started">Android भाषा पैक डाउनलोड कर रहा है। थोड़ी देर बाद फिर प्रयास करें।</string>
+    <string name="ai_voice_download_failed">भाषा पैक डाउनलोड नहीं हो सका।</string>
+    <string name="ai_voice_language_note">Daraza वही रखता है जो सुना गया और जाँचने के लिए दिखाता है। यह कभी अपने आप अनुवाद या सेव नहीं करता।</string>
+
+    <!-- Voice input problems -->
+    <string name="speech_err_service">इस फ़ोन में स्पीच पहचान सेवा नहीं है। आप टाइप करें या सेटिंग्स में Sarvam चुनें।</string>
+    <string name="speech_err_on_device">ऑन-डिवाइस पहचान उपलब्ध नहीं है। सेटिंग्स में दूसरा विकल्प चुनें या टाइप करें।</string>
+    <string name="speech_err_network">स्पीच सेवा इंटरनेट से नहीं जुड़ सकी। फिर प्रयास करें या टाइप करें।</string>
+    <string name="speech_err_no_match">आपने क्या कहा वह स्पष्ट समझ नहीं आया। फिर प्रयास करें या लिखें।</string>
+    <string name="speech_err_timeout">कुछ सुनाई नहीं दिया। माइक के थोड़ा पास आकर बोलें या लिखें।</string>
+    <string name="speech_err_busy">स्पीच सेवा व्यस्त है। एक पल बाद फिर प्रयास करें।</string>
+    <string name="speech_err_language">फ़ोन की स्पीच सेवा इस भाषा का समर्थन नहीं करती। सेटिंग्स में दूसरी भाषा चुनें या लिखें।</string>
+    <string name="speech_err_language_pack">इस भाषा का ऑन-डिवाइस पैक इंस्टॉल नहीं है। सेटिंग्स में डाउनलोड करें या दूसरी भाषा चुनें।</string>
+    <string name="speech_err_disconnected">स्पीच सेवा अचानक बंद हो गई। कृपया फिर प्रयास करें।</string>
+    <string name="speech_err_generic">वॉयस इनपुट में समस्या आई। कृपया फिर प्रयास करें या लिखें।</string>
+</resources>
+
