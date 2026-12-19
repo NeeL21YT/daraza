@@ -1,177 +1,424 @@
-# Daraza
+<p align="center">
+  <img src="app/src/main/res/drawable-nodpi/daraza_dashboard_logo.png" alt="Daraza logo: an emerald cabinet with an open door and a rising sun" width="160">
+</p>
 
-> **Just speak. We'll handle the numbers.**
+<h1 align="center">Daraza</h1>
 
-Daraza is a modern, lightweight, **offline-first personal lending manager** for Indian users: money lent, repayments, interest and outstanding balances, in one place. It is built for people who would rather speak than type, and it never needs an account or an internet connection.
+<p align="center"><b>Just speak. We'll handle the numbers.</b></p>
 
-This repository is at **Stage 4.1: a complete offline lending app plus an optional, confirmation-first voice and chat assistant.** Stages 1-3 built the design system,
-the deterministic financial engine and the full borrower / loan / repayment workflows. **Stage 4** adds a conversational assistant using *your own* Google Gemini key,
-optional Sarvam speech, and an encrypted key vault. **Stage 4.1** makes Android's own speech recognition the main voice input (no extra key needed), with Hinglish support,
-on-device recognition where the phone has it, and Sarvam as an optional fallback.
+Daraza is an **offline-first personal lending manager for Android**, built for India (amounts in ₹ INR). It keeps track of money you have lent, the repayments you receive, the interest that has built up and who still owes what, all on your own phone. There is no account, no sign-up and no server of ours.
 
-The assistant only ever **proposes**: every loan, repayment or borrower it understands appears as a card you must confirm, with the figures calculated by the local engine.
-Everything works without it, and offline.
+It is made for people who would rather talk than type: small shopkeepers, local merchants, individual lenders, freelancers and families who lend informally. An optional assistant lets you say *"Ravi ko 5000 diye 2% par"* and turns it into a loan you can review and confirm. The assistant uses **your own** Google Gemini key and an optional Sarvam key. Daraza never sees either.
 
-Details: [FINANCIAL_ENGINE.md](FINANCIAL_ENGINE.md) (formulas, rounding, ledger) and
-[tools/voice-test-phrases.md](tools/voice-test-phrases.md) (voice accuracy test protocol).
-
-## What is and is not implemented
-
-| Implemented | Not implemented (later stages) |
+| | |
 |---|---|
-| Android project, design system, light/dark/system theme, larger-text option | Reports and PDF export |
-| **Borrowers**: add, edit, archive, search, sort, filter, profile | Cloud sync, accounts, payments |
-| **Loan wizard**: fixed-term/open-ended, simple/compound, 7 rate periods, day counting, allocation, estimate, explicit confirmation | Regional-language *interface* (assistant replies already follow your language) |
-| **Loan details** with live balances; **repayments** with preview, confirmation, settlement, history, audited corrections; rate changes | Measured voice accuracy (protocol provided, not yet run) |
-| **Assistant (Stage 4)**: typed chat with your own Gemini key; adds borrowers, loans and repayments *only after you confirm*; read-only "ask your ledger"; local chat history | Live-tested Gemini and Sarvam calls (verified against documented shapes with mock servers only) |
-| **Voice (Stage 4.1)**: Android speech recognition (default, on-device or Sarvam), Hinglish, live partial text, edit before sending | A backend proxy for keys (recommended before wide public release) |
-| **Secure key vault**: AES-256-GCM in the Android Keystore, masked keys, fingerprint / screen lock / Daraza PIN to show, copy, replace or delete | |
-| **Sarvam (optional)**: Saaras v4 speech-to-text and Bulbul v4 Flash text-to-speech; Assamese speech falls back to an installed Android voice or text | |
-| **Dashboard and ledger** fed by the engine (search, filters, sort), recent activity | Cloud sync, accounts, payments (Stage 9) |
-| **Money** value object (exact paise, overflow-checked) | Regional languages (Stage 10) |
-| **Interest engine**: simple and compound, 7 rate periods, 4 day-count conventions, 7 compounding frequencies | Interest waivers and loan cancellation screens (supported by the repositories) |
-| **Loans**: fixed-term and open-ended, maturity, overdue (optional penalty rate), settlement | Overpayment policy, principal write-off |
-| **Repayments**: partial/full, 3 allocation policies, audited reversal and replacement | Editing amount or due date after repayments exist (locked by design) |
-| **Append-only transaction ledger**, interest adjustments, rate changes | |
-| **Room v2** database, foreign keys, audit triggers, tested 1 to 2 migration, repositories | |
+| **Package** | `com.daraza.app` |
+| **Version** | 0.6.0 (versionCode 6) |
+| **Platform** | Android 8.0+ (`minSdk 26`, `compileSdk`/`targetSdk 37`) |
+| **Stack** | Kotlin, Jetpack Compose, Material 3, Room, DataStore |
+| **Interface languages** | English and Hindi |
+| **Release APK size** | about 2.6 MB at the last measured build (R8-shrunk); not re-measured since the Stage 5-8 additions |
+| **License** | [MIT](LICENSE) |
 
-Every number on the dashboard, ledger, loan screens and assistant answers comes from the local engine; there is no sample or demo data (an empty app shows zeros and empty states). The assistant needs a Gemini key and internet; without them it says so and the rest of the app is unaffected.
+> **Accuracy before AI convenience.** Every number in Daraza comes from a deterministic, unit-tested interest engine. The AI only *proposes*. It never calculates a balance, never writes to the database, and nothing is saved until you tap **Confirm**.
 
-## Vision and audience
+---
 
-Daraza makes personal lending management accessible through natural conversation, voice interaction and transparent financial records. It is aimed at small shopkeepers, local merchants, individual lenders, freelancers, small business owners and families tracking informal lending, including non-technical users.
+## Contents
 
-Principles: voice-first but never voice-only · offline-first · privacy-conscious · simple · light enough for 2 GB RAM phones · no mandatory registration or AI subscription · **financial accuracy above AI convenience**.
+1. [What you can do with it](#what-you-can-do-with-it)
+2. [Screens and navigation](#screens-and-navigation)
+3. [The assistant](#the-assistant)
+4. [Voice input and spoken answers](#voice-input-and-spoken-answers)
+5. [Privacy and security](#privacy-and-security)
+6. [Your data: backup, export, import and sharing](#your-data-backup-export-import-and-sharing)
+7. [Financial engine](#financial-engine)
+8. [Languages](#languages)
+9. [Technical stack](#technical-stack)
+10. [Architecture](#architecture)
+11. [Design decisions](#design-decisions)
+12. [Build, run and test](#build-run-and-test)
+13. [Setting up the assistant (bring your own keys)](#setting-up-the-assistant-bring-your-own-keys)
+14. [Verification status and known limits](#verification-status-and-known-limits)
+15. [Release history](#release-history)
+16. [Repository layout](#repository-layout)
+17. [License](#license)
+
+---
+
+## What you can do with it
+
+**Lending records (works with no internet, ever)**
+
+- **Borrowers**: add, edit, archive, search, sort and filter; a profile with their loans and transaction history; one-tap call and SMS (these open your dialer and messaging app, so Daraza needs no phone permissions).
+- **Loans**: a step-by-step wizard for fixed-term or open-ended loans, **simple or compound** interest, seven rate periods, four day-count conventions and seven compounding frequencies. It shows an estimate and asks for explicit confirmation before saving.
+- **Repayments**: partial or full payments with a preview of how each rupee is split between interest and principal, three allocation policies, one-tap settlement, and **audited corrections** (a reversal plus a replacement, never a silent edit).
+- **Live balances**: outstanding principal, interest owed, overdue status (with an optional penalty rate), maturity, and a projection table for any loan.
+- **Append-only ledger**: every financial event is recorded permanently; database triggers refuse edits and deletes of ledger rows.
+- **Rate changes** on an existing loan, applied from the change date forward without rewriting history.
+
+**Insight**
+
+- **Dashboard**: total outstanding, principal outstanding, total principal lent, repayments received, interest accrued and collected, active and overdue loan counts, recent activity and quick actions.
+- **Analytics**: Overview, Loans and Borrowers tabs (with an export shortcut to Import & Export); nine reporting periods (today, this week, this month, last month, last 3 months, last 6 months, this year, previous year, all time); lent-vs-repaid trend chart; period-over-period change; repayment rate; loan distribution; rankings.
+- **Ask your ledger** (assistant): read-only questions (outstanding balance for one person or everyone, who owes the most, interest earned or accrued, overdue loans, total lent, repayment history, monthly summaries, projections to a future date) answered from the same engine.
+
+**Assistant and voice (optional, your own keys)**
+
+- Chat by typing or speaking in English, Hindi or Hinglish.
+- It can add a borrower, create a loan, record a repayment or edit a loan (principal, maturity date or interest rate), always as a card you confirm.
+- The assistant can answer in Hindi or English and read replies aloud.
+
+**Your data**
+
+- Encrypted local backup and restore, Excel (`.xlsx`) and CSV export and import, and PNG or plain-text summaries you can share.
+
+**Everything else**
+
+- Light, dark or system theme, a larger-text option for older users, English or Hindi interface, a biometric or PIN-protected key vault. There is **no sample data**: an empty app shows zeros and empty states.
+
+---
+
+## Screens and navigation
+
+Five bottom tabs, everything else opens on top of them.
+
+| Tab | What it holds |
+|---|---|
+| **Home** | Emerald hero card with total outstanding, KPI tiles (principal outstanding, repayments received, interest, active and overdue loans), an "Ask Daraza" strip, recent activity and 2x2 quick actions (create loan, record repayment, add borrower, view ledger). |
+| **Analytics** | Overview, Loans and Borrowers tabs, a period selector, the trend chart and an export shortcut. |
+| **Ledger** | A *Borrowers* tab (search, status filters All, Active, Overdue, Settled) and a *Transactions* tab (filters All, Loans, Repayments, Other) with a detail sheet showing repayment progress. |
+| **Assistant** | The chat: text box, microphone, confirmation cards and an analytics shortcut. |
+| **Settings** | Backup and restore, import and export, appearance, text size, app language, AI and voice, privacy and about. |
+
+Screens reached from those tabs:
+
+- **Borrower**: avatar header, Call / Message / Share chips, Overview / Loans / Transactions tabs, Edit and Archive.
+- **Loan**: Overview / Repayments / Projection tabs, repayment-progress bar, buttons for *Record repayment*, *Settle loan*, *Repayments* and *Transaction history*; separate screens for editing terms and changing the rate.
+- **Create loan**, **Record repayment** (preview, then confirm), **Repayment history** and **Transaction history**.
+- **Backup & Restore**, **Import & Export**.
+- **Gemini**, **Sarvam**, **Voice and language** and **PIN** settings.
+
+The visual design (emerald fintech palette, pastel KPI tiles, pill tabs, vector icons only) follows the reference images in [`mockup/`](mockup/). These are design references, not screenshots of the running app.
+
+---
+
+## The assistant
+
+The assistant is a thin, **confirmation-first** layer over the same repositories the manual screens use.
+
+```
+ typed text or speech transcript
+              │
+              ▼
+   Gemini (your key): returns JSON only
+              │
+              ▼
+   IntentParser           reject anything malformed or unknown
+              │
+              ▼
+   IntentValidator        match borrowers (NameMatcher), re-derive missing fields,
+                          ask when a name is ambiguous, compute every figure locally
+              │
+              ▼
+   Proposal card          what will happen, with figures from the Stage 2 engine
+              │
+        you tap Confirm   ← the ONLY path to a write
+              ▼
+   FinancialActionCoordinator → existing repositories (idempotent)
+```
+
+**What it can do**
+
+| Request | Result |
+|---|---|
+| "Add Ravi Sharma, 98xxxxxx10" | Proposal to create a borrower |
+| "Ravi ko 5000 diye 2% monthly" | Proposal to create a loan (the "X ko ... diye" form means a loan) |
+| "Ravi ne 1000 diye" | Proposal to record a repayment (the "X ne ... diye" form means a repayment) |
+| "Change Ravi's loan rate" / edit a loan | Edit proposal (principal, maturity date or rate, with the rate's effective date) on an editable card |
+| "Who owes me the most?", "How much is overdue?", "By June 2027 how much will I earn?" | Read-only answer from the engine |
+
+**Safety rules built into the code**
+
+- Gemini **never** writes to Room, runs SQL or calculates balances.
+- An **`AmountGuard`** discards any Gemini wording that contains an amount the local engine did not compute.
+- Existing-vs-new borrower and create-vs-edit ambiguity is resolved by asking, not guessing. Name matching handles Latin and Devanagari spellings (for example "Priyaa" does not silently match "Priya").
+- Every proposal has a stable id, which is reused as the loan request id, repayment id or borrower id. Tapping Confirm twice, or retrying after a timeout, **cannot create duplicates**.
+- A financial mutation is **never retried automatically** after an AI timeout.
+- Conversation history is stored locally in Room (and is therefore included in your encrypted backups).
+
+**Model handling.** The default model is `gemini-3.8-flash`, and the model id is configurable in settings (presets: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`). If the primary model is busy or unavailable, Daraza can fall back through the other presets in order, with short timeouts on the fallback attempts and a per-model cooldown. This is on by default and can be switched off. A key counts as **Connected** only after a real test request succeeds.
+
+---
+
+## Voice input and spoken answers
+
+**Input: Android's own speech recognition is the default.** It needs no extra key, uses the phone's default recognition service and runs on-device where the phone supports it.
+
+- A `SpeechInputManager` runs one recognizer at a time, shows live partial text, enforces start and stop timeouts and a 60-second cap, and releases the microphone immediately. Late or duplicate callbacks are ignored.
+- **Hinglish is the default speech language** (Hindi with English words, the way many people actually speak). Other choices: automatic detection, English or Hindi. Recognition options are applied only where the Android version supports them.
+- You can edit the transcript before sending, and the original is preserved. Transcripts are never translated or transliterated.
+- The Voice settings screen reports what *this phone* offers: whether recognition is available, whether on-device recognition is supported, and which languages are installed or can be downloaded.
+- **Sarvam (Saaras v4) is optional.** It is used only if you choose it, or if you turn on "use Sarvam as a fallback" (off by default) and have saved a key. That path uploads your recording to Sarvam, and the app says so.
+
+**Output: spoken answers** use Sarvam Bulbul v4 Flash when you have a Sarvam key, otherwise an installed Android text-to-speech voice, otherwise text only. The spoken language follows the script of the text being read, so a Hindi answer is not read with an English voice.
+
+---
+
+## Privacy and security
+
+**What leaves your phone**
+
+| Feature | What is sent | To whom | When |
+|---|---|---|---|
+| Lending records, balances, analytics, backups, import/export | Nothing | N/A | Never |
+| Assistant chat | Your message and the last few turns of the conversation, plus a system prompt with today's date. No ledger is uploaded to interpret a request. | Google Gemini, with your key | Only when you send a message |
+| "Ask your ledger" answers | The question and the figures Daraza already calculated (which can include borrower names and amounts), so Gemini can word the reply. If the wording adds any amount of its own, Daraza shows its own sentence instead. | Google Gemini, with your key | Only when you ask a read-only question |
+| Native speech recognition | Audio, handled by your phone's own recognition service | Your device's speech service (on-device where supported) | Only while you are speaking |
+| Sarvam speech-to-text (optional) | Your recording | Sarvam, with your key | Only if you chose Sarvam or enabled the fallback |
+| Sarvam text-to-speech (optional) | The reply text to be spoken | Sarvam, with your key | Only if enabled |
+
+There is no analytics, advertising, crash-reporting or account system. The manifest requests only `INTERNET` (optional AI features) and `RECORD_AUDIO` (only while you record a message, never in the background). Cleartext HTTP is disabled, and `android:allowBackup` is `false`.
+
+**API key vault (`SecureCredentialManager`)**
+
+- Keys are encrypted with **AES-256-GCM** using a non-exportable key in the **Android Keystore**, with a fresh IV each time and the provider name as authenticated data. Only ciphertext is stored (DataStore). There is **no plaintext fallback**: if encryption is unavailable, saving fails.
+- Keys are masked in the UI. To **show, copy, replace or delete** one you must pass the fingerprint or screen-lock prompt (`androidx.biometric`) or a Daraza **PIN**. A shown key hides itself after 30 seconds or when you leave the screen, and a copied key is flagged sensitive and cleared from the clipboard after 60 seconds.
+- The PIN is verified with **PBKDF2-HMAC-SHA256** (iterations calibrated to the device, salt, constant-time comparison, escalating persisted lockouts). The PIN is only a gate; it is never used as an encryption key.
+- Keys never go into logs, Room, plain files, backups, git or error messages.
+
+**Honest limits.** The reveal gate is an app-level control. A rooted or otherwise compromised device can defeat any on-device protection. The Gemini and Sarvam calls go directly from the phone with *your* key, which is fine for a personal app but is not how a widely distributed product should hold shared keys. A backend proxy is recommended before any public release that ships keys for users.
+
+---
+
+## Your data: backup, export, import and sharing
+
+**Encrypted backup and restore** (Settings → Backup & Restore)
+
+- Creates a `.dzb` file of the whole database through Android's file picker (no broad storage permission). It is encrypted with **AES-256-GCM**; the key is derived from your passphrase (at least 8 characters) with **PBKDF2-HMAC-SHA256** (120,000 iterations) and a fresh random salt and nonce. There is no unencrypted fallback.
+- Contains a SQLite snapshot plus a small versioned metadata file. API keys and credentials live outside the database and are **not** included.
+- **Restore is validated before anything changes**: it decrypts into a temporary file, checks the format and database version, runs SQLite `PRAGMA integrity_check`, and only then, after you confirm, swaps the database in atomically. A wrong passphrase or damaged file fails without touching your live data. A restore replaces current data and cannot be undone from inside the app.
+- Backups are **manual**. A backup saved only on the same phone does not protect against losing the phone, so copy it elsewhere. Details and next steps: [`docs/stage6-backup-recovery.md`](docs/stage6-backup-recovery.md).
+
+**Excel and CSV** (Settings → Import & Export)
+
+- Export borrowers, loans and repayments as `.xlsx` (three sheets: Borrowers, Loans, Repayments) or CSV (UTF-8 with BOM), with readable headings such as *Borrower Name*, *Principal (INR)*, *Interest Rate (%)* and *Outstanding Balance (INR)*, and values like *Yes/No*, *Fixed Term*, *30/360*.
+- Import accepts both the readable headings and the older snake_case headings. Rows go through the same domain validation as manual entry. Existing matches are preserved and **never duplicated**, invalid rows are skipped and counted, and **no financial value is ever invented** for a missing amount, date or rate.
+- The spreadsheet reader and writer are dependency-free (no Apache POI), with size limits and secure XML parsing on import.
+
+**Sharing**
+
+- Share a summary (from the borrower, loan and transaction screens) as a branded **PNG card** or as **plain text** through the Android share sheet. Images are written to the app cache and handed over through a `FileProvider`.
+
+---
+
+## Financial engine
+
+The full contract is in **[FINANCIAL_ENGINE.md](FINANCIAL_ENGINE.md)**: formulas, rate conversion, day counts, compounding, allocation, overdue policy, rounding, dates, the ledger, schema and errors, with worked examples and every assumption listed. In short:
+
+- Money is **`Long` paise**; floating point is never used for money. Display uses pure integer math with Indian grouping (`₹12,34,567.89`).
+- Interest is computed with `BigDecimal` and exact rational rates, with one `HALF_UP` rounding policy at named boundaries.
+- The engine replays a loan to **any date given explicitly** (never reads a clock), so results are reproducible.
+- **One balance API** (`LoanBalanceCalculator`) feeds every screen, the assistant, exports and analytics. Nobody calculates interest anywhere else.
+- A repayment's interest/principal split is **stored when recorded** and replayed as stored, so later configuration changes only affect the future.
+- The ledger is **append-only** (enforced by database triggers); corrections are reversals, not edits. A loan is never settled by the passing of time, and interest never silently stops at maturity.
+- Expected values were produced independently with exact rational arithmetic (`tools/financial-oracle/oracle.py`) and the suite was mutation-tested (breaking rounding, day-count or compounding dates makes tests fail).
+
+---
+
+## Languages
+
+| Area | English | Hindi | Notes |
+|---|---|---|---|
+| App interface | Yes (default) | Yes | Switch in Settings → App language; about 860 strings in each, Dates are locale-aware. |
+| Assistant replies | Yes | Yes | Follows your choice; Hindi responses are generated locally (`AiStrings`) for engine-computed answers. |
+| Speech input | Yes | Yes | Plus **Hinglish** (default) and automatic detection. |
+| Spoken answers | Yes | Yes | Sarvam voice, or an installed Android voice. |
+
+The assistant's internals also carry Bengali and Assamese language rows (Assamese speech output is not supported by Sarvam and falls back to an Android voice or text), but the Settings screen offers English and Hindi only.
+
+---
 
 ## Technical stack
 
 | Area | Choice |
 |---|---|
-| Language / UI | Kotlin, Jetpack Compose, Material 3 |
+| Language / UI | Kotlin 2.4, Jetpack Compose, Material 3 |
 | Build | Android Gradle Plugin 9.5.3, Gradle 9.9.2 (Kotlin DSL, version catalog), KSP |
 | Async / state | Coroutines, `StateFlow`, `ViewModel`, lifecycle-aware collection |
 | Navigation | Navigation Compose (string routes) |
-| Storage | Room (SQLite, schema v2) for records, DataStore Preferences for settings |
+| Storage | Room 2.8 (SQLite, schema v3, exported JSON schemas), DataStore Preferences |
+| Networking | OkHttp 4.12 (direct calls, no backend), kotlinx.serialization JSON |
+| Security | Android Keystore (AES-256-GCM), `androidx.biometric`, PBKDF2 |
+| Speech | Android `SpeechRecognizer` and `TextToSpeech`; optional Sarvam REST APIs |
 | DI | Manual (`AppContainer`), no Hilt |
-| Tests | JUnit 4, kotlinx-coroutines-test (JVM); AndroidX Test + Room testing (on-device) |
-| SDK | `minSdk 26` (Android 8.0), `compileSdk`/`targetSdk 37` |
+| Tests | JUnit 4, kotlinx-coroutines-test, OkHttp MockWebServer (JVM); AndroidX Test, Room testing, Compose UI test (on-device) |
 
-Dependency versions are pinned in `gradle/libs.versions.toml`. Compose BOM is intentionally `2026.09.00`: newer Compose releases require `compileSdk 37.1`, which is not part of the SDK this project was set up against. Bump it together with the SDK platform.
+Dependency versions are pinned in [`gradle/libs.versions.toml`](gradle/libs.versions.toml). The Compose BOM is intentionally `2026.09.00`: newer Compose releases need `compileSdk 37.1`, which is not part of the SDK this project was set up against. Bump it together with the SDK platform.
 
-## Architecture: Clean Architecture Lite, feature-based
+---
+
+## Architecture
+
+Clean Architecture Lite, organized by feature. About 25,000 lines of Kotlin in the main source set.
 
 ```
 app/src/main/java/com/daraza/app/
-├── DarazaApplication.kt, MainActivity.kt, MainViewModel.kt, DarazaApp.kt
-├── AppContainer.kt              composition root (the only place that knows implementations)
+├── DarazaApplication.kt, MainActivity.kt (FragmentActivity, for BiometricPrompt),
+│   MainViewModel.kt, DarazaApp.kt         app shell, theme and language providers
+├── AppContainer.kt                        composition root: the only place that knows implementations
 ├── core/
-│   ├── common/                  AppContainer interface + LocalAppContainer
-│   ├── designsystem/            Spacing, Radius, Size tokens
-│   ├── navigation/              DarazaDestination, nav host, bottom bar
-│   └── platform/                AppInfo (version/build facts)
-├── ai/                          Stage 4/4.1: provider, gemini, sarvam, security, intent, action, query, conversation, speech, voice
+│   ├── common/                            AppContainer interface + LocalAppContainer
+│   ├── designsystem/                      Spacing, Radius, Size tokens
+│   ├── navigation/                        destinations, routes, nav host, bottom bar
+│   └── platform/                          AppInfo (version/build facts)
+├── domain/                                pure Kotlin: no Android, no Room, no clock
+│   ├── model/                             Money, Borrower, Loan, InterestConfiguration, Repayment,
+│   │                                      FinancialTransaction, LoanBalance, Portfolio, AppLanguage, ...
+│   ├── finance/                           THE interest engine, balance calculator, allocator,
+│   │                                      settlement, estimator, portfolio calculator
+│   ├── validation/                        borrower, loan and interest-configuration validators
+│   ├── error/                             DomainError, DomainResult
+│   └── repository/                        repository interfaces
 ├── data/
-│   ├── local/                   DarazaDatabase (v3), entities, DAOs, audit triggers, migrations, mappers
-│   └── repository/              Room-backed repositories + transactional LendingService
-├── domain/                      pure Kotlin: no Android, no Room, no clock
-│   ├── model/                   Money, Borrower, Loan, InterestConfiguration, Repayment, FinancialTransaction, LoanBalance, ...
-│   ├── finance/                 THE interest engine and balance calculator (see FINANCIAL_ENGINE.md)
-│   ├── validation/              configuration, loan and borrower validators
-│   ├── error/                   DomainError, DomainResult
-│   └── repository/              repository interfaces
-├── feature/                     each with screens, ViewModels, immutable UiState and events
-│   ├── dashboard/  borrower/  loan/  repayment/        lending workflows (Stage 3)
-│   ├── assistant/  ai/  settings/                      assistant chat and confirmation cards, AI and voice settings (Stage 4/4.1)
-│   └── common/                  plain-language labels, shared LoanRow
+│   ├── local/                             Room database (v3), entities, DAOs, audit triggers, migrations
+│   ├── repository/                        Room-backed repositories + transactional LendingService
+│   └── backup/                            BackupService (.dzb), LedgerSpreadsheetService (CSV/XLSX)
+├── ai/
+│   ├── provider/                          provider interfaces, settings, languages
+│   ├── gemini/  sarvam/  http/            REST clients, retry policy, model fallback
+│   ├── security/                          credential vault, PIN, biometric gate, secure clipboard
+│   ├── intent/  action/  query/           JSON schema + parser, validator, coordinator, ledger queries
+│   ├── speech/  voice/                    SpeechInputManager, recognizer config, TTS, recording
+│   ├── conversation/                      local chat history
+│   └── AssistantEngine.kt, AiServices.kt  orchestration and wiring
+├── feature/                               screens, ViewModels, immutable UiState
+│   ├── dashboard/  analytics/  borrower/  loan/  repayment/
+│   ├── assistant/  ai/  settings/         assistant chat, AI and voice settings, backup, import/export
+│   └── common/                            plain-language labels, shared LoanRow
 ├── ui/
-│   ├── theme/                   colours, typography, shapes, DarazaTheme
-│   └── components/              reusable composables (cards, amounts, empty state, ...)
-└── util/                        CurrencyFormatter, Greeting
+│   ├── theme/                             colors, typography, shapes, DarazaTheme
+│   └── components/                        reusable composables (cards, pill tabs, amounts, dialogs, ...)
+└── util/                                  CurrencyFormatter, DateFormatter, AmountInput, SummaryShareHelper
 ```
 
-Dependency direction: `feature → core / ui / domain`, `data → domain`, and only `AppContainer.kt` wires `data` into `domain` interfaces. Features import only `feature/common`, never each other or `data` (checked).
+Dependency direction: `feature → core / ui / domain`, `data → domain`, and only `AppContainer.kt` wires `data` into the `domain` interfaces. Features never import each other or `data`.
 
-### Decisions that future stages depend on
+---
 
-1. **Money is `Long` paise.** `Money(amountInPaise: Long, currencyCode)` is the only monetary type. Float/Double are never used for money. `CurrencyFormatter` formats with pure integer/string math (Indian grouping: `₹12,34,567.89`), so output is identical on every device.
-2. **Financial logic is UI-independent.** `domain/` is plain Kotlin with no Android or Compose imports. The Stage 2 interest engine lives there (`domain/finance`) and is unit-tested on the JVM.
-3. **Repositories are interfaces in `domain/`.** Swapping or adding implementations (Room aggregates, future sync) does not touch features. The dashboard and ledger read `PortfolioRepository`, whose live views are built from the Room tables and valued by the engine.
-4. **No destructive migrations.** Users' money records must never be silently dropped. Each schema change needs a version bump, an explicit `Migration` in `DarazaMigrations`, and the regenerated JSON in `app/schemas/` (committed). `fallbackToDestructiveMigration()` is deliberately absent.
-5. **AI never mutates balances.** Gemini returns JSON that is parsed and re-validated against the real ledger into a *proposal*; only the user's Confirm tap reaches `FinancialActionCoordinator`, which calls the existing repositories (idempotent, so a repeat can never duplicate). Speech recognition only ever produces text for the user to review.
-6. **Replaceable providers.** `ConversationProvider`, `SpeechToTextProvider`, `TextToSpeechProvider` and the native speech engine are interfaces; `AiServices` is reached through `AppContainer.ai`, so fakes can replace any of them.
-7. **Offline core, opt-in network.** The manifest declares only `INTERNET` (for the optional assistant, using your own keys) and `RECORD_AUDIO` (only while you are speaking a message). Lending features never need either. Keys are stored encrypted only; nothing is uploaded to a Daraza server because there is none.
-8. **Centralised theming.** `ThemeMode` is persisted via `SettingsRepository` (DataStore). `MainViewModel` exposes the one authoritative stream; `ThemeMode.resolveIsDark` is the single place that decides light vs dark. The splash screen is held until the saved value loads, so there is no wrong-theme flash.
-9. **Low-end device friendliness.** No bundled fonts or images, vector icons only, `LazyColumn` with stable keys, short fade transitions, lazily created database, no services or polling, only English strings bundled. The R8-shrunk release APK is ≈2.6 MB with the networking and biometric libraries.
+## Design decisions
 
-## Financial engine (Stage 2)
+1. **Money is `Long` paise.** `Money(amountInPaise, currencyCode)` is the only monetary type, with overflow-checked arithmetic.
+2. **Financial logic is UI-independent.** `domain/` has no Android or Compose imports and is tested on the plain JVM.
+3. **Repositories are interfaces in `domain/`.** Implementations can be swapped (real Room, fakes in tests) without touching features. The dashboard and analytics read `PortfolioRepository`, built from the Room tables and valued by the engine.
+4. **No destructive migrations.** Every schema change needs a version bump, an explicit `Migration` in `DarazaMigrations`, regenerated JSON in `app/schemas/` and a migration test. `fallbackToDestructiveMigration()` is deliberately absent. Migrations 1→2 and 2→3 are tested.
+5. **AI never mutates balances.** Gemini output is parsed and re-validated into a proposal; only your Confirm tap reaches the `FinancialActionCoordinator`, which calls the existing repositories idempotently.
+6. **Replaceable providers.** `ConversationProvider`, `SpeechToTextProvider`, `TextToSpeechProvider` and the native speech engine are interfaces behind `AppContainer.ai`, so tests inject fakes.
+7. **Offline core, opt-in network.** Lending features never need the network or the microphone. Keys are stored encrypted only; there is no Daraza server.
+8. **Atomic mutations.** Every multi-record financial change is one Room transaction through `LendingService`; the UI never sees raw database errors (`DomainResult`).
+9. **Centralized theming and language.** `MainViewModel` exposes the single authoritative theme, text-size and language streams; the splash screen is held until saved values load, so there is no wrong-theme flash.
+10. **Low-end device friendliness.** No bundled fonts, vector icons, stable-key lazy lists, a lazily created database, no background services or polling, and only the `en` and `hi` resource locales packaged.
 
-Read **[FINANCIAL_ENGINE.md](FINANCIAL_ENGINE.md)**: it is the contract for every financial behaviour (formulas, rate conversion,
-day counts, compounding, repayment allocation, overdue policy, rounding, dates, ledger, schema, errors) with worked examples and
-every assumption listed.
-
-In one paragraph: money is `Long` paise; interest is `BigDecimal` with exact rational rates and a single `HALF_UP` rounding policy at
-named boundaries; the engine replays a loan to *any* date with an explicit date (never a clock); one function,
-`LoanBalanceCalculator`, produces the balance every screen will use; repayments store their interest/principal split permanently;
-the ledger is append-only and enforced by database triggers; corrections are reversals, never edits.
-
-Architectural rules later stages depend on (in addition to the Stage 1 rules below):
-
-* **One balance API.** Dashboard, assistant, reports and the web client call `LoanRepository.getLoanBalance` / `LoanBalanceCalculator`; nobody calculates interest elsewhere.
-* **Rate period and compounding frequency are independent settings**, and the day-count convention is per loan (default 30/360 for monthly rates).
-* **Allocations are history.** A repayment's split is stored when recorded and replayed as stored; configuration changes only affect the future.
-* **Atomic mutations.** Every multi-record financial change is one Room transaction through `LendingService`; the UI never sees raw database errors (`DomainResult`).
-* **A loan is never settled by the passing of time**, and interest never silently stops at maturity.
+---
 
 ## Build, run and test
 
-Requirements: JDK 17+ (JDK 21 recommended), Android SDK with platform 37 and build-tools. Create `local.properties` with `sdk.dir=/path/to/Android/sdk` (Android Studio does this automatically; the file is git-ignored).
+**Requirements:** JDK 17+ (JDK 21 recommended) and the Android SDK with platform 37 and build-tools. Create `local.properties` containing `sdk.dir=/path/to/Android/sdk` (Android Studio does this for you; the file is git-ignored).
 
 ```bash
-export JAVA_HOME=/path/to/jdk21        # if no JDK is on your PATH
+export JAVA_HOME=/path/to/jdk21               # if no JDK is on your PATH
 
-./gradlew :app:assembleDebug           # build  → app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:testDebugUnitTest       # 513 JVM unit tests (engine, portfolio logic, AI providers, intents, speech input)
-ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest   # 251 on-device tests: Room, Keystore, ViewModels, Compose UI (+3 opt-in tools)
-./gradlew :app:lintDebug               # Android lint
-./gradlew :app:assembleRelease         # R8-shrunk, unsigned release APK
+./gradlew :app:assembleDebug                  # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest              # JVM unit tests
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest   # on-device tests
+./gradlew :app:lintDebug                      # Android lint
+./gradlew :app:assembleRelease                # R8-shrunk, unsigned release APK
 ```
 
-Run on an emulator or device (Android 8.0+):
+Install and launch on a device or emulator (Android 8.0+):
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n com.daraza.app/.MainActivity
 ```
 
-or open the project in Android Studio and press Run.
+Or open the project in Android Studio and press Run.
 
-> **Tip:** set `ANDROID_SERIAL` when running `connected*` tasks if a physical phone is also attached. Gradle uninstalls the app after the run, which would wipe a real device's app data.
+> ⚠️ **Do not run `connected*` tasks against a phone that holds real data.** Gradle uninstalls the app after the run, which wipes its data. Always set `ANDROID_SERIAL` to an emulator or a spare device. To install a build on a real phone without losing data, use `adb install -r` as above.
 
 ### Tests
 
-* **JVM unit tests (513)**, which now also cover Stage 4/4.1 (mock-server Gemini and Sarvam, credentials and PIN, intents and validation, speech provider selection and session lifecycle) alongside: the financial engine asserts exact paise for simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, repayment allocation, settlement, rate changes, adjustments and validation, plus the Stage 1 suites (currency formatting and Indian grouping, theme and text-size preferences, DataStore persistence, navigation routes, assistant behaviour).
-* **On-device tests (251)**, which now also cover Stage 4/4.1 (real Keystore and DataStore, concurrent confirmation, full assistant and voice flows, migration 2 to 3, a real speech-service probe) alongside: 80 repository tests on real SQLite (Stage 3 adds atomic/idempotent loan creation, repayment preview, live portfolio flows), 49 ViewModel tests and 31 Compose UI tests that drive the real app (wizard, repayments, settlement, corrections, dashboard, ledger). Of these, the Stage 2 set covers: foreign keys, append-only ledger triggers, atomic rollback, borrower archival, reversal/replacement, settlement, maturity events, migration 1 to 2 (schema validated against the exported JSON, data preserved, no destructive fallback) and persistence after closing and reopening the database.
-* Expected values for the engine were produced independently with exact rational arithmetic (`tools/financial-oracle/oracle.py`) and cross-checked; the suite was mutation-tested (breaking rounding, day-count or compounding dates makes tests fail).
+| Suite | Count | Covers |
+|---|---|---|
+| **JVM unit tests** | **532** (all passing at the time of this README update) | Engine amounts in exact paise (simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, validation); currency and amount formatting; theme, text-size and language preferences; navigation routes; credentials and PIN; Gemini and Sarvam clients against a mock server; intent parsing and validation; assistant behavior; speech provider selection and session lifecycle. |
+| **On-device tests** | **266** test methods defined | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3 validated against the exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows with scripted Gemini and fake speech, CSV/XLSX round-trips and PNG sharing, and Compose UI tests that drive the real app (loan wizard, repayments, settlement, corrections, dashboard, ledger, AI settings). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
 
-## Roadmap
+The on-device suite was last run in full at the Stage 4.1 milestone (251 tests at that time, passing). It has grown since and **has not been re-run in full for this README update**, so treat the 266 as a count of tests that exist, not a fresh pass result.
 
-| Stage | Scope |
-|---|---|
-| 1 | Foundation (done) |
-| 2 | **Financial domain models, deterministic interest engine, loan lifecycle (done)** |
-| 3 | **Borrower, loan and repayment management in the app (done)** |
-| 4 | **Gemini BYOK assistant, Sarvam voice, secure key vault, confirmation-first financial actions (done)** |
-| 4.1 | **Native Android speech input, Hinglish, on-device option, optional Sarvam fallback (done; accuracy not yet measured)** |
-| 5-7 | Original voice, assistant and BYOK stages were delivered earlier as Stages 4 and 4.1; remaining work there is live testing and a key proxy |
-| 8 | Reports and PDF exports |
-| 9 | Optional encrypted mobile-web synchronisation |
-| 10 | Regional languages and optional local LLM support |
+---
 
-## Notes
+## Setting up the assistant (bring your own keys)
 
-- `android:allowBackup` is `false` for now (privacy-conscious default). Revisit alongside export/backup in Stage 8.
-- Database upgrades are never destructive: every schema change needs a migration, exported schema JSON and a migration test (see `DarazaMigrations`).
-- The release build is unsigned; no signing keys or secrets are in this repository.
+The assistant is optional. Skip this and the rest of Daraza works exactly the same.
+
+1. **Gemini key (chat and understanding).** Create a key in Google AI Studio. In Daraza open **Settings → AI and voice → Google Gemini → Add API key**, paste it, then tap **Test connection**. The status changes to *Connected* only after a real request succeeds.
+2. **Voice input.** Nothing to set up: Android's own recognition is used. Check **Settings → AI and voice → Voice and language** to see what your phone supports and to download an offline language pack if the phone offers one.
+3. **Sarvam key (optional).** Add it under **Sarvam AI** for spoken answers, or if you want Sarvam to listen instead of (or as a fallback to) the phone's recognition.
+4. **PIN (optional).** Set a Daraza PIN so you can still show or copy a saved key when a fingerprint is unavailable.
+
+Free-tier keys are rate limited. If the primary Gemini model reports it is busy, Daraza tries the fallback models automatically.
+
+---
+
+## Verification status and known limits
+
+Stated plainly so nobody has to guess:
+
+- **Verified:** the financial engine against an independent oracle; migrations 1→2 and 2→3; the 532 JVM tests (passing now); the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
+- **Backup:** manual only. The Stage 6 notes list what still needs tests (corrupted or interrupted files, storage exhaustion, restore rollback, large datasets).
+- **Release build:** unsigned, and no signing keys or secrets are in this repository.
+
+---
+
+## Release history
+
+Development has used two overlapping "Stage" numbering schemes. The first (capability stages 1 to 4.1) shaped the app; the second is a later polish track whose commit messages reuse the numbers 1 to 8. This table lists commits in order so the two are not confused.
+
+| Commit | Version | What it delivered |
+|---|---|---|
+| `781b34a` | | **Capability Stages 1 to 3:** project foundation and design system, the deterministic financial engine, and borrower / loan / repayment workflows |
+| `7377874` | | MIT license |
+| `e5d302c` | 0.4.1 | **Capability Stage 4 and 4.1:** Gemini assistant, Sarvam voice, encrypted key vault, confirmation-first actions, native Android speech with Hinglish |
+| `4354893` | | Analytics dashboard |
+| `7cffff7` | | Encrypted local backup and restore |
+| `059737d`, `ef50e1c` | | New emerald cabinet logo, shown in the dashboard header |
+| `75f309d` | | Polish track 1: fixed adaptive launcher icon and dashboard artwork |
+| `4f05936` | 0.6.0 | Polish track 2: English and Hindi interface |
+| `2acc189` | | Polish track 3: emerald fintech design system, vector icons, shared components, reference mockups |
+| `24c3b2c` | | Polish track 4: assistant ledger intelligence (multi-loan totals, projections, edit-vs-create), Gemini model fallback, bilingual replies |
+| `00b4e94` | | Polish track 5: PNG and text sharing, CSV and XLSX export and import |
+| `5e3ae84` | | Polish track 6: redesigned navigation, Dashboard, Analytics and Settings |
+| `6849664` | | Polish track 7: redesigned ledger, borrower, loan and repayment screens |
+| `ce1328a` | | Polish track 8: readable spreadsheet headings with backward-compatible import |
+
+---
+
+## Repository layout
+
+```
+.
+├── app/                     the Android application (sources, resources, tests, exported Room schemas)
+├── docs/                    stage6-backup-recovery.md (backup design, safety and limits)
+├── mockup/                  13 reference UI designs
+├── tools/
+│   ├── financial-oracle/    independent exact-arithmetic oracle used to produce expected engine values
+│   └── voice-test-phrases.md  voice input measurement protocol
+├── FINANCIAL_ENGINE.md      the financial contract
+├── LICENSE
+└── README.md
+```
+
+---
 
 ## License
 
