@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.daraza.app.domain.error.DomainResult
+import com.daraza.app.domain.model.ActivityItem
 import com.daraza.app.domain.model.BorrowerSummary
 import com.daraza.app.domain.repository.BorrowerRepository
 import com.daraza.app.domain.repository.PortfolioRepository
@@ -15,7 +16,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -24,6 +24,7 @@ data class BorrowerDetailsUiState(
     val isLoading: Boolean = true,
     val notFound: Boolean = false,
     val summary: BorrowerSummary? = null,
+    val transactions: List<ActivityItem> = emptyList(),
     val showArchiveConfirm: Boolean = false,
     val isWorking: Boolean = false,
     val error: String? = null,
@@ -48,10 +49,18 @@ class BorrowerDetailsViewModel(
     private val local = MutableStateFlow(Local())
 
     val uiState: StateFlow<BorrowerDetailsUiState> =
-        combine(portfolio.observePortfolio(today).map { v -> v.borrowers.firstOrNull { it.borrower.id == borrowerId } }, local) { summary, l ->
+        combine(portfolio.observePortfolio(today), local) { view, l ->
+            val summary = view.borrowers.firstOrNull { it.borrower.id == borrowerId }
+            val loanIds = summary?.loans?.mapTo(hashSetOf()) { it.loan.id }.orEmpty()
+            val borrowerTx = if (loanIds.isEmpty()) emptyList() else view.transactions.filter { it.transaction.loanId in loanIds }
             BorrowerDetailsUiState(
-                isLoading = false, notFound = summary == null, summary = summary,
-                showArchiveConfirm = l.showArchiveConfirm, isWorking = l.isWorking, error = l.error,
+                isLoading = false,
+                notFound = summary == null,
+                summary = summary,
+                transactions = borrowerTx,
+                showArchiveConfirm = l.showArchiveConfirm,
+                isWorking = l.isWorking,
+                error = l.error,
             )
         }
             .catch { emit(BorrowerDetailsUiState(isLoading = false, notFound = true)) }

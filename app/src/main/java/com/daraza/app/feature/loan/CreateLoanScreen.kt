@@ -5,21 +5,27 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -30,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,8 +46,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,10 +77,13 @@ import com.daraza.app.ui.components.DarazaCard
 import com.daraza.app.ui.components.DarazaTextField
 import com.daraza.app.ui.components.DateField
 import com.daraza.app.ui.components.HintCard
+import com.daraza.app.ui.components.InitialAvatar
 import com.daraza.app.ui.components.ScreenTopBar
 import com.daraza.app.ui.components.SectionHeader
 import com.daraza.app.ui.components.StepHeader
+import com.daraza.app.ui.components.SummaryPreviewBox
 import com.daraza.app.ui.components.asString
+import com.daraza.app.ui.theme.DarazaTheme
 import com.daraza.app.util.CurrencyFormatter
 import com.daraza.app.util.DateFormatter
 
@@ -138,24 +152,41 @@ private fun stepTitle(step: LoanStep): Int = when (step) {
 
 @Composable
 private fun NavigationBar(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Unit) {
+    HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         if (state.step != LoanStep.BORROWER) {
-            OutlinedButton(onClick = { onEvent(CreateLoanEvent.Previous) }, modifier = Modifier.heightIn(min = Size.fab)) {
-                Text(stringResource(R.string.action_back))
+            OutlinedButton(
+                onClick = { onEvent(CreateLoanEvent.Previous) },
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs),
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = Size.fab),
+            ) {
+                Text(stringResource(R.string.action_back), textAlign = TextAlign.Center)
             }
         }
         if (state.step == LoanStep.REVIEW) {
-            Button(onClick = { onEvent(CreateLoanEvent.CreateClicked) }, modifier = Modifier.weight(1f).heightIn(min = Size.fab)) {
-                Text(stringResource(R.string.action_review_create), style = MaterialTheme.typography.titleMedium)
+            Button(
+                onClick = { onEvent(CreateLoanEvent.CreateClicked) },
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs),
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = Size.fab),
+            ) {
+                Text(stringResource(R.string.action_review_create), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }
         } else {
-            Button(onClick = { onEvent(CreateLoanEvent.Next) }, modifier = Modifier.weight(1f).heightIn(min = Size.fab)) {
-                Text(stringResource(R.string.action_next), style = MaterialTheme.typography.titleMedium)
+            Button(
+                onClick = { onEvent(CreateLoanEvent.Next) },
+                shape = RoundedCornerShape(50),
+                contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs),
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = Size.fab),
+            ) {
+                Text(stringResource(R.string.action_next), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             }
         }
     }
@@ -164,8 +195,9 @@ private fun NavigationBar(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -
 // ============================================================ 1. borrower
 @Composable
 private fun BorrowerStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Unit) {
+    val ext = DarazaTheme.colors
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Text(stringResource(R.string.step_borrower_help), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.step_borrower_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = state.borrowerQuery,
             onValueChange = { onEvent(CreateLoanEvent.BorrowerQueryChanged(it)) },
@@ -174,9 +206,18 @@ private fun BorrowerStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) ->
             placeholder = { Text(stringResource(R.string.ledger_search_placeholder)) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             keyboardOptions = KeyboardOptions(),
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(50),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = ext.hairlineBorder,
+            ),
         )
-        OutlinedButton(onClick = { onEvent(CreateLoanEvent.AddBorrowerClicked) }, modifier = Modifier.fillMaxWidth().heightIn(min = Size.minTouchTarget)) {
+        OutlinedButton(
+            onClick = { onEvent(CreateLoanEvent.AddBorrowerClicked) },
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth().heightIn(min = Size.minTouchTarget),
+        ) {
             Icon(Icons.Filled.Add, contentDescription = null)
             Text(stringResource(R.string.action_add_new_borrower), modifier = Modifier.padding(start = Spacing.xs))
         }
@@ -194,12 +235,19 @@ private fun BorrowerStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) ->
                 DarazaCard(
                     onClick = { onEvent(CreateLoanEvent.BorrowerSelected(b)) },
                     modifier = Modifier.fillMaxWidth(),
-                    border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                    containerColor = if (selected) ext.mintTile else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else ext.hairlineBorder),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        InitialAvatar(b.name, size = 42.dp)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(b.name, style = MaterialTheme.typography.titleMedium)
-                            b.phoneNumber?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Text(b.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            b.phoneNumber?.let { phone ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Filled.Phone, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(phone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                         if (selected) {
                             Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.borrower_selected), tint = MaterialTheme.colorScheme.primary)
@@ -243,8 +291,26 @@ private fun AddBorrowerDialog(dialog: AddBorrowerDialogState, onEvent: (CreateLo
 // ============================================================ 2. amount
 @Composable
 private fun AmountStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Unit) {
-    state.selectedBorrower?.let {
-        Text(stringResource(R.string.lending_to, it.name), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    state.selectedBorrower?.let { borrower ->
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = DarazaTheme.colors.mintTile,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                InitialAvatar(borrower.name, size = 32.dp)
+                Text(
+                    stringResource(R.string.lending_to, borrower.name),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = DarazaTheme.colors.onMintTile,
+                )
+            }
+        }
     }
     AmountField(
         value = state.amountText, onValueChange = { onEvent(CreateLoanEvent.AmountChanged(it)) },
@@ -260,21 +326,27 @@ private fun AmountStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> U
 // ============================================================ 3. type
 @Composable
 private fun TypeStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Unit) {
-    ChoiceGroup {
-        LoanType.entries.sortedBy { if (it == LoanType.FIXED_TERM) 0 else 1 }.forEach { type ->
-            ChoiceRow(type, stringResource(type.labelRes()), stringResource(type.descRes()), state.loanType) { onEvent(CreateLoanEvent.LoanTypeChanged(it)) }
+    DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+        ChoiceGroup {
+            LoanType.entries.sortedBy { if (it == LoanType.FIXED_TERM) 0 else 1 }.forEach { type ->
+                ChoiceRow(type, stringResource(type.labelRes()), stringResource(type.descRes()), state.loanType) { onEvent(CreateLoanEvent.LoanTypeChanged(it)) }
+            }
         }
     }
     if (state.loanType == LoanType.FIXED_TERM) {
-        DateField(
-            date = state.maturityDate, onDateChange = { onEvent(CreateLoanEvent.MaturityChanged(it)) },
-            label = stringResource(R.string.label_maturity_date), error = state.maturityError.asString(),
-            supportingText = stringResource(R.string.maturity_help), minDate = state.lendingDate.plusDays(1),
-        )
-        Text(stringResource(R.string.maturity_quick), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            listOf(1L to R.string.quick_1_month, 3L to R.string.quick_3_months, 6L to R.string.quick_6_months, 12L to R.string.quick_1_year).forEach { (months, label) ->
-                AssistChip(onClick = { onEvent(CreateLoanEvent.MaturityAfterMonths(months)) }, label = { Text(stringResource(label)) })
+        DarazaCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                DateField(
+                    date = state.maturityDate, onDateChange = { onEvent(CreateLoanEvent.MaturityChanged(it)) },
+                    label = stringResource(R.string.label_maturity_date), error = state.maturityError.asString(),
+                    supportingText = stringResource(R.string.maturity_help), minDate = state.lendingDate.plusDays(1),
+                )
+                Text(stringResource(R.string.maturity_quick), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    listOf(1L to R.string.quick_1_month, 3L to R.string.quick_3_months, 6L to R.string.quick_6_months, 12L to R.string.quick_1_year).forEach { (months, label) ->
+                        AssistChip(onClick = { onEvent(CreateLoanEvent.MaturityAfterMonths(months)) }, label = { Text(stringResource(label)) })
+                    }
+                }
             }
         }
     } else {
@@ -286,41 +358,49 @@ private fun TypeStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Uni
 @Composable
 private fun InterestStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Unit) {
     SectionHeader(stringResource(R.string.section_interest_kind))
-    ChoiceGroup {
-        InterestCalculationType.entries.forEach { type ->
-            ChoiceRow(type, stringResource(type.labelRes()), stringResource(type.descRes()), state.calculationType) { onEvent(CreateLoanEvent.CalculationTypeChanged(it)) }
+    DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+        ChoiceGroup {
+            InterestCalculationType.entries.forEach { type ->
+                ChoiceRow(type, stringResource(type.labelRes()), stringResource(type.descRes()), state.calculationType) { onEvent(CreateLoanEvent.CalculationTypeChanged(it)) }
+            }
         }
     }
 
     SectionHeader(stringResource(R.string.section_interest_rate))
-    DarazaTextField(
-        value = state.rateText, onValueChange = { onEvent(CreateLoanEvent.RateChanged(it)) },
-        label = stringResource(R.string.field_rate_percent), keyboardType = KeyboardType.Decimal,
-        error = state.rateError.asString(), supportingText = stringResource(R.string.rate_help),
-    )
-    Text(stringResource(R.string.rate_period_question), style = MaterialTheme.typography.titleSmall)
-    ChoiceGroup {
-        InterestRatePeriod.entries.forEach { p ->
-            ChoiceRow(p, stringResource(p.labelRes()), null, state.ratePeriod) { onEvent(CreateLoanEvent.RatePeriodChanged(it)) }
+    DarazaCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            DarazaTextField(
+                value = state.rateText, onValueChange = { onEvent(CreateLoanEvent.RateChanged(it)) },
+                label = stringResource(R.string.field_rate_percent), keyboardType = KeyboardType.Decimal,
+                error = state.rateError.asString(), supportingText = stringResource(R.string.rate_help),
+            )
+            Text(stringResource(R.string.rate_period_question), style = MaterialTheme.typography.titleSmall)
+            ChoiceGroup {
+                InterestRatePeriod.entries.forEach { p ->
+                    ChoiceRow(p, stringResource(p.labelRes()), null, state.ratePeriod) { onEvent(CreateLoanEvent.RatePeriodChanged(it)) }
+                }
+            }
+            if (state.ratePeriod == InterestRatePeriod.CUSTOM) {
+                DarazaTextField(
+                    value = state.customDaysText, onValueChange = { onEvent(CreateLoanEvent.CustomDaysChanged(it)) },
+                    label = stringResource(R.string.field_custom_days), keyboardType = KeyboardType.Number,
+                    error = state.customDaysError.asString(), supportingText = stringResource(R.string.custom_days_help),
+                )
+            }
         }
-    }
-    if (state.ratePeriod == InterestRatePeriod.CUSTOM) {
-        DarazaTextField(
-            value = state.customDaysText, onValueChange = { onEvent(CreateLoanEvent.CustomDaysChanged(it)) },
-            label = stringResource(R.string.field_custom_days), keyboardType = KeyboardType.Number,
-            error = state.customDaysError.asString(), supportingText = stringResource(R.string.custom_days_help),
-        )
     }
 
     if (state.calculationType == InterestCalculationType.COMPOUND) {
         SectionHeader(stringResource(R.string.section_compounding))
         HintCard(stringResource(R.string.compounding_hint))
-        ChoiceGroup {
-            listOf(
-                CompoundingFrequency.DAILY, CompoundingFrequency.WEEKLY, CompoundingFrequency.MONTHLY,
-                CompoundingFrequency.QUARTERLY, CompoundingFrequency.HALF_YEARLY, CompoundingFrequency.YEARLY,
-            ).forEach { f ->
-                ChoiceRow(f, stringResource(f.labelRes()), null, state.compounding) { onEvent(CreateLoanEvent.CompoundingChanged(it)) }
+        DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+            ChoiceGroup {
+                listOf(
+                    CompoundingFrequency.DAILY, CompoundingFrequency.WEEKLY, CompoundingFrequency.MONTHLY,
+                    CompoundingFrequency.QUARTERLY, CompoundingFrequency.HALF_YEARLY, CompoundingFrequency.YEARLY,
+                ).forEach { f ->
+                    ChoiceRow(f, stringResource(f.labelRes()), null, state.compounding) { onEvent(CreateLoanEvent.CompoundingChanged(it)) }
+                }
             }
         }
     }
@@ -328,28 +408,34 @@ private fun InterestStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) ->
     SectionHeader(stringResource(R.string.section_day_counting))
     HintCard(stringResource(R.string.day_count_hint))
     val recommended = InterestConfiguration.defaultDayCountFor(state.ratePeriod)
-    ChoiceGroup {
-        DayCountConvention.entries.forEach { c ->
-            val title = stringResource(c.labelRes()) + if (c == recommended) stringResource(R.string.recommended_suffix) else ""
-            ChoiceRow(c, title, stringResource(c.descRes()), state.dayCount) { onEvent(CreateLoanEvent.DayCountChanged(it)) }
+    DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+        ChoiceGroup {
+            DayCountConvention.entries.forEach { c ->
+                val title = stringResource(c.labelRes()) + if (c == recommended) stringResource(R.string.recommended_suffix) else ""
+                ChoiceRow(c, title, stringResource(c.descRes()), state.dayCount) { onEvent(CreateLoanEvent.DayCountChanged(it)) }
+            }
         }
     }
 
     if (state.loanType == LoanType.FIXED_TERM) {
         SectionHeader(stringResource(R.string.section_overdue))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.overdue_toggle), style = MaterialTheme.typography.bodyLarge)
-                Text(stringResource(R.string.overdue_toggle_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        DarazaCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.overdue_toggle), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.overdue_toggle_help), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = state.overdueEnabled, onCheckedChange = { onEvent(CreateLoanEvent.OverdueEnabledChanged(it)) })
+                }
+                if (state.overdueEnabled) {
+                    DarazaTextField(
+                        value = state.overdueRateText, onValueChange = { onEvent(CreateLoanEvent.OverdueRateChanged(it)) },
+                        label = stringResource(R.string.field_overdue_rate), keyboardType = KeyboardType.Decimal,
+                        error = state.overdueRateError.asString(), supportingText = stringResource(R.string.overdue_rate_help),
+                    )
+                }
             }
-            Switch(checked = state.overdueEnabled, onCheckedChange = { onEvent(CreateLoanEvent.OverdueEnabledChanged(it)) })
-        }
-        if (state.overdueEnabled) {
-            DarazaTextField(
-                value = state.overdueRateText, onValueChange = { onEvent(CreateLoanEvent.OverdueRateChanged(it)) },
-                label = stringResource(R.string.field_overdue_rate), keyboardType = KeyboardType.Decimal,
-                error = state.overdueRateError.asString(), supportingText = stringResource(R.string.overdue_rate_help),
-            )
         }
     }
 }
@@ -358,10 +444,12 @@ private fun InterestStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) ->
 @Composable
 private fun RepaymentStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Unit) {
     HintCard(stringResource(R.string.allocation_hint))
-    ChoiceGroup {
-        RepaymentAllocation.entries.forEach { a ->
-            val title = stringResource(a.labelRes()) + if (a == RepaymentAllocation.INTEREST_FIRST) stringResource(R.string.recommended_suffix) else ""
-            ChoiceRow(a, title, stringResource(a.descRes()), state.allocation) { onEvent(CreateLoanEvent.AllocationChanged(it)) }
+    DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+        ChoiceGroup {
+            RepaymentAllocation.entries.forEach { a ->
+                val title = stringResource(a.labelRes()) + if (a == RepaymentAllocation.INTEREST_FIRST) stringResource(R.string.recommended_suffix) else ""
+                ChoiceRow(a, title, stringResource(a.descRes()), state.allocation) { onEvent(CreateLoanEvent.AllocationChanged(it)) }
+            }
         }
     }
 }
@@ -370,7 +458,10 @@ private fun RepaymentStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -
 @Composable
 private fun ReviewStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Unit) {
     val config = state.toReviewConfiguration()
-    DarazaCard(modifier = Modifier.fillMaxWidth()) {
+    SummaryPreviewBox(
+        title = stringResource(R.string.step_review),
+        icon = painterResource(R.drawable.ic_receipt),
+    ) {
         if (config != null) {
             LoanTermsSummary(
                 borrowerName = state.selectedBorrower?.name, principal = state.principal, lendingDate = state.lendingDate,
@@ -379,18 +470,19 @@ private fun ReviewStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> U
         }
     }
     DarazaCard(modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.estimate_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.estimate_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(stringResource(R.string.estimate_disclaimer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = Spacing.xs))
         when {
             state.estimateError != null -> Text(state.estimateError, color = MaterialTheme.colorScheme.error)
             state.estimate.isEmpty() -> Text(stringResource(R.string.estimate_unavailable))
             else -> state.estimate.forEachIndexed { i, p ->
-                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (i > 0) HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
                 Column(modifier = Modifier.padding(vertical = Spacing.xs)) {
                     Text(stringResource(horizonLabel(p.horizon), DateFormatter.format(p.date)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         stringResource(R.string.estimate_line, CurrencyFormatter.formatInr(p.interest.amountInPaise), CurrencyFormatter.formatInr(p.totalOutstanding.amountInPaise)),
                         style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }

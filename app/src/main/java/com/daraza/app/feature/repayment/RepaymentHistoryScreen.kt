@@ -42,9 +42,12 @@ import com.daraza.app.ui.components.DarazaTextField
 import com.daraza.app.ui.components.EmptyState
 import com.daraza.app.ui.components.LoadingView
 import com.daraza.app.ui.components.ScreenTopBar
+import com.daraza.app.ui.components.StatusBadgePill
+import com.daraza.app.ui.components.TintedCircleIcon
 import com.daraza.app.ui.components.ValueRow
 import com.daraza.app.ui.components.asString
 import com.daraza.app.ui.theme.AmountTextStyle
+import com.daraza.app.ui.theme.DarazaTheme
 import com.daraza.app.util.DateFormatter
 
 @Composable
@@ -107,24 +110,34 @@ fun RepaymentHistoryScreen(state: RepaymentHistoryUiState, onEvent: (RepaymentHi
 
 @Composable
 private fun RepaymentRow(r: Repayment, onClick: () -> Unit) {
+    val ext = DarazaTheme.colors
     DarazaCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            TintedCircleIcon(
+                icon = painterResource(R.drawable.ic_arrow_down),
+                containerColor = if (r.isReversed) ext.roseTile else ext.mintTile,
+                contentColor = if (r.isReversed) ext.onRoseTile else ext.onMintTile,
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
                 Text(DateFormatter.format(r.repaymentDate), style = MaterialTheme.typography.titleMedium)
                 Text(
                     stringResource(R.string.repayment_row_split, com.daraza.app.util.CurrencyFormatter.formatInr(r.allocationToInterest.amountInPaise), com.daraza.app.util.CurrencyFormatter.formatInr(r.allocationToPrincipal.amountInPaise)),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     stringResource(r.paymentMethod.labelRes()) + (r.reference?.let { " · $it" } ?: ""),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (r.isReversed) Text(stringResource(R.string.repayment_reversed_tag), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                if (r.isReversed) {
+                    StatusBadgePill(stringResource(R.string.repayment_reversed_tag), ext.roseTile, ext.onRoseTile)
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(stringResource(R.string.label_received), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.label_received), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AmountText(
-                    r.amount, style = AmountTextStyle.Compact.copy(textDecoration = if (r.isReversed) TextDecoration.LineThrough else TextDecoration.None),
+                    r.amount,
+                    style = AmountTextStyle.Compact.copy(textDecoration = if (r.isReversed) TextDecoration.LineThrough else TextDecoration.None),
+                    color = if (r.isReversed) ext.expenseText else ext.incomeText,
                 )
             }
         }
@@ -134,16 +147,26 @@ private fun RepaymentRow(r: Repayment, onClick: () -> Unit) {
 @Composable
 private fun RepaymentDetailDialog(repayment: Repayment, canCorrect: Boolean, onDismiss: () -> Unit, onCorrect: () -> Unit, onReverse: () -> Unit) {
     val fmt = com.daraza.app.util.CurrencyFormatter::formatInr
+    val ext = DarazaTheme.colors
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.repayment_detail_title, DateFormatter.format(repayment.repaymentDate))) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(stringResource(R.string.repayment_detail_title, DateFormatter.format(repayment.repaymentDate)), modifier = Modifier.weight(1f))
+                StatusBadgePill(
+                    text = stringResource(if (repayment.isReversed) R.string.repayment_reversed_tag else R.string.tx_status_completed),
+                    containerColor = if (repayment.isReversed) ext.roseTile else ext.mintTile,
+                    contentColor = if (repayment.isReversed) ext.onRoseTile else ext.onMintTile,
+                )
+            }
+        },
         text = {
             Column {
                 ValueRow(stringResource(R.string.label_received), fmt(repayment.amount.amountInPaise))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = ext.hairlineBorder)
                 ValueRow(stringResource(R.string.label_goes_to_interest), fmt(repayment.allocationToInterest.amountInPaise))
                 ValueRow(stringResource(R.string.label_goes_to_principal), fmt(repayment.allocationToPrincipal.amountInPaise))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = ext.hairlineBorder)
                 ValueRow(stringResource(R.string.field_payment_method), stringResource(repayment.paymentMethod.labelRes()))
                 repayment.reference?.let { ValueRow(stringResource(R.string.field_reference), it) }
                 repayment.notes?.let { ValueRow(stringResource(R.string.field_notes), it) }
@@ -155,7 +178,7 @@ private fun RepaymentDetailDialog(repayment: Repayment, canCorrect: Boolean, onD
             }
         },
         confirmButton = {
-            if (canCorrect) Button(onClick = onCorrect, modifier = Modifier.heightIn(min = Size.minTouchTarget)) { Text(stringResource(R.string.action_correct_repayment)) }
+            if (canCorrect) Button(onClick = onCorrect, shape = androidx.compose.foundation.shape.RoundedCornerShape(50), modifier = Modifier.heightIn(min = Size.minTouchTarget)) { Text(stringResource(R.string.action_correct_repayment)) }
             else TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         },
         dismissButton = {

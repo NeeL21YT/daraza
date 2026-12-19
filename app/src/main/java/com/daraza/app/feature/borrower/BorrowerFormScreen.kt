@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,11 +28,13 @@ import com.daraza.app.core.common.LocalAppContainer
 import com.daraza.app.core.common.LocalSnackbar
 import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
+import com.daraza.app.ui.components.DarazaCard
 import com.daraza.app.ui.components.DarazaTextField
 import com.daraza.app.ui.components.HintCard
 import com.daraza.app.ui.components.LoadingView
 import com.daraza.app.ui.components.MessageView
 import com.daraza.app.ui.components.ScreenTopBar
+import com.daraza.app.ui.theme.DarazaTheme
 
 @Composable
 fun BorrowerFormRoute(borrowerId: String?, onBack: () -> Unit, onSaved: (String) -> Unit) {
@@ -68,38 +72,44 @@ fun BorrowerFormScreen(state: BorrowerFormUiState, onEvent: (BorrowerFormEvent) 
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     HintCard(stringResource(R.string.borrower_form_hint))
-                    DarazaTextField(
-                        value = state.name, onValueChange = { onEvent(BorrowerFormEvent.NameChanged(it)) },
-                        label = stringResource(R.string.field_full_name),
-                        error = state.nameError?.let { stringResource(it) },
-                    )
-                    DarazaTextField(
-                        value = state.phone, onValueChange = { onEvent(BorrowerFormEvent.PhoneChanged(it)) },
-                        label = stringResource(R.string.field_phone), keyboardType = KeyboardType.Phone,
-                        supportingText = stringResource(R.string.field_optional),
-                        error = state.phoneError?.let { stringResource(it) },
-                    )
-                    DarazaTextField(
-                        value = state.email, onValueChange = { onEvent(BorrowerFormEvent.EmailChanged(it)) },
-                        label = stringResource(R.string.field_email), keyboardType = KeyboardType.Email,
-                        supportingText = stringResource(R.string.field_optional),
-                        error = state.emailError?.let { stringResource(it) },
-                    )
-                    DarazaTextField(
-                        value = state.address, onValueChange = { onEvent(BorrowerFormEvent.AddressChanged(it)) },
-                        label = stringResource(R.string.field_address), supportingText = stringResource(R.string.field_optional),
-                        singleLine = false, minLines = 2,
-                    )
-                    DarazaTextField(
-                        value = state.notes, onValueChange = { onEvent(BorrowerFormEvent.NotesChanged(it)) },
-                        label = stringResource(R.string.field_notes), supportingText = stringResource(R.string.field_optional),
-                        singleLine = false, minLines = 2,
-                    )
+                    DarazaCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            DarazaTextField(
+                                value = state.name, onValueChange = { onEvent(BorrowerFormEvent.NameChanged(it)) },
+                                label = stringResource(R.string.field_full_name),
+                                error = state.nameError?.let { stringResource(it) },
+                            )
+                            DarazaTextField(
+                                value = state.phone, onValueChange = { onEvent(BorrowerFormEvent.PhoneChanged(it)) },
+                                label = stringResource(R.string.field_phone), keyboardType = KeyboardType.Phone,
+                                supportingText = stringResource(R.string.field_optional),
+                                error = state.phoneError?.let { stringResource(it) },
+                            )
+                            DarazaTextField(
+                                value = state.email, onValueChange = { onEvent(BorrowerFormEvent.EmailChanged(it)) },
+                                label = stringResource(R.string.field_email), keyboardType = KeyboardType.Email,
+                                supportingText = stringResource(R.string.field_optional),
+                                error = state.emailError?.let { stringResource(it) },
+                            )
+                            DarazaTextField(
+                                value = state.address, onValueChange = { onEvent(BorrowerFormEvent.AddressChanged(it)) },
+                                label = stringResource(R.string.field_address), supportingText = stringResource(R.string.field_optional),
+                                singleLine = false, minLines = 2,
+                            )
+                            DarazaTextField(
+                                value = state.notes, onValueChange = { onEvent(BorrowerFormEvent.NotesChanged(it)) },
+                                label = stringResource(R.string.field_notes), supportingText = stringResource(R.string.field_optional),
+                                singleLine = false, minLines = 2,
+                            )
+                        }
+                    }
                     state.saveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 }
+                HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
                 Button(
                     onClick = { onEvent(BorrowerFormEvent.Save) },
                     enabled = !state.isSaving,
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(Spacing.screenHorizontal)

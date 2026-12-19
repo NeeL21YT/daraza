@@ -183,7 +183,10 @@ class WorkflowUiTest : UiTestBase() {
 
     @Test fun everySupportedRatePeriodAndCompoundingOptionIsOffered() {
         addBorrower("Asha")
-        launchApp(); openTab("Ledger"); tapAddLoanFab(); tap("Asha"); tap("Next"); typeInto("Amount lent", "100"); tap("Next"); tap("Next")
+        launchApp(); openTab("Ledger"); tapAddLoanFab(); tap("Asha"); tap("Next")
+        waitForText("Step 2 of 6"); typeInto("Amount lent", "100"); tap("Next")
+        waitForText("Step 3 of 6"); tap("Next")
+        waitForText("Step 4 of 6")
         listOf("Per day", "Per week", "Per month", "Per 3 months", "Per 6 months", "Per year", "Custom period").forEach { assertShown(it, substring = false) }
         tap("Compound interest")
         listOf("Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly").forEach { assertShown(it, substring = false) }
@@ -337,5 +340,33 @@ class WorkflowUiTest : UiTestBase() {
     @Test fun stage1AssistantAndSettingsStillWork() {
         launchApp(); openTab("Assistant"); assertShown("Hello! I'm Daraza."); assertShown("Add your Gemini key to start chatting")
         openTab("Settings"); assertShown("Text size"); assertShown("Indian Rupee (INR)")
+        assertShown("App interface"); assertShown("Hindi & English")
+        assertShown("Import / Export"); assertShown("CSV, XLSX")
+        assertNotShown("Sync Across Devices")
+        assertNotShown("Bengali"); assertNotShown("Assamese")
+        assertNotShown("Coming in a later update")
+        assertShown("Debug build")
+        assertNotShown("App stages"); assertNotShown("Stage ")
+
+        tap("Import / Export")
+        assertShown("Export as Excel (.xlsx)"); assertShown("Export as CSV (.csv)")
+        assertShown("Import from Excel (.xlsx)"); assertShown("Import from CSV (.csv)")
+    }
+
+    @Test fun shareSummaryOffersImageAndTextOptions() {
+        val asha = addBorrower("Asha", "98765 43210"); addLoan(asha, 10_000)
+        launchApp(); openTab("Ledger"); tap("Asha")
+        tap("Share summary")
+        assertShown("Share as image"); assertShown("Share as text")
+    }
+
+    @Test fun appInterfaceDefaultsToEnglishAndSwitchesToHindi() {
+        launchApp(); openTab("Settings")
+        assertShown("App interface"); assertShown("Settings")
+        tap("हिन्दी (Hindi)")
+        waitForText("सेटिंग्स"); assertShown("ऐप की भाषा"); assertShown("हिन्दी और अंग्रेज़ी")
+        assertShown("होम"); assertShown("खाता")
+        tap("English")
+        waitForText("Settings"); assertShown("Home"); assertShown("Ledger")
     }
 }

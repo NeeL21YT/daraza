@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,6 +38,7 @@ import com.daraza.app.feature.common.rateText
 import com.daraza.app.ui.components.ChoiceGroup
 import com.daraza.app.ui.components.ChoiceRow
 import com.daraza.app.ui.components.ConfirmDialog
+import com.daraza.app.ui.components.DarazaCard
 import com.daraza.app.ui.components.DarazaTextField
 import com.daraza.app.ui.components.DateField
 import com.daraza.app.ui.components.HintCard
@@ -44,6 +47,7 @@ import com.daraza.app.ui.components.MessageView
 import com.daraza.app.ui.components.ScreenTopBar
 import com.daraza.app.ui.components.SectionHeader
 import com.daraza.app.ui.components.asString
+import com.daraza.app.ui.theme.DarazaTheme
 import com.daraza.app.util.DateFormatter
 import java.math.BigDecimal
 
@@ -111,8 +115,10 @@ fun RateChangeScreen(state: RateChangeUiState, onEvent: (RateChangeEvent) -> Uni
                     }
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 }
+                HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
                 Button(
                     onClick = { onEvent(RateChangeEvent.SaveClicked) }, enabled = !state.isSaving,
+                    shape = RoundedCornerShape(50),
                     modifier = Modifier.fillMaxWidth().padding(Spacing.screenHorizontal).heightIn(min = Size.fab),
                 ) { Text(stringResource(R.string.action_review_change), style = MaterialTheme.typography.titleMedium) }
             }

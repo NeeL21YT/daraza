@@ -36,7 +36,7 @@ fun LoanPickerRoute(onBack: () -> Unit, onPick: (String) -> Unit, onCreateLoan: 
             state.isLoading -> LoadingView()
             state.loans.isEmpty() -> MessageView(
                 stringResource(R.string.pick_loan_empty_title), stringResource(R.string.pick_loan_empty_body),
-                action = { Button(onClick = onCreateLoan) { Text(stringResource(R.string.action_create_loan)) } },
+                action = { Button(onClick = onCreateLoan, shape = androidx.compose.foundation.shape.RoundedCornerShape(50)) { Text(stringResource(R.string.action_create_loan)) } },
             )
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
