@@ -1,5 +1,8 @@
 package com.daraza.app.feature.settings
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
@@ -16,9 +19,16 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -30,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.daraza.app.R
 import com.daraza.app.core.common.LocalAppContainer
+import com.daraza.app.core.common.LocalSnackbar
 import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
 import com.daraza.app.core.platform.AppInfo
@@ -40,6 +51,7 @@ import com.daraza.app.ui.components.SectionHeader
 import com.daraza.app.ui.components.TextRow
 import com.daraza.app.ui.components.ValueRow
 import com.daraza.app.ui.theme.DarazaTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsRoute(onOpenGemini: () -> Unit = {}, onOpenSarvam: () -> Unit = {}, onOpenVoice: () -> Unit = {}, onOpenPin: () -> Unit = {}) {
@@ -61,6 +73,7 @@ fun SettingsRoute(onOpenGemini: () -> Unit = {}, onOpenSarvam: () -> Unit = {}, 
         aiStatuses = aiStatuses,
         pinSet = pinSet,
         onOpenGemini = onOpenGemini, onOpenSarvam = onOpenSarvam, onOpenVoice = onOpenVoice, onOpenPin = onOpenPin,
+        backupService = container.backupService,
     )
 }
 
@@ -77,6 +90,7 @@ fun SettingsScreen(
     onOpenSarvam: () -> Unit = {},
     onOpenVoice: () -> Unit = {},
     onOpenPin: () -> Unit = {},
+    backupService: com.daraza.app.data.backup.BackupService? = null,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -159,6 +173,10 @@ fun SettingsScreen(
             }
         }
 
+        if (backupService != null) {
+            item(key = "backup_recovery") { BackupRecoveryCard(backupService) }
+        }
+
         item(key = "about") {
             Column {
                 SectionHeader(stringResource(R.string.settings_about))
@@ -185,6 +203,82 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BackupRecoveryCard(service: com.daraza.app.data.backup.BackupService) {
+    val context = LocalContext.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    var passphrase by remember { mutableStateOf("") }
+    var pendingUri by remember { mutableStateOf<Uri?>(null) }
+    var restoring by remember { mutableStateOf(false) }
+    var showPassphrase by remember { mutableStateOf(false) }
+    var showRestoreWarning by remember { mutableStateOf(false) }
+    val createLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) { pendingUri = uri; restoring = false; showPassphrase = true }
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { pendingUri = uri; showRestoreWarning = true }
+    }
+
+    Column {
+        SectionHeader("Backup & Recovery")
+        DarazaCard(modifier = Modifier.fillMaxWidth()) {
+            TextRow("Create encrypted backup", "Export all local Daraza data through Android storage.")
+            Button(onClick = { createLauncher.launch("daraza-backup.dzb") }, modifier = Modifier.padding(horizontal = Spacing.sm)) { Text("Create backup") }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            TextRow("Restore backup", "Validate the backup, then replace active local data only after confirmation.")
+            Button(onClick = { restoreLauncher.launch(arrayOf("application/octet-stream", "application/zip", "*/*")) }, modifier = Modifier.padding(horizontal = Spacing.sm)) { Text("Choose backup") }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            TextRow("Local-only protection", "A backup saved only on this device does not protect against device loss. Automatic backups and device synchronization are not enabled yet.")
+        }
+    }
+
+    if (showRestoreWarning) {
+        AlertDialog(
+            onDismissRequest = { showRestoreWarning = false; pendingUri = null },
+            title = { Text("Replace local data?") },
+            text = { Text("Restoring replaces the active local database with the validated backup. This cannot be undone. Continue only if this is the backup you intend to use.") },
+            confirmButton = { Button(onClick = { showRestoreWarning = false; restoring = true; showPassphrase = true }) { Text("Continue") } },
+            dismissButton = { Button(onClick = { showRestoreWarning = false; pendingUri = null }) { Text("Cancel") } },
+        )
+    }
+    if (showPassphrase) {
+        AlertDialog(
+            onDismissRequest = { showPassphrase = false; pendingUri = null },
+            title = { Text(if (restoring) "Decrypt backup" else "Protect backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(if (restoring) "Enter the passphrase used when this backup was created." else "Use at least 8 characters. This passphrase is required after reinstall.")
+                    OutlinedTextField(value = passphrase, onValueChange = { passphrase = it }, label = { Text("Passphrase") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val uri = pendingUri ?: return@Button
+                    showPassphrase = false
+                    scope.launch {
+                        val message = if (restoring) {
+                            val input = context.contentResolver.openInputStream(uri)
+                            if (input == null) "Unable to open the selected backup" else service.restoreBackup(input, passphrase).let { result ->
+                                if (result is com.daraza.app.data.backup.BackupService.RestoreResult.Success) "Backup restored successfully" else (result as com.daraza.app.data.backup.BackupService.RestoreResult.Failure).message
+                            }
+                        } else {
+                            val output = context.contentResolver.openOutputStream(uri)
+                            if (output == null) "Unable to open the selected destination" else service.createBackup(output, passphrase).let { result ->
+                                if (result is com.daraza.app.data.backup.BackupService.BackupResult.Success) "Encrypted backup created successfully" else (result as com.daraza.app.data.backup.BackupService.BackupResult.Failure).message
+                            }
+                        }
+                        snackbar(message)
+                        passphrase = ""
+                        pendingUri = null
+                    }
+                }) { Text("Proceed") }
+            },
+            dismissButton = { Button(onClick = { showPassphrase = false; pendingUri = null }) { Text("Cancel") } },
+        )
     }
 }
 

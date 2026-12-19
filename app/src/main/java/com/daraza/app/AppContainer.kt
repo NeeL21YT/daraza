@@ -5,6 +5,7 @@ import com.daraza.app.ai.AiServices
 import com.daraza.app.core.common.AppContainer
 import com.daraza.app.core.common.TodayTicker
 import com.daraza.app.data.local.DarazaDatabase
+import com.daraza.app.data.backup.BackupService
 import com.daraza.app.data.local.settingsDataStore
 import com.daraza.app.data.repository.DataStoreSettingsRepository
 import com.daraza.app.data.repository.RoomPortfolioRepository
@@ -46,6 +47,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val appMetaRepository: AppMetaRepository by lazy {
         RoomAppMetaRepository(database.appMetaDao())
     }
+    override val backupService: BackupService by lazy { BackupService(appContext, database) }
     override val borrowerRepository: BorrowerRepository get() = lending.borrowers
     override val interestRepository: InterestRepository get() = lending.interest
     override val loanRepository: LoanRepository get() = lending.loans

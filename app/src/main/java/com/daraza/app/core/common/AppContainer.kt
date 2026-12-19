@@ -1,6 +1,7 @@
 package com.daraza.app.core.common
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.daraza.app.data.backup.BackupService
 import com.daraza.app.domain.repository.AppMetaRepository
 import com.daraza.app.domain.repository.BorrowerRepository
 import com.daraza.app.domain.repository.InterestRepository
@@ -30,6 +31,7 @@ interface AppContainer {
     val settingsRepository: SettingsRepository
     val portfolioRepository: PortfolioRepository
     val appMetaRepository: AppMetaRepository
+    val backupService: BackupService
 
     // Lending data (Stage 2 repositories, used by the Stage 3 screens).
     val borrowerRepository: BorrowerRepository
