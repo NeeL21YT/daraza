@@ -289,10 +289,9 @@ class WorkflowViewModelTest : ViewModelTestBase() {
         assertEquals(listOf(r2.id, r1.id), s.repayments.map { it.id }); assertEquals(r2.id, s.latestActiveId)
 
         vm.onEvent(RepaymentHistoryEvent.Open(r2)); vm.onEvent(RepaymentHistoryEvent.ReverseClicked)
-        vm.onEvent(RepaymentHistoryEvent.ConfirmReverse)
-        assertEquals(FieldMessage.Res(R.string.error_reason_required), vm.uiState.value.reasonError)   // a reason is required
+        vm.onEvent(RepaymentHistoryEvent.ConfirmReverse("   "))   // a blank reason is refused: nothing is reversed
         assertFalse(run { repos.repayments.getRepayments(l.id).getOrThrow() }.any { it.isReversed })
-        vm.onEvent(RepaymentHistoryEvent.ReasonChanged("paid twice")); vm.onEvent(RepaymentHistoryEvent.ConfirmReverse)
+        vm.onEvent(RepaymentHistoryEvent.ConfirmReverse("paid twice"))
         val after = vm.uiState.awaitState { it.repayments.any { r -> r.isReversed } }
         assertEquals(2, after.repayments.size)              // the reversed one is still listed
         assertEquals(r1.id, after.latestActiveId)

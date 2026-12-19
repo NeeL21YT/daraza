@@ -223,10 +223,10 @@ class WorkflowUiTest : UiTestBase() {
         tap("Cancel loan")
         assertShown("Cancel this loan?")
         // A reason is mandatory: confirming without one saves nothing.
-        tap("Yes, cancel loan"); assertShown("Please say why.")
+        tap("Yes, cancel loan"); assertShown("Please say why.", substring = false)
         typeInto("Reason for cancelling", "Entered by mistake, wrong person")
         // The text appears exactly as typed and the "say why" message clears as soon as typing starts.
-        assertShown("Entered by mistake, wrong person"); assertNotShown("Please say why.")
+        assertShown("Entered by mistake, wrong person"); waitForNoText("Please say why.", substring = false)
         tap("Yes, cancel loan")
         waitForText("Cancelled", substring = false)
         assertNotShown("Cancel this loan?")
@@ -317,6 +317,22 @@ class WorkflowUiTest : UiTestBase() {
         waitForText("Repayment corrected")
         val all = sync { container.repaymentRepository.getRepayments(loan.id).getOrThrow() }
         assertEquals(2, all.size); assertTrue(all[0].isReversed); assertFalse(all[1].isReversed)
+    }
+
+    @Test fun undoingARepaymentNeedsAReasonAndKeepsTheTypedTextIntact() {
+        val asha = addBorrower("Asha"); val loan = addLoan(asha, 10_000); addRepayment(loan, 1_000, "2027-12-31")
+        launchApp(); openLoanDetails(); tap("Repayments")
+        waitForText("Repayments"); tapContaining("31 Dec 2027")
+        tap("Undo this repayment"); assertShown("Undo this repayment?")
+        // The sheet's own button and the dialog's confirm share a label; the dialog's is the last one on screen.
+        val confirmIndex = { texts("Undo this repayment", substring = false).fetchSemanticsNodes().size - 1 }
+        tap("Undo this repayment", index = confirmIndex()); assertShown("Please say why.", substring = false)
+        typeInto("Reason for the correction", "paid twice by mistake")
+        assertShown("paid twice by mistake"); waitForNoText("Please say why.", substring = false)
+        tap("Undo this repayment", index = confirmIndex())
+        waitForText("Reversed")
+        val all = sync { container.repaymentRepository.getRepayments(loan.id).getOrThrow() }
+        assertTrue(all.single().isReversed)
     }
 
     @Test fun reversedRepaymentsStayVisibleInTheHistory() {

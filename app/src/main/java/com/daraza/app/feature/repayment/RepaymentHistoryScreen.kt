@@ -20,6 +20,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -45,7 +48,6 @@ import com.daraza.app.ui.components.ScreenTopBar
 import com.daraza.app.ui.components.StatusBadgePill
 import com.daraza.app.ui.components.TintedCircleIcon
 import com.daraza.app.ui.components.ValueRow
-import com.daraza.app.ui.components.asString
 import com.daraza.app.ui.theme.AmountTextStyle
 import com.daraza.app.ui.theme.DarazaTheme
 import com.daraza.app.util.DateFormatter
@@ -88,22 +90,34 @@ fun RepaymentHistoryScreen(state: RepaymentHistoryUiState, onEvent: (RepaymentHi
             onCorrect = { onEvent(RepaymentHistoryEvent.CloseDetail); onCorrect(r.id) },
             onReverse = { onEvent(RepaymentHistoryEvent.ReverseClicked) },
         )
-        if (state.showReverse) {
-            ConfirmDialog(
-                title = stringResource(R.string.reverse_confirm_title),
-                confirmLabel = stringResource(R.string.action_reverse),
-                onConfirm = { onEvent(RepaymentHistoryEvent.ConfirmReverse) },
-                onDismiss = { onEvent(RepaymentHistoryEvent.DismissReverse) },
-                isBusy = state.isWorking,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Text(stringResource(R.string.reverse_confirm_body), style = MaterialTheme.typography.bodyLarge)
-                    DarazaTextField(
-                        value = state.reason, onValueChange = { onEvent(RepaymentHistoryEvent.ReasonChanged(it)) },
-                        label = stringResource(R.string.field_correction_reason), error = state.reasonError.asString(),
-                    )
-                }
-            }
+        if (state.showReverse) ReverseRepaymentDialog(state.isWorking, onEvent)
+    }
+}
+
+/**
+ * The reason is kept in this dialog's own state and handed over once, on confirm. Routing each keystroke through the
+ * ViewModel's flow made the text arrive late, so typing could drop characters or move the cursor.
+ */
+@Composable
+private fun ReverseRepaymentDialog(isWorking: Boolean, onEvent: (RepaymentHistoryEvent) -> Unit) {
+    var reason by rememberSaveable { mutableStateOf("") }
+    var showRequired by rememberSaveable { mutableStateOf(false) }
+    ConfirmDialog(
+        title = stringResource(R.string.reverse_confirm_title),
+        confirmLabel = stringResource(R.string.action_reverse),
+        onConfirm = { if (reason.isBlank()) showRequired = true else onEvent(RepaymentHistoryEvent.ConfirmReverse(reason)) },
+        onDismiss = { onEvent(RepaymentHistoryEvent.DismissReverse) },
+        isBusy = isWorking,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Text(stringResource(R.string.reverse_confirm_body), style = MaterialTheme.typography.bodyLarge)
+            DarazaTextField(
+                value = reason,
+                onValueChange = { reason = it; showRequired = false },
+                label = stringResource(R.string.field_correction_reason),
+                error = if (showRequired) stringResource(R.string.error_reason_required) else null,
+                enabled = !isWorking,
+            )
         }
     }
 }
