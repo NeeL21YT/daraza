@@ -133,5 +133,12 @@
     <string name="ie_import_success">%1$d उधारकर्ता, %2$d लोन, %3$d भुगतान इंपोर्ट हुए (%4$d छोड़े गए)।</string>
     <string name="ie_import_failed">इंपोर्ट विफल: %1$s</string>
     <string name="ie_working">स्प्रेडशीट संसाधित हो रही है…</string>
+
+    <!-- Loan details: projected figures on the due date -->
+    <string name="loan_due_card_note">अनुमान: मानता है कि आगे कोई भुगतान या दर में बदलाव नहीं होगा।</string>
+    <string name="label_total_interest_by_due">अंतिम तिथि तक कुल ब्याज</string>
+    <string name="label_principal_plus_interest">मूलधन + ब्याज</string>
+    <string name="label_still_to_receive">अभी मिलना बाकी</string>
+    <string name="label_interest_owed">बकाया ब्याज</string>
 </resources>
 

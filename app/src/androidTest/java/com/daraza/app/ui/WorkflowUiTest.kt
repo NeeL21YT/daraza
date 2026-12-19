@@ -207,6 +207,23 @@ class WorkflowUiTest : UiTestBase() {
         listOf("Record repayment", "Settle loan", "Edit loan", "Repayments", "Transaction history").forEach { assertShown(it, substring = false) }
     }
 
+    @Test fun aFixedTermLoanShowsPrincipalInterestAndTotalOnTheDueDate() {
+        // 4% per month on 10,000 for exactly 30 days (30/360): 400 of interest, 10,400 in total on the due date.
+        val asha = addBorrower("Asha")
+        addLoan(asha, 10_000, lending = "2027-12-25", type = LoanType.FIXED_TERM, maturity = "2028-01-25")
+        launchApp(); openTab("Ledger"); tap("Asha"); tapContaining("Loan of 25 Dec 2027")
+        assertShown("On the due date, 25 Jan 2028")
+        assertShown("Total interest by due date"); assertShown("Principal + interest")
+        assertShown("₹10,400.00")
+    }
+
+    @Test fun anOpenEndedLoanHasNoDueDateSummary() {
+        val asha = addBorrower("Asha"); addLoan(asha, 10_000)
+        launchApp(); openTab("Ledger"); tap("Asha"); tapContaining("Loan of 30 Nov 2027")
+        assertShown("Loan details")
+        assertNotShown("Total interest by due date"); assertNotShown("Principal + interest")
+    }
+
     @Test fun compoundLoansShowCapitalizedInterestAndTheNextCompoundingDate() {
         val asha = addBorrower("Asha"); addLoan(asha, 10_000, lending = "2027-10-31", rate = "3", compound = com.daraza.app.domain.model.CompoundingFrequency.MONTHLY)
         launchApp(); openTab("Ledger"); tap("Asha"); tapContaining("Loan of 31 Oct 2027")

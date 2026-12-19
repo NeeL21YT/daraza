@@ -58,6 +58,7 @@ import com.daraza.app.domain.model.LoanStatus
 import com.daraza.app.domain.model.LoanType
 import com.daraza.app.domain.model.Money
 import com.daraza.app.domain.model.Repayment
+import com.daraza.app.domain.model.isOpen
 import com.daraza.app.feature.common.labelRes
 import com.daraza.app.ui.components.AmountText
 import com.daraza.app.ui.components.DarazaCard
@@ -234,6 +235,9 @@ private fun Details(
 
         when (selectedTab) {
             LoanDetailTab.OVERVIEW -> {
+                dueDateBalance(d, balance, projections)?.let { due ->
+                    item(key = "due-date") { DueDateCard(due) }
+                }
                 item(key = "terms") {
                     Column {
                         SectionHeader(stringResource(R.string.section_loan_terms))
@@ -315,11 +319,9 @@ private fun Details(
                                 if (idx > 0) HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
                                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xs)) {
                                     Text(DateFormatter.format(p.asOfDate), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                                    Text(
-                                        stringResource(R.string.estimate_line, p.totalInterest.formatInr(), p.totalOutstanding.formatInr()),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
+                                    MoneyRow(stringResource(R.string.label_outstanding_principal), p.outstandingPrincipal)
+                                    MoneyRow(stringResource(R.string.label_interest_owed), p.totalInterest)
+                                    MoneyRow(stringResource(R.string.label_total_outstanding), p.totalOutstanding, strong = true)
                                 }
                             }
                         }
@@ -514,6 +516,43 @@ private fun BalanceCard(d: LoanDetailView, b: LoanBalance) {
             if (d.currentConfiguration.calculationType == InterestCalculationType.COMPOUND || b.capitalizedInterest.isPositive) {
                 MoneyRow(stringResource(R.string.label_capitalized_interest), b.capitalizedInterest)
             }
+        }
+    }
+}
+
+/**
+ * The loan's balance on its due date, taken from the engine's projections (or today's balance when it is due today).
+ * Null for settled loans, loans without a due date, and loans already past it, where the overdue banner and balance say it all.
+ */
+private fun dueDateBalance(d: LoanDetailView, balance: LoanBalance?, projections: List<LoanBalance>): LoanBalance? {
+    val due = d.loan.maturityDate ?: return null
+    if (!d.status.isOpen) return null
+    return projections.firstOrNull { it.asOfDate == due }
+        ?: balance?.takeIf { it.asOfDate == due }
+}
+
+/** What the loan will be worth on its due date: principal, all interest earned by then, and the two added together. */
+@Composable
+private fun DueDateCard(due: LoanBalance) {
+    // Interest already paid plus interest still owed on the due date is the loan's whole interest by then.
+    val totalInterest = due.interestPaid + due.totalInterest
+    val totalReceivable = due.principal + totalInterest
+    Column {
+        SectionHeader(stringResource(R.string.estimate_at_maturity, DateFormatter.format(due.asOfDate)))
+        DarazaCard(modifier = Modifier.fillMaxWidth()) {
+            MoneyRow(stringResource(R.string.label_original_principal), due.principal)
+            MoneyRow(stringResource(R.string.label_total_interest_by_due), totalInterest)
+            HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
+            MoneyRow(stringResource(R.string.label_principal_plus_interest), totalReceivable, strong = true)
+            if (due.totalRepayments.isPositive) {
+                MoneyRow(stringResource(R.string.label_still_to_receive), due.totalOutstanding)
+            }
+            Text(
+                stringResource(R.string.loan_due_card_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Spacing.xs),
+            )
         }
     }
 }

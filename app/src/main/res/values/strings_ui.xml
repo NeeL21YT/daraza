@@ -133,5 +133,12 @@
     <string name="ie_import_success">Imported %1$d borrowers, %2$d loans, %3$d repayments (%4$d skipped).</string>
     <string name="ie_import_failed">Import failed: %1$s</string>
     <string name="ie_working">Processing spreadsheet…</string>
+
+    <!-- Loan details: projected figures on the due date -->
+    <string name="loan_due_card_note">An estimate that assumes no further repayments and no rate change.</string>
+    <string name="label_total_interest_by_due">Total interest by due date</string>
+    <string name="label_principal_plus_interest">Principal + interest</string>
+    <string name="label_still_to_receive">Still to receive</string>
+    <string name="label_interest_owed">Interest owed</string>
 </resources>
 
