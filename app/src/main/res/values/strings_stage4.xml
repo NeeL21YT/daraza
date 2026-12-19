@@ -1,0 +1,326 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings entry -->
+    <string name="settings_ai">AI and voice</string>
+    <string name="ai_gemini_name" translatable="false">Google Gemini</string>
+    <string name="ai_sarvam_name" translatable="false">Sarvam AI</string>
+    <string name="ai_gemini_row_desc">Understands what you ask. Needs your own Gemini key.</string>
+    <string name="ai_sarvam_row_desc">Listens to you and speaks answers. Needs your own Sarvam key.</string>
+    <string name="ai_voice_row_desc">Languages, voice input and spoken answers</string>
+    <string name="ai_pin_row_set">A PIN is set. It can replace the fingerprint when showing a key.</string>
+    <string name="ai_pin_row_unset">Optional. Use it to show a saved key if fingerprint is unavailable.</string>
+
+    <!-- Provider status -->
+    <string name="ai_status_not_configured">Not configured</string>
+    <string name="ai_status_configured">Key saved, not tested yet</string>
+    <string name="ai_status_connected">Connected</string>
+    <string name="ai_status_failed">Connection failed</string>
+    <string name="ai_status_invalid_key">Invalid API key</string>
+    <string name="ai_status_unavailable">Temporarily unavailable</string>
+    <string name="ai_status_unrecoverable">Key must be entered again</string>
+    <string name="ai_help_not_configured">Add your own API key to turn this on. Everything else in Daraza works without it.</string>
+    <string name="ai_help_configured">Your key is saved, but it is only marked Connected after a successful test.</string>
+    <string name="ai_help_connected">The last test succeeded.</string>
+    <string name="ai_help_failed">The last test could not reach the service. Check your internet and try again.</string>
+    <string name="ai_help_invalid">The service rejected this key. Check that it is correct and active, or replace it.</string>
+    <string name="ai_help_unavailable">The service is busy or your limit was reached. Try again in a little while.</string>
+    <string name="ai_help_unrecoverable">The saved key could not be read (for example after a reinstall or a change to your phone\'s security). Please enter it again.</string>
+
+    <!-- Provider screen -->
+    <string name="ai_gemini_role">Gemini understands your typed or spoken requests and explains answers. It never calculates balances: Daraza does that on your phone.</string>
+    <string name="ai_sarvam_role">Sarvam turns your voice into text and reads answers aloud. It is not used for chat or reasoning.</string>
+    <string name="ai_section_status">Status</string>
+    <string name="ai_section_key">API key</string>
+    <string name="ai_section_model">Gemini model</string>
+    <string name="ai_section_voice_models">Voice models</string>
+    <string name="ai_section_privacy">What leaves your phone</string>
+    <string name="ai_last_tested">Last tested %1$s</string>
+    <string name="ai_test_connection">Test connection</string>
+    <string name="ai_testing">Testing…</string>
+    <string name="ai_sarvam_test_note">The test asks Sarvam to say one short word, which uses a tiny amount of your Sarvam credit. The same key is used for listening and speaking.</string>
+    <string name="ai_no_key_body">No key saved. Paste your own key; it is encrypted on this phone and never shown in full unless you confirm it is you.</string>
+    <string name="ai_add_key">Add API key</string>
+    <string name="ai_reveal_key">Show key</string>
+    <string name="ai_hide_key">Hide key</string>
+    <string name="ai_copy_key">Copy key</string>
+    <string name="ai_replace_key">Replace key</string>
+    <string name="ai_delete_key">Delete key</string>
+    <string name="ai_key_unreadable">Unreadable</string>
+    <string name="ai_key_hidden_cd">API key, hidden</string>
+    <string name="ai_key_shown_cd">API key, shown on screen</string>
+    <string name="ai_key_auto_hide">This hides again in 30 seconds, or when you leave this screen.</string>
+    <string name="ai_add_title">Add %1$s key</string>
+    <string name="ai_replace_title">Replace %1$s key</string>
+    <string name="ai_key_dialog_body">Paste your API key. It is encrypted with a key that stays inside this phone\'s secure hardware.</string>
+    <string name="ai_key_dialog_note">The key is sent only to the provider\'s own servers when you use the feature. Daraza has no server of its own.</string>
+    <string name="ai_key_label">API key</string>
+    <string name="ai_key_empty">Paste your API key first.</string>
+    <string name="ai_key_short">That key looks too short.</string>
+    <string name="ai_key_long">That key looks too long.</string>
+    <string name="ai_key_chars">A key has no spaces or special characters. Please check what you pasted.</string>
+    <string name="ai_delete_title">Delete this key?</string>
+    <string name="ai_delete_body">The saved %1$s key is erased from this phone and the feature stops working until you add a key again. Your lending records are not touched.</string>
+    <string name="ai_delete_confirm">Delete key</string>
+    <string name="ai_msg_saved">Key saved. Run a test to check it works.</string>
+    <string name="ai_msg_storage_failed">The key could not be stored securely, so nothing was saved.</string>
+    <string name="ai_msg_deleted">Key deleted.</string>
+    <string name="ai_msg_copied">Key copied. It is cleared from the clipboard in a minute.</string>
+    <string name="ai_msg_test_passed">Connected.</string>
+    <string name="ai_msg_model_saved">Model saved. Run a test to check it.</string>
+    <string name="ai_msg_model_invalid">That is not a valid model name.</string>
+    <string name="ai_model_note_default">Default. Latest stable Flash model.</string>
+    <string name="ai_model_note_previous">Previous generation Flash.</string>
+    <string name="ai_model_note_lite">Fastest and cheapest.</string>
+    <string name="ai_model_custom">Another model name</string>
+    <string name="ai_model_custom_hint">For example a newer Flash model</string>
+    <string name="ai_model_use">Use this model</string>
+    <string name="ai_stt_title">Speech to text: Saaras v4</string>
+    <string name="ai_stt_body">Optional. Used only if you choose Sarvam for voice input (or allow it as a fallback). Turns a recording of up to 29 seconds into text, including Hinglish. The recording is sent to Sarvam and deleted from your phone right after.</string>
+    <string name="ai_tts_title">Text to speech: Bulbul v4 Flash</string>
+    <string name="ai_tts_body">Reads answers aloud in English, Hindi and Bengali. Assamese is not supported by this voice; Daraza uses a voice on your phone if it has one, otherwise shows text only.</string>
+    <string name="ai_gemini_privacy">When you chat, your message (and your last few messages for context) goes to Google. To answer a question about your records, only the few figures needed for that one question are sent. Your whole ledger, phone numbers and notes are never sent.</string>
+    <string name="ai_sarvam_privacy">Recordings go to Sarvam only to be turned into text, and the text of an answer goes to Sarvam only when it is read aloud. Nothing is stored by Daraza.</string>
+    <string name="ai_byok_limit">Your key is encrypted at rest, but while the app is making a request it must be readable by the app. It cannot be protected from a phone that is already compromised.</string>
+
+    <!-- Authentication gate -->
+    <string name="ai_auth_title">Confirm it\'s you</string>
+    <string name="ai_auth_subtitle">To show, copy or change a saved API key</string>
+    <string name="ai_auth_use_pin">Use Daraza PIN</string>
+    <string name="ai_nomethod_title">Set up a way to confirm it\'s you</string>
+    <string name="ai_nomethod_body">This phone has no fingerprint or screen lock Daraza can use, and no Daraza PIN is set. Set a PIN to show or copy a saved key.</string>
+    <string name="ai_pin_set_up">Set a PIN</string>
+    <string name="ai_pin_title">Enter your Daraza PIN</string>
+    <string name="ai_pin_prompt">Enter your PIN to continue.</string>
+    <string name="ai_pin_label">PIN</string>
+    <string name="ai_pin_unlock">Continue</string>
+    <plurals name="ai_pin_locked">
+        <item quantity="one">Too many wrong tries. Try again in %d second.</item>
+        <item quantity="other">Too many wrong tries. Try again in %d seconds.</item>
+    </plurals>
+    <plurals name="ai_pin_wrong">
+        <item quantity="one">Wrong PIN. %d try left before a short lock.</item>
+        <item quantity="other">Wrong PIN. %d tries left before a short lock.</item>
+    </plurals>
+
+    <!-- PIN screen -->
+    <string name="ai_pin_screen_title">Daraza PIN</string>
+    <string name="ai_pin_explain">A PIN of 4 to 8 digits that can stand in for your fingerprint when showing or copying a saved API key. Daraza keeps only a scrambled version of it, never the PIN itself.</string>
+    <string name="ai_pin_choose">Choose a PIN</string>
+    <string name="ai_pin_current">Current PIN</string>
+    <string name="ai_pin_new">New PIN</string>
+    <string name="ai_pin_repeat">Repeat the PIN</string>
+    <string name="ai_pin_set">Set PIN</string>
+    <string name="ai_pin_change">Change PIN</string>
+    <string name="ai_pin_remove">Remove PIN</string>
+    <string name="ai_pin_saved">PIN saved.</string>
+    <string name="ai_pin_removed">PIN removed.</string>
+    <string name="ai_pin_format">Use 4 to 8 digits.</string>
+    <string name="ai_pin_mismatch">The two PINs do not match.</string>
+    <string name="ai_pin_current_wrong">The current PIN is not right.</string>
+    <string name="ai_pin_locked_generic">Too many wrong tries. Wait a little and try again.</string>
+
+    <!-- Voice settings -->
+    <string name="ai_voice_title">Voice and language</string>
+    <string name="ai_voice_reply_language">Assistant replies in</string>
+    <string name="ai_voice_reply_note">The assistant answers in your language when you write in another supported one.</string>
+    <string name="ai_voice_spoken_sarvam">Can be read aloud with Sarvam\'s voice</string>
+    <string name="ai_voice_spoken_device">No Sarvam voice for this language. Read aloud only if your phone has a voice for it; otherwise text only.</string>
+    <string name="ai_voice_speech_language">When I speak, understand</string>
+    <string name="ai_voice_auto">Detect automatically</string>
+    <string name="ai_voice_auto_desc">Works for most spoken languages</string>
+    <string name="ai_voice_prefs">Preferences</string>
+    <string name="ai_voice_input">Voice input</string>
+    <string name="ai_voice_input_desc">Show the microphone button in the assistant</string>
+    <string name="ai_voice_spoken">Spoken answers</string>
+    <string name="ai_voice_spoken_desc">Read each answer aloud automatically. You can still tap Listen on any answer.</string>
+    <string name="ai_voice_speaker">Voice</string>
+    <string name="ai_voice_speaker_default">Default voice</string>
+    <string name="ai_voice_speaker_default_desc">Sarvam\'s standard voice</string>
+    <string name="ai_voice_speaker_custom">Another voice name</string>
+    <string name="ai_voice_speaker_custom_hint">Lowercase letters, digits and underscores</string>
+    <string name="ai_voice_speaker_use">Use this voice</string>
+
+    <!-- Provider and key errors (shown in plain words; never include keys or your words) -->
+    <string name="ai_err_not_configured">Add your API key in Settings first.</string>
+    <string name="ai_err_invalid_key">The service rejected your API key. Check it in Settings.</string>
+    <string name="ai_err_key_unrecoverable">Your saved key could not be read. Please enter it again in Settings.</string>
+    <string name="ai_err_quota">Your usage limit for this service has been reached. Check your plan, then try again.</string>
+    <string name="ai_err_rate_limited">The service is getting too many requests. Please wait a moment and try again.</string>
+    <plurals name="ai_err_rate_limited_seconds">
+        <item quantity="one">The service asks you to wait %d second, then try again.</item>
+        <item quantity="other">The service asks you to wait %d seconds, then try again.</item>
+    </plurals>
+    <string name="ai_err_model">The selected AI model is not available. Choose another model in Settings.</string>
+    <string name="ai_err_network">Couldn\'t reach the internet. Check your connection and try again.</string>
+    <string name="ai_err_timeout">That took too long. Please try again.</string>
+    <string name="ai_err_server">The service is having a problem right now. Please try again shortly.</string>
+    <string name="ai_err_invalid_response">I got an answer I could not understand. Please try again.</string>
+    <string name="ai_err_blocked">The service declined to answer that. Try rewording it.</string>
+    <string name="ai_err_unsupported_request">The service could not handle that request. Please try again or reword it.</string>
+    <string name="ai_err_language">That language is not supported here.</string>
+    <string name="ai_err_audio_format">That recording format is not supported.</string>
+    <string name="ai_err_audio_long">The recording is longer than 30 seconds. Please keep it shorter.</string>
+    <string name="ai_err_audio_empty">I couldn\'t hear anything. Please try again, a little closer to the microphone.</string>
+    <string name="ai_err_cancelled">Cancelled.</string>
+
+    <!-- Assistant -->
+    <string name="asst_subtitle_ready">Ask in your own words, typed or spoken</string>
+    <string name="asst_subtitle_setup">Add your Gemini key to start chatting</string>
+    <string name="asst_history">History</string>
+    <string name="asst_new">New</string>
+    <string name="asst_load_older">Show earlier messages</string>
+    <string name="asst_setup_title">Turn on the assistant</string>
+    <string name="asst_setup_body">Daraza\'s assistant uses your own Google Gemini key to understand you. Your records stay on this phone, and everything else in Daraza works without it.</string>
+    <string name="asst_setup_button">Add Gemini key</string>
+    <string name="asst_open_settings">Open settings</string>
+    <string name="asst_err_not_configured">The assistant needs your Gemini key. Add it in Settings, then send your message again.</string>
+    <string name="asst_manual_still_works">You can still add loans and repayments yourself from the Home and Ledger tabs.</string>
+    <string name="asst_retry">Try again</string>
+    <string name="asst_listen">Listen</string>
+    <string name="asst_stop_listening">Stop</string>
+    <string name="asst_open_loan">Open loan</string>
+    <string name="asst_open_borrower">Open borrower</string>
+    <string name="asst_you_chose">You chose: %1$s</string>
+    <string name="asst_figures_title">Figures from your ledger</string>
+    <string name="asst_figures_note">Calculated by Daraza on this phone.</string>
+    <string name="asst_saved_label">Saved</string>
+    <string name="asst_understood">Here is what I understood</string>
+    <string name="asst_nothing_saved_yet">Nothing is saved until you confirm.</string>
+    <string name="asst_confirm">Confirm</string>
+    <string name="asst_saving">Saving…</string>
+    <string name="asst_status_saved">Saved. This is now in your ledger.</string>
+    <string name="asst_status_cancelled">Cancelled. Nothing was saved.</string>
+    <string name="asst_status_replaced">Replaced by an edited version below.</string>
+    <string name="asst_status_closed">No longer active.</string>
+    <string name="asst_dismiss">Dismiss</string>
+
+    <!-- Voice states -->
+    <string name="asst_phase_initializing">Starting the microphone…</string>
+    <string name="asst_phase_recording">Listening. Speak now.</string>
+    <string name="asst_phase_processing">Working out what you said…</string>
+    <string name="asst_phase_thinking">Thinking…</string>
+    <string name="asst_phase_waiting">Waiting for your confirmation</string>
+    <string name="asst_phase_executing">Saving to your ledger…</string>
+    <string name="asst_phase_speaking">Speaking…</string>
+    <string name="asst_phase_error">Something went wrong</string>
+    <string name="asst_listening_time">Listening %1$s</string>
+    <plurals name="asst_recording_cd">
+        <item quantity="one">Listening, %d second</item>
+        <item quantity="other">Listening, %d seconds</item>
+    </plurals>
+    <string name="asst_not_listening_cd">The microphone is not listening right now</string>
+    <string name="asst_stop">Stop</string>
+    <string name="asst_mic_cd">Speak your message</string>
+    <string name="asst_check_heard">Here is what I heard. Check it, fix anything, then press send.</string>
+    <string name="asst_use_heard">Use what I heard</string>
+    <string name="asst_you_said">You said: %1$s</string>
+    <string name="asst_hearing">Hearing</string>
+    <string name="asst_detected_language">Detected language: %1$s</string>
+    <string name="asst_retry_transcription">Try again</string>
+    <string name="asst_try_on_device">Try on-device</string>
+    <string name="asst_try_sarvam">Use Sarvam this time</string>
+    <string name="asst_type_instead">Type instead</string>
+    <string name="asst_provider_default">Using your phone\'s speech service</string>
+    <string name="asst_provider_on_device">Using on-device recognition</string>
+    <string name="asst_provider_sarvam">Using Sarvam: audio is sent to Sarvam</string>
+    <string name="asst_info_not_on_device">On-device recognition is not available here, so your phone\'s speech service is being used. It may need the internet.</string>
+    <string name="asst_info_on_device_fallback">The phone\'s speech service is not available, so on-device recognition is being used.</string>
+    <string name="asst_info_sarvam_language">Your phone cannot recognise this language, so Sarvam is being used (you allowed this in Settings). The recording is sent to Sarvam.</string>
+    <string name="asst_info_cancelled">Voice input cancelled. Nothing was kept.</string>
+    <string name="asst_speech_no_voice">I can\'t read this aloud: there is no voice for this language on your phone. The text is above.</string>
+    <string name="asst_speech_failed">The voice service didn\'t work, so I couldn\'t read this aloud. The text is above.</string>
+
+    <!-- Voice permission -->
+    <string name="asst_mic_why_title">Allow the microphone?</string>
+    <string name="asst_mic_why_body">Daraza uses the microphone only while you are speaking a message here, and shows a listening bar the whole time. It never listens in the background and keeps no recording. Your phone\'s speech service turns the speech into text; on many phones that service (often Google\'s) processes the audio online unless you choose on-device recognition in Settings.</string>
+    <string name="asst_mic_allow">Continue</string>
+    <string name="asst_mic_denied_title">Microphone is off</string>
+    <string name="asst_mic_denied_body">Voice input needs the microphone. You can turn it on in your phone\'s app settings, or keep typing.</string>
+    <string name="asst_open_app_settings">App settings</string>
+    <string name="asst_mic_unavailable_title">Microphone unavailable</string>
+    <string name="asst_mic_unavailable_body">The microphone could not be started. Another app may be using it. You can type instead.</string>
+    <string name="asst_need_sarvam_title">Sarvam needs a key</string>
+    <string name="asst_need_sarvam_body">You chose Sarvam for voice input, but no Sarvam key is saved. Add it in Settings, or pick your phone\'s own recognition. Typing always works.</string>
+    <string name="asst_pasted_key_title">That looks like an API key</string>
+    <string name="asst_pasted_key_body">I did not send or save it. Add keys under Settings, AI and voice, where they are stored encrypted.</string>
+
+    <!-- Editing a proposal -->
+    <string name="asst_edit_title">Change the details</string>
+    <string name="asst_edit_note">Nothing is saved yet. You will see the updated details to confirm.</string>
+    <string name="asst_edit_name">Name</string>
+    <string name="asst_edit_phone">Phone number (optional)</string>
+    <string name="asst_edit_amount_lent">Amount lent</string>
+    <string name="asst_edit_amount_paid">Amount paid</string>
+    <string name="asst_edit_rate">Interest rate (%1$s)</string>
+    <string name="asst_edit_lending_date">Lending date</string>
+    <string name="asst_edit_payment_date">Payment date</string>
+    <string name="asst_edit_review">Review</string>
+    <string name="asst_period_day">% per day</string>
+    <string name="asst_period_week">% per week</string>
+    <string name="asst_period_month">% per month</string>
+    <string name="asst_period_quarter">% per 3 months</string>
+    <string name="asst_period_half">% per 6 months</string>
+    <string name="asst_period_year">% per year</string>
+    <string name="asst_period_custom">% per custom period</string>
+
+    <!-- History -->
+    <string name="asst_history_title">Conversations</string>
+    <string name="asst_new_conversation">New conversation</string>
+    <string name="asst_history_empty">No saved conversations yet.</string>
+    <string name="asst_history_row">%1$s · %2$s</string>
+    <plurals name="asst_messages">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <string name="asst_delete">Delete</string>
+    <string name="asst_delete_all">Delete all conversations</string>
+    <string name="asst_delete_title">Delete this conversation?</string>
+    <string name="asst_delete_body">The chat is removed from this phone. Loans and repayments you saved through it stay in your ledger.</string>
+    <string name="asst_delete_all_title">Delete all conversations?</string>
+    <string name="asst_delete_all_body">Every saved chat is removed from this phone. Your ledger is not touched.</string>
+    <string name="asst_delete_confirm">Delete</string>
+    <string name="asst_history_privacy">Conversations are stored only on this phone. API keys and voice recordings are never stored in them.</string>
+
+    <!-- Voice input (Stage 4.1) -->
+    <string name="ai_voice_engine">How speech becomes text</string>
+    <string name="ai_voice_engine_auto">Automatic</string>
+    <string name="ai_voice_engine_auto_desc">Use your phone\'s speech service, or on-device recognition if that is all it has. Needs no Sarvam key.</string>
+    <string name="ai_voice_engine_none">This phone has no speech recognition service. You can still type, or use Sarvam.</string>
+    <string name="ai_voice_engine_on_device">Prefer on-device</string>
+    <string name="ai_voice_engine_on_device_yes">Available. Can work without internet if the language pack is installed.</string>
+    <string name="ai_voice_engine_on_device_no">Not available on this phone.</string>
+    <string name="ai_voice_engine_service">Prefer phone speech service</string>
+    <string name="ai_voice_engine_service_yes">Available. It may use the internet.</string>
+    <string name="ai_voice_engine_service_no">No speech service found. Some phones do not have one.</string>
+    <string name="ai_voice_engine_sarvam">Sarvam Saaras v4</string>
+    <string name="ai_voice_engine_sarvam_yes">Ready. Your recording is sent to Sarvam.</string>
+    <string name="ai_voice_engine_sarvam_no">Add your Sarvam key first.</string>
+    <string name="ai_voice_engine_note">What works depends on your phone. Daraza uses Android\'s own speech recognition; which engine runs, whether it works offline, and which languages it knows are decided by your phone, not by Daraza.</string>
+    <string name="ai_voice_fallback">Use Sarvam when my phone cannot do it</string>
+    <string name="ai_voice_fallback_desc">Off by default. When on, and your phone cannot recognise your speech or language, the recording is sent to Sarvam instead. You are told each time.</string>
+    <string name="ai_voice_hinglish">Hindi + English (Hinglish)</string>
+    <string name="ai_voice_hinglish_desc">For sentences that mix Hindi and English, like "Rahul ko five thousand diye"</string>
+    <string name="ai_voice_auto_desc_native">The phone\'s service chooses. Language detection needs Android 14 or newer and a service that supports it.</string>
+    <string name="ai_voice_lang_available">Supported by your phone\'s speech service</string>
+    <string name="ai_voice_lang_installed">Installed. Works without internet.</string>
+    <string name="ai_voice_lang_download">On-device pack not installed yet</string>
+    <string name="ai_voice_lang_unknown">Cannot be confirmed on this phone. Try it and see.</string>
+    <string name="ai_voice_lang_sarvam">Supported by Sarvam</string>
+    <string name="ai_voice_lang_unsupported">Not supported</string>
+    <string name="ai_voice_download">Download</string>
+    <string name="ai_voice_download_started">Android is downloading the language pack. Try voice input again shortly.</string>
+    <string name="ai_voice_download_failed">The language pack could not be downloaded.</string>
+    <string name="ai_voice_language_note">Daraza keeps exactly what the recogniser heard and shows it to you to check. It never translates it, and it never acts on it before you confirm.</string>
+
+    <!-- Voice input problems -->
+    <string name="speech_err_service">This phone has no speech recognition service. You can type instead, or choose Sarvam in Settings.</string>
+    <string name="speech_err_on_device">On-device recognition is not available on this phone. Choose another option in Settings, or type.</string>
+    <string name="speech_err_network">The speech service could not reach the internet. Try again, use on-device recognition if your phone has it, or type.</string>
+    <string name="speech_err_no_match">I couldn\'t make out what you said. Try again, or type it.</string>
+    <string name="speech_err_timeout">I didn\'t hear anything. Try again, a little closer to the microphone, or type it.</string>
+    <string name="speech_err_busy">The speech service is busy. Wait a moment and try again.</string>
+    <string name="speech_err_language">Your phone\'s speech service does not support this language. Pick another language in Settings, or type.</string>
+    <string name="speech_err_language_pack">This language\'s on-device pack is not installed. Download it in Settings, or choose another language.</string>
+    <string name="speech_err_disconnected">The speech service stopped unexpectedly. Please try again.</string>
+    <string name="speech_err_generic">Voice input hit a problem. Please try again, or type it.</string>
+</resources>

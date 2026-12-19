@@ -335,7 +335,7 @@ class WorkflowUiTest : UiTestBase() {
     }
 
     @Test fun stage1AssistantAndSettingsStillWork() {
-        launchApp(); openTab("Assistant"); assertShown("Hello! I'm Daraza."); assertShown("Preview, not connected to your records yet")
+        launchApp(); openTab("Assistant"); assertShown("Hello! I'm Daraza."); assertShown("Add your Gemini key to start chatting")
         openTab("Settings"); assertShown("Text size"); assertShown("Indian Rupee (INR)")
     }
 }

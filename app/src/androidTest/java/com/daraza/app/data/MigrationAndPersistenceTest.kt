@@ -107,9 +107,34 @@ class MigrationAndPersistenceTest {
         db.close()
     }
 
+    // ------------------------------------------------------------ migration 2 -> 3 (Stage 4: conversations)
+    @Test fun migration2To3KeepsEveryLendingRowAndAddsConversationTables() {
+        helper.createDatabase(name, 2).apply {
+            execSQL("INSERT INTO app_meta (name, value) VALUES ('database_origin_stage', '1')")
+            execSQL("INSERT INTO borrowers (id, name, created_at, updated_at, is_archived) VALUES ('b1', 'Rahul', 1, 1, 0)")
+            execSQL("INSERT INTO interest_configurations (id, calculation_type, rate, rate_period, day_count_convention, compounding_frequency, repayment_allocation, overdue_rate_enabled, effective_date, created_at) VALUES ('c1', 'SIMPLE', '2', 'MONTHLY', 'THIRTY_360', 'NONE', 'INTEREST_FIRST', 0, '2027-01-01', 1)")
+            execSQL("INSERT INTO loans (id, borrower_id, principal_paise, currency_code, lending_date, loan_type, interest_configuration_id, status, created_at, updated_at, version) VALUES ('l1', 'b1', 500000, 'INR', '2027-01-01', 'OPEN_ENDED', 'c1', 'ACTIVE', 1, 1, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 3, true, DarazaMigrations.MIGRATION_2_3) // validates against schemas/.../3.json
+        db.query("SELECT principal_paise FROM loans WHERE id='l1'").use { it.moveToFirst(); assertEquals(500_000L, it.getLong(0)) }
+        db.query("SELECT name FROM borrowers").use { it.moveToFirst(); assertEquals("Rahul", it.getString(0)) }
+        val tables = db.query("SELECT name FROM sqlite_master WHERE type='table'").use { c -> generateSequence { if (c.moveToNext()) c.getString(0) else null }.toSet() }
+        assertTrue(tables.containsAll(setOf("conversations", "conversation_messages")))
+        db.close()
+    }
+
+    @Test fun aV1DatabaseUpgradesThroughEveryStepToTheCurrentVersion() {
+        helper.createDatabase(name, 1).apply { execSQL("INSERT INTO app_meta (name, value) VALUES ('keep', 'me')"); close() }
+        helper.runMigrationsAndValidate(name, 3, true, *DarazaMigrations.ALL).close()
+        val db = open(name)
+        assertEquals("me", runBlocking { db.appMetaDao().get("keep") })
+        db.close()
+    }
+
     @Test fun aMigrationExistsForEverySchemaVersionStep() {
         val steps = DarazaMigrations.ALL.map { it.startVersion to it.endVersion }
-        assertEquals(listOf(1 to 2), steps)
+        assertEquals(listOf(1 to 2, 2 to 3), steps)
     }
 
     @Test fun theDatabaseNeverFallsBackToDestructiveMigration() {

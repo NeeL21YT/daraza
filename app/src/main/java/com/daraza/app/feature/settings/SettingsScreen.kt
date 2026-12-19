@@ -1,5 +1,7 @@
 package com.daraza.app.feature.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,11 +42,13 @@ import com.daraza.app.ui.components.ValueRow
 import com.daraza.app.ui.theme.DarazaTheme
 
 @Composable
-fun SettingsRoute() {
+fun SettingsRoute(onOpenGemini: () -> Unit = {}, onOpenSarvam: () -> Unit = {}, onOpenVoice: () -> Unit = {}, onOpenPin: () -> Unit = {}) {
     val container = LocalAppContainer.current
     val viewModel: SettingsViewModel = viewModel(
-        factory = SettingsViewModel.factory(container.settingsRepository),
+        factory = SettingsViewModel.factory(container.settingsRepository, container.ai),
     )
+    val aiStatuses by viewModel.aiStatuses.collectAsStateWithLifecycle()
+    val pinSet by viewModel.pinSet.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val textSize by viewModel.textSize.collectAsStateWithLifecycle()
     val appInfo = remember { AppInfo.current() }
@@ -54,6 +58,9 @@ fun SettingsRoute() {
         appInfo = appInfo,
         onThemeSelected = viewModel::onThemeSelected,
         onTextSizeSelected = viewModel::onTextSizeSelected,
+        aiStatuses = aiStatuses,
+        pinSet = pinSet,
+        onOpenGemini = onOpenGemini, onOpenSarvam = onOpenSarvam, onOpenVoice = onOpenVoice, onOpenPin = onOpenPin,
     )
 }
 
@@ -64,6 +71,12 @@ fun SettingsScreen(
     appInfo: AppInfo,
     onThemeSelected: (ThemeMode) -> Unit,
     onTextSizeSelected: (TextSize) -> Unit,
+    aiStatuses: Map<com.daraza.app.ai.provider.ProviderId, com.daraza.app.ai.provider.ProviderStatus> = emptyMap(),
+    pinSet: Boolean = false,
+    onOpenGemini: () -> Unit = {},
+    onOpenSarvam: () -> Unit = {},
+    onOpenVoice: () -> Unit = {},
+    onOpenPin: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
@@ -118,6 +131,21 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "ai") {
+            Column {
+                SectionHeader(stringResource(R.string.settings_ai))
+                DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+                    AiRow(stringResource(R.string.ai_gemini_name), stringResource(R.string.ai_gemini_row_desc), aiStatuses[com.daraza.app.ai.provider.ProviderId.GEMINI], onOpenGemini, "settings_gemini")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    AiRow(stringResource(R.string.ai_sarvam_name), stringResource(R.string.ai_sarvam_row_desc), aiStatuses[com.daraza.app.ai.provider.ProviderId.SARVAM], onOpenSarvam, "settings_sarvam")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    AiRow(stringResource(R.string.ai_voice_title), stringResource(R.string.ai_voice_row_desc), null, onOpenVoice, "settings_voice")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    AiRow(stringResource(R.string.ai_pin_screen_title), stringResource(if (pinSet) R.string.ai_pin_row_set else R.string.ai_pin_row_unset), null, onOpenPin, "settings_pin")
+                }
+            }
+        }
+
         item(key = "privacy") {
             Column {
                 SectionHeader(stringResource(R.string.settings_privacy))
@@ -157,6 +185,28 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+/** A tappable row that opens an AI or voice settings screen, with a status in words. */
+@Composable
+private fun AiRow(title: String, description: String, status: com.daraza.app.ai.provider.ProviderStatus?, onClick: () -> Unit, tag: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = Size.minTouchTarget)
+            .clickable(onClick = onClick, role = Role.Button)
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (status != null) com.daraza.app.feature.ai.ProviderStatusBadge(status, Modifier.padding(top = Spacing.xxs))
+        }
+        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

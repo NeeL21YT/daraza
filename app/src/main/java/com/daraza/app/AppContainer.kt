@@ -1,6 +1,7 @@
 package com.daraza.app
 
 import android.content.Context
+import com.daraza.app.ai.AiServices
 import com.daraza.app.core.common.AppContainer
 import com.daraza.app.core.common.TodayTicker
 import com.daraza.app.data.local.DarazaDatabase
@@ -49,4 +50,11 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val interestRepository: InterestRepository get() = lending.interest
     override val loanRepository: LoanRepository get() = lending.loans
     override val repaymentRepository: RepaymentRepository get() = lending.repayments
+
+    override val ai: AiServices by lazy {
+        AiServices.create(
+            appContext, database.conversationDao(), portfolioRepository, borrowerRepository, loanRepository, repaymentRepository,
+            financialClock, today = { todayTicker.today.value },
+        )
+    }
 }

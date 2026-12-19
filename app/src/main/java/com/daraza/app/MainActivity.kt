@@ -2,7 +2,6 @@ package com.daraza.app
 
 import android.graphics.Color
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,7 +16,8 @@ import com.daraza.app.core.common.LocalAppContainer
 import com.daraza.app.ui.theme.DarazaTheme
 import com.daraza.app.ui.theme.resolveIsDark
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (a ComponentActivity) is required by BiometricPrompt, which reveals saved API keys.
+class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private val viewModel: MainViewModel by viewModels {
         MainViewModel.factory((application as DarazaApplication).container.settingsRepository)

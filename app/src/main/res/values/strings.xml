@@ -17,8 +17,8 @@
     <string name="dashboard_intro">I\'m Daraza. I\'ll help you keep track of the money you\'ve lent.</string>
     <string name="dashboard_assistant_title">How can I help you today?</string>
     <string name="dashboard_assistant_body">Ask about your lending records or tell me what you\'d like to do.</string>
-    <string name="dashboard_assistant_note">Preview only: chat and voice arrive in later updates.</string>
-    <string name="dashboard_mic_cd">Voice input, not available yet</string>
+    <string name="dashboard_assistant_note">Type or speak. You always confirm before anything is saved.</string>
+    <string name="dashboard_mic_cd">Talk to Daraza</string>
     <string name="overview_title">Overview</string>
     <string name="total_outstanding">Total outstanding</string>
     <string name="active_loans">Active loans</string>
@@ -28,7 +28,6 @@
     <string name="action_add_loan">Add loan</string>
     <string name="action_record_repayment">Record repayment</string>
     <string name="action_view_ledger">View ledger</string>
-    <string name="coming_soon_voice">Voice input arrives in a later update.</string>
     <string name="recent_activity_title">Recent activity</string>
     <string name="recent_activity_empty_title">No activity yet</string>
     <string name="recent_activity_empty_body">Loans and repayments you record will appear here.</string>
@@ -47,18 +46,13 @@
 
     <!-- Assistant -->
     <string name="assistant_name">Daraza AI</string>
-    <string name="assistant_subtitle">Preview, not connected to your records yet</string>
     <string name="assistant_opening">Hello! I\'m Daraza. You can ask me about your lending records or tell me what you\'d like to do.</string>
     <string name="prompt_owed">How much money is owed to me?</string>
     <string name="prompt_new_loan">I want to record a new loan.</string>
     <string name="prompt_not_repaid">Who hasn\'t repaid yet?</string>
     <string name="prompt_interest">How much interest have I earned?</string>
-    <string name="assistant_reply_text_stage1">This is a Stage 1 preview, so I can\'t read or change your lending records yet. Nothing you type here is saved or sent anywhere.</string>
-    <string name="assistant_reply_voice_stage1">Voice input isn\'t available yet. Speech recognition arrives in a later stage. For now, please type your message.</string>
     <string name="assistant_input_placeholder">Message Daraza</string>
     <string name="assistant_send_cd">Send message</string>
-    <string name="assistant_mic_cd">Voice input, not available yet</string>
-    <string name="assistant_clear_cd">Clear conversation</string>
     <string name="assistant_suggestions_cd">Suggested prompts</string>
     <string name="assistant_from_you">You</string>
     <string name="assistant_from_daraza">Daraza</string>
@@ -88,9 +82,9 @@
     <string name="pref_regional_value">Coming in a later update</string>
     <string name="settings_privacy">Privacy</string>
     <string name="privacy_local_title">Stored on your device</string>
-    <string name="privacy_local_body">Your records live in a local database on this phone. Daraza has no server and does not upload your data.</string>
+    <string name="privacy_local_body">Your records live in a local database on this phone. Daraza has no server and never uploads your ledger.</string>
     <string name="privacy_offline_title">Works offline</string>
-    <string name="privacy_offline_body">Daraza never needs an internet connection. This version does not even request internet permission.</string>
+    <string name="privacy_offline_body">Loans, repayments, balances and interest all work with no internet. The internet is used only by the optional assistant and voice, with your own keys, and only when you use them.</string>
     <string name="privacy_no_account_title">No account needed</string>
     <string name="privacy_no_account_body">There is no sign-up or login. Open the app and start.</string>
     <string name="settings_about">About</string>
@@ -100,5 +94,5 @@
     <string name="about_product">Product</string>
     <string name="about_product_value">Daraza is a personal lending manager for money lent, repayments and outstanding balances. Voice-first, never voice-only, and built to work offline.</string>
     <string name="about_build">Build</string>
-    <string name="about_build_value">%1$s build · Stage 3</string>
+    <string name="about_build_value">%1$s build · Stage 4.1</string>
 </resources>

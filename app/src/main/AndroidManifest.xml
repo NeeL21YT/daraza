@@ -2,14 +2,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        Daraza is offline-first. Stage 1 deliberately declares NO permissions
-        (in particular, no INTERNET). Later stages must justify each permission
-        they add (e.g. RECORD_AUDIO in the voice stage).
+        Permissions, each with a reason:
+          INTERNET      only for the optional AI features (Gemini chat, Sarvam speech) using the user's own keys.
+                        All lending records, balances and manual features work with no network at all.
+          RECORD_AUDIO  only while the user is recording a voice message in the assistant (never in the background).
     -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:name=".DarazaApplication"
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

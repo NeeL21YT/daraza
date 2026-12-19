@@ -27,7 +27,23 @@ object DarazaMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * 2 -> 3 (Stage 4): adds the assistant's conversation history. Purely additive: no existing table is touched, so every
+     * borrower, loan, repayment and ledger entry is preserved. Statements are copied from the exported schema (3.json).
+     */
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            MIGRATION_2_3_STATEMENTS.forEach(db::execSQL)
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+
+    private val MIGRATION_2_3_STATEMENTS: List<String> = listOf(
+        "CREATE TABLE IF NOT EXISTS `conversations` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "CREATE TABLE IF NOT EXISTS `conversation_messages` (`id` TEXT NOT NULL, `conversation_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `text` TEXT NOT NULL, `payload` TEXT, `status` TEXT, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`conversation_id`) REFERENCES `conversations`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "CREATE INDEX IF NOT EXISTS `index_conversation_messages_conversation_id_created_at` ON `conversation_messages` (`conversation_id`, `created_at`)",
+    )
 
     private val MIGRATION_1_2_STATEMENTS: List<String> = listOf(
         "CREATE TABLE IF NOT EXISTS `borrowers` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `phone_number` TEXT, `email` TEXT, `address` TEXT, `notes` TEXT, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `is_archived` INTEGER NOT NULL, PRIMARY KEY(`id`))",

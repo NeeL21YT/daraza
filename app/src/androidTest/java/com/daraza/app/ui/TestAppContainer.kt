@@ -54,5 +54,11 @@ class TestAppContainer : AppContainer {
         override suspend fun putIfAbsent(name: String, value: String) = map.putIfAbsent(name, value) == null
     }
 
+    /** Stage 4 services over the SAME database, with scripted providers, a fake microphone and an in-memory vault. */
+    val testAi: com.daraza.app.ai.TestAi = com.daraza.app.ai.TestAiFactory.build(
+        ApplicationProvider.getApplicationContext(), db, lending, clock, java.time.LocalDate.now(clock),
+    )
+    override val ai: com.daraza.app.ai.AiServices = testAi.services
+
     fun close() = db.close()
 }

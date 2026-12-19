@@ -22,6 +22,12 @@ object Routes {
     const val LOAN_EDIT = "loan/{$ARG_LOAN_ID}/edit"
     const val LOAN_RATE = "loan/{$ARG_LOAN_ID}/rate"
 
+    // Stage 4: AI and voice settings.
+    const val AI_GEMINI = "ai/gemini"
+    const val AI_SARVAM = "ai/sarvam"
+    const val AI_VOICE = "ai/voice"
+    const val AI_PIN = "ai/pin"
+
     fun borrower(id: String) = "borrower/$id"
     fun borrowerEdit(id: String) = "borrower/$id/edit"
     fun createLoan(borrowerId: String? = null) = if (borrowerId == null) "create-loan" else "create-loan?$ARG_BORROWER_ID=$borrowerId"

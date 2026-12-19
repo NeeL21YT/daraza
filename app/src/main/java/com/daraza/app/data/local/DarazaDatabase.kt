@@ -13,6 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  1. Stage 1: app_meta only.
  *  2. Stage 2: borrowers, interest_configurations, loans, loan_interest_configurations, repayments,
  *     financial_transactions. All money is INTEGER paise.
+ *  3. Stage 4: conversations and conversation_messages (assistant chat history; no financial data is duplicated).
  */
 @Database(
     entities = [
@@ -23,8 +24,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LoanInterestConfigurationEntity::class,
         RepaymentEntity::class,
         FinancialTransactionEntity::class,
+        ConversationEntity::class,
+        ConversationMessageEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class DarazaDatabase : RoomDatabase() {
@@ -35,6 +38,7 @@ abstract class DarazaDatabase : RoomDatabase() {
     abstract fun loanInterestConfigurationDao(): LoanInterestConfigurationDao
     abstract fun repaymentDao(): RepaymentDao
     abstract fun financialTransactionDao(): FinancialTransactionDao
+    abstract fun conversationDao(): ConversationDao
 
     companion object {
         const val NAME = "daraza.db"

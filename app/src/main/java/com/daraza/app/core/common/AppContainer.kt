@@ -25,6 +25,8 @@ class TodayTicker(private val clock: java.time.Clock) {
 }
 
 interface AppContainer {
+    /** Stage 4: assistant, AI providers, secure credentials and voice. Manual lending features never depend on it. */
+    val ai: com.daraza.app.ai.AiServices
     val settingsRepository: SettingsRepository
     val portfolioRepository: PortfolioRepository
     val appMetaRepository: AppMetaRepository

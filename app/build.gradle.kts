@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
 
@@ -12,8 +13,8 @@ android {
         applicationId = "com.daraza.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Keep the APK small: Daraza ships English strings only in Stage 1.
         androidResources.localeFilters += listOf("en")
@@ -82,8 +83,14 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
 
+    // Stage 4: direct provider calls (no backend), JSON models, biometric reveal gate.
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.biometric)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
 
     // room-testing's MigrationTestHelper needs a newer kotlinx.serialization than navigation brings in. Android keeps the
     // test classpath consistent with the debug runtime classpath, so the bump must live there (debug only: release is unaffected).
@@ -95,6 +102,7 @@ dependencies {
     // Compose UI tests pull in Espresso 3.5.0, which breaks on Android 17 (InputManager.getInstance was removed).
     androidTestImplementation(libs.androidx.test.espresso.core)
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.kotlinx.coroutines.test)

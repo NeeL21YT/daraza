@@ -26,4 +26,9 @@ data class NewBorrower(
     val email: String? = null,
     val address: String? = null,
     val notes: String? = null,
+    /**
+     * Optional client-generated id that makes creation idempotent (used by AI-assisted flows): creating twice with the same
+     * id returns the borrower already stored instead of a duplicate. Null = the repository assigns a fresh id.
+     */
+    val id: String? = null,
 )

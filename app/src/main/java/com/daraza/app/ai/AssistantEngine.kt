@@ -1,0 +1,111 @@
+package com.daraza.app.ai
+
+import com.daraza.app.ai.action.Choice
+import com.daraza.app.ai.action.IntentValidator
+import com.daraza.app.ai.action.ProposedAction
+import com.daraza.app.ai.action.Understanding
+import com.daraza.app.ai.intent.IntentParser
+import com.daraza.app.ai.intent.IntentSchema
+import com.daraza.app.ai.intent.Interpretation
+import com.daraza.app.ai.intent.ParseOutcome
+import com.daraza.app.ai.provider.AiChatMessage
+import com.daraza.app.ai.provider.AiError
+import com.daraza.app.ai.provider.AiLanguages
+import com.daraza.app.ai.provider.AiProviderSettings
+import com.daraza.app.ai.provider.AiResult
+import com.daraza.app.ai.provider.ChatOptions
+import com.daraza.app.ai.provider.ChatRole
+import com.daraza.app.ai.provider.ConversationProvider
+import com.daraza.app.ai.query.AmountGuard
+import com.daraza.app.ai.query.AnswerLine
+import com.daraza.app.ai.query.LedgerQueryService
+import java.time.LocalDate
+
+/** What the assistant produced for one user turn. Exactly one of these reaches the screen. */
+sealed interface EngineResult {
+    data class Proposal(val action: ProposedAction) : EngineResult
+    data class Answer(val text: String, val lines: List<AnswerLine>, val loanId: String?, val reworded: Boolean) : EngineResult
+    data class Clarification(val question: String, val choices: List<Choice>) : EngineResult
+    data class Reply(val text: String) : EngineResult
+    data class Rejected(val text: String) : EngineResult
+    /** The AI provider failed. Manual features are unaffected; the user can retry. */
+    data class Failed(val error: AiError) : EngineResult
+}
+
+/**
+ * Orchestrates one conversational turn:
+ *   user text -> Gemini (understand) -> IntentParser -> IntentValidator -> [LedgerQueryService | proposal for confirmation] -> Gemini (reword).
+ * Gemini never sees or touches the database. It receives only the conversation text and, for the reword step, the minimal facts
+ * Daraza computed for THIS question. Nothing in here can write: proposals are executed only by FinancialActionCoordinator.
+ */
+class AssistantEngine(
+    private val provider: ConversationProvider,
+    private val validator: IntentValidator,
+    private val queries: LedgerQueryService,
+    private val settings: AiProviderSettings,
+    private val today: () -> LocalDate,
+) {
+    /** [history] ends with the user's latest message. Only the last few turns are sent. */
+    suspend fun handle(history: List<AiChatMessage>): EngineResult {
+        val reply = settings.current().voice.replyLanguage.let { AiLanguages.byCode(it) ?: AiLanguages.default }
+        val system = IntentSchema.systemPrompt(today(), reply.englishName)
+        val recent = history.takeLast(MAX_CONTEXT_TURNS)
+        val options = ChatOptions(systemInstruction = system, jsonSchema = IntentSchema.schema, maxOutputTokens = 1024)
+
+        var parsed = interpret(recent, options)
+        if (parsed is Step.Malformed) {
+            // One repair attempt: show the model its own invalid output and ask again. Never loops.
+            val repair = recent + AiChatMessage(ChatRole.MODEL, parsed.raw.take(1500)) +
+                AiChatMessage(ChatRole.USER, "That was not valid JSON for the required schema. Reply again with ONLY the JSON object.")
+            parsed = interpret(repair, options)
+        }
+        return when (parsed) {
+            is Step.Failed -> EngineResult.Failed(parsed.error)
+            is Step.Malformed -> EngineResult.Failed(AiError.InvalidResponse)
+            is Step.Ok -> resolve(parsed.interpretation, recent.lastOrNull { it.role == ChatRole.USER }?.text.orEmpty())
+        }
+    }
+
+    /** Continues after the user picked an option (a borrower or a loan): purely local, no model call for the decision. */
+    suspend fun resolve(interpretation: Interpretation, question: String = ""): EngineResult = when (val u = validator.validate(interpretation)) {
+        is Understanding.Propose -> EngineResult.Proposal(u.action)
+        is Understanding.Clarify -> EngineResult.Clarification(u.question, u.choices)
+        is Understanding.Reply -> EngineResult.Reply(u.text)
+        is Understanding.Reject -> EngineResult.Rejected(u.text)
+        is Understanding.Query -> answer(queries.answer(u.query), question)
+    }
+
+    private suspend fun answer(a: com.daraza.app.ai.query.QueryAnswer, question: String): EngineResult {
+        val reply = settings.current().voice.replyLanguage.let { AiLanguages.byCode(it) ?: AiLanguages.default }
+        val prompt = "User's question: ${question.take(500)}\n\nFACTS (calculated by Daraza):\n${a.facts}"
+        val result = provider.sendMessage(
+            listOf(AiChatMessage(ChatRole.USER, prompt)),
+            ChatOptions(systemInstruction = IntentSchema.explainPrompt(reply.englishName), maxOutputTokens = 1024),
+        )
+        val worded = (result as? AiResult.Success)?.value?.text?.trim()
+        // The wording is accepted only if it adds no amount of its own; otherwise Daraza's own sentence is shown.
+        if (worded != null && worded.isNotEmpty() && AmountGuard.isFaithful(worded, a.allowedPaise)) {
+            return EngineResult.Answer(worded, a.lines, a.loanId, reworded = true)
+        }
+        return EngineResult.Answer(a.summary, a.lines, a.loanId, reworded = false)
+    }
+
+    private sealed interface Step {
+        data class Ok(val interpretation: Interpretation) : Step
+        data class Malformed(val raw: String) : Step
+        data class Failed(val error: AiError) : Step
+    }
+
+    private suspend fun interpret(messages: List<AiChatMessage>, options: ChatOptions): Step =
+        when (val r = provider.sendMessage(messages, options)) {
+            is AiResult.Failure -> Step.Failed(r.error)
+            is AiResult.Success -> when (val p = IntentParser.parse(r.value.text)) {
+                is ParseOutcome.Parsed -> Step.Ok(p.interpretation)
+                is ParseOutcome.Malformed -> Step.Malformed(r.value.text)
+            }
+        }
+
+    companion object {
+        const val MAX_CONTEXT_TURNS = 8
+    }
+}

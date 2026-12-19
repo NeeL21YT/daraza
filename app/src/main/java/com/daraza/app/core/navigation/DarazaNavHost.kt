@@ -11,6 +11,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.daraza.app.R
+import com.daraza.app.ai.provider.ProviderId
+import com.daraza.app.feature.ai.PinSettingsRoute
+import com.daraza.app.feature.ai.ProviderSettingsRoute
+import com.daraza.app.feature.ai.VoiceSettingsRoute
+import com.daraza.app.feature.assistant.AssistantNav
 import com.daraza.app.feature.assistant.AssistantRoute
 import com.daraza.app.feature.borrower.BorrowerDetailsRoute
 import com.daraza.app.feature.borrower.BorrowerFormRoute
@@ -59,7 +64,7 @@ fun DarazaNavHost(
                     onRecordRepayment = { nav.navigate(Routes.PICK_LOAN) },
                     onViewLedger = { nav.navigateToTopLevel(DarazaDestination.Ledger) },
                     onAskDaraza = { nav.navigateToTopLevel(DarazaDestination.Assistant) },
-                    onMicClick = { onShowMessage(R.string.coming_soon_voice) },
+                    onMicClick = { nav.navigateToTopLevel(DarazaDestination.Assistant) },
                 ),
             )
         }
@@ -70,8 +75,27 @@ fun DarazaNavHost(
                 onCreateLoan = { nav.navigate(Routes.createLoan()) },
             )
         }
-        composable(DarazaDestination.Assistant.route) { AssistantRoute() }
-        composable(DarazaDestination.Settings.route) { SettingsRoute() }
+        composable(DarazaDestination.Assistant.route) {
+            AssistantRoute(
+                AssistantNav(
+                    onOpenLoan = { nav.navigate(Routes.loan(it)) },
+                    onOpenBorrower = { nav.navigate(Routes.borrower(it)) },
+                    onOpenAiSettings = { nav.navigate(if (it == ProviderId.GEMINI) Routes.AI_GEMINI else Routes.AI_SARVAM) },
+                ),
+            )
+        }
+        composable(DarazaDestination.Settings.route) {
+            SettingsRoute(
+                onOpenGemini = { nav.navigate(Routes.AI_GEMINI) }, onOpenSarvam = { nav.navigate(Routes.AI_SARVAM) },
+                onOpenVoice = { nav.navigate(Routes.AI_VOICE) }, onOpenPin = { nav.navigate(Routes.AI_PIN) },
+            )
+        }
+
+        // ------------------------------------------------ AI and voice settings (Stage 4)
+        composable(Routes.AI_GEMINI) { ProviderSettingsRoute(ProviderId.GEMINI, onBack = back, onSetUpPin = { nav.navigate(Routes.AI_PIN) }) }
+        composable(Routes.AI_SARVAM) { ProviderSettingsRoute(ProviderId.SARVAM, onBack = back, onSetUpPin = { nav.navigate(Routes.AI_PIN) }) }
+        composable(Routes.AI_VOICE) { VoiceSettingsRoute(onBack = back) }
+        composable(Routes.AI_PIN) { PinSettingsRoute(onBack = back) }
 
         // ------------------------------------------------ borrowers
         composable(Routes.ADD_BORROWER) {

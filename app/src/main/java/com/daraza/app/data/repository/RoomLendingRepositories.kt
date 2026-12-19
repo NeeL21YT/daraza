@@ -58,8 +58,9 @@ private class RoomBorrowerRepository(
     override suspend fun createBorrower(input: NewBorrower): DomainResult<Borrower> = service.atomic {
         val v = BorrowerValidator.validate(input)
         val clean = v.getOrNull() ?: return@atomic v.errorOrNull()!!.asFailure()
+        input.id?.let { existingId -> dao.get(existingId)?.let { return@atomic it.toDomain().asSuccess() } }
         val at = now()
-        val borrower = Borrower(ids.newId(), clean.name, clean.phoneNumber, clean.email, clean.address, clean.notes, at, at, false)
+        val borrower = Borrower(input.id ?: ids.newId(), clean.name, clean.phoneNumber, clean.email, clean.address, clean.notes, at, at, false)
         dao.insert(borrower.toEntity())
         borrower.asSuccess()
     }
