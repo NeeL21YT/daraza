@@ -18,6 +18,7 @@ import com.daraza.app.ai.provider.ProviderId
 import com.daraza.app.ai.provider.ProviderStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,19 +122,28 @@ class AiUiTest : UiTestBase() {
 
     @Test fun theModelIsConfigurable() {
         launchApp(); openGeminiSettings()
-        assertShown("gemini-3.8-flash"); tap("gemini-3.5-flash-lite")
+        assertShown("gemini-3.8-flash"); assertShown("Automatic model fallback")
+        tap("Automatic model fallback")
+        assertShown("Only use the selected model above.")
+        assertFalse(runBlocking { container.ai.settings.current().geminiFallbackEnabled })
+        tap("Automatic model fallback")
+        assertShown("If the selected model does not respond")
+        assertTrue(runBlocking { container.ai.settings.current().geminiFallbackEnabled })
+        tap("gemini-3.5-flash-lite")
         assertShown("Model saved.")
         assertEquals("gemini-3.5-flash-lite", runBlocking { container.ai.settings.current().geminiModel })
     }
 
     @Test fun sarvamSettingsExplainTheVoiceModelsAndLanguageLimits() {
         launchApp(); openTab("Settings"); tapContaining("Sarvam AI")
-        assertShown("Saaras v4"); assertShown("Bulbul v4 Flash"); assertShown("Assamese is not supported by this voice")
+        assertShown("Saaras v4"); assertShown("Bulbul v4 Flash"); assertShown("English and Hindi")
+        assertNotShown("Bengali"); assertNotShown("Assamese")
     }
 
     @Test fun voiceSettingsOnlyOfferWhatIsSupported() {
         launchApp(); openTab("Settings"); tapContaining("Voice and language")
-        assertShown("Assamese"); assertShown("No Sarvam voice for this language")
+        assertShown("English"); assertShown("Hindi")
+        assertNotShown("Bengali"); assertNotShown("Assamese")
         tap("Spoken answers")
         assertTrue(runBlocking { container.ai.settings.current() }.voice.spokenResponses)
     }
@@ -231,6 +241,8 @@ class AiUiTest : UiTestBase() {
         waitForText("Couldn't reach the internet"); assertShown("You can still add loans and repayments yourself"); assertShown("Something went wrong")
         ai.gemini.reply(loanJson()); tap("Try again")
         waitForText("Create this loan?")
+        assertNotShown("Couldn't reach the internet")
+        assertNotShown("Thinking…")
         openTab("Ledger"); assertShown("My Ledger")
     }
 
@@ -238,6 +250,21 @@ class AiUiTest : UiTestBase() {
         addKey(); ai.gemini.fail(AiError.InvalidApiKey)
         launchApp(); openTab("Assistant"); askAssistant("hello")
         waitForText("rejected your API key"); tap("Open settings"); assertShown("Invalid API key")
+    }
+
+    @Test fun connectingGeminiInSettingsResolvesPendingAssistantMessage() {
+        addBorrower("Priya Das")
+        launchApp(); openTab("Assistant")
+        askAssistant("Give Priya ₹5,000 at 2% monthly interest.")
+        waitForText("needs your Gemini key")
+        tap("Open settings")
+        tap("Add API key"); field("API key").performTextInput(key); tap("Save")
+        tap("Test connection"); assertShown("Connected", substring = false)
+        ai.gemini.reply(loanJson())
+        back()
+        waitForText("Create this loan?")
+        assertNotShown("needs your Gemini key")
+        assertNotShown("Something went wrong")
     }
 
     // ---------------------------------------------------------------- voice input (Stage 4.1)
@@ -357,5 +384,21 @@ class AiUiTest : UiTestBase() {
         openTab("Ledger"); assertShown("My Ledger"); openTab("Assistant")
         waitForText("Create this loan?"); assertEquals(0, count("loans"))
         tap("Confirm"); waitForText("Loan created."); assertEquals(1, count("loans"))
+    }
+
+    @Test fun hindiInterfaceShowsHindiAssistantCardsAndResults() {
+        val b = addBorrower("Rahul"); addLoan(b, 10_000, lending = "2027-11-01", rate = "2"); addKey()
+        ai.gemini.reply("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"राहुल","amount":2000}}""")
+        launchApp()
+        openTab("Settings")
+        tap("हिन्दी (Hindi)")
+        waitForText("सेटिंग्स")
+        openTab("सहायक")
+        askAssistant("राहुल ने मुझे ₹2000 लौटा दिए")
+        waitForText("यह भुगतान दर्ज करें?")
+        assertShown("उधारकर्ता"); assertShown("प्राप्त भुगतान"); assertShown("ब्याज में जाएगा"); assertShown("मूलधन में जाएगा")
+        tap("पुष्टि करें")
+        waitForText("भुगतान दर्ज हुआ।")
+        assertEquals(1, count("repayments"))
     }
 }

@@ -6,17 +6,22 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,20 +36,26 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,7 +66,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -67,6 +80,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -87,6 +101,8 @@ import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
 import com.daraza.app.feature.ai.message
 import com.daraza.app.ui.components.DarazaCard
+import com.daraza.app.ui.components.StatusBadgePill
+import com.daraza.app.ui.components.TintedCircleIcon
 import com.daraza.app.ui.theme.DarazaTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -96,6 +112,7 @@ data class AssistantNav(
     val onOpenLoan: (String) -> Unit,
     val onOpenBorrower: (String) -> Unit,
     val onOpenAiSettings: (ProviderId) -> Unit,
+    val onOpenAnalytics: () -> Unit = {},
 )
 
 @Composable
@@ -110,6 +127,7 @@ fun AssistantRoute(nav: AssistantNav) {
     var editing by remember { mutableStateOf<UiMessage?>(null) }
 
     // The microphone is never open while the screen is not in front.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onScreenResumed() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onScreenStopped() }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -214,58 +232,151 @@ fun AssistantScreen(state: AssistantUiState, nav: AssistantNav, actions: Assista
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
 
-    // imePadding() keeps the input above the keyboard; the bottom bar's inset is consumed by the parent.
     Column(Modifier.fillMaxSize().imePadding()) {
         Header(state, actions)
+        HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("assistant_messages"),
-            contentPadding = PaddingValues(horizontal = Spacing.screenHorizontal, vertical = Spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            contentPadding = PaddingValues(horizontal = Spacing.screenHorizontal, vertical = Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             if (state.hasOlder) item(key = "older") { TextButton(onClick = actions.onLoadOlder) { Text(stringResource(R.string.asst_load_older)) } }
-            if (state.messages.isEmpty()) item(key = "welcome") { Welcome(state, nav) }
+            if (state.messages.isEmpty()) item(key = "welcome") { Welcome(state, nav, actions.onPrompt) }
             items(items = state.messages, key = { it.id }) { m ->
                 MessageItem(m, state, nav, actions, isLast = m.id == lastId)
             }
         }
         StatusStrip(state, actions)
-        if (state.messages.isEmpty() || state.phase == Phase.IDLE && state.input.isEmpty() && state.messages.size < 2) SuggestedPrompts(actions.onPrompt)
         InputArea(state, actions)
     }
 }
 
 @Composable
 private fun Header(state: AssistantUiState, actions: AssistantActions) {
+    val ext = DarazaTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(start = Spacing.screenHorizontal, end = Spacing.xs, top = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Box(Modifier.size(Size.minTouchTarget).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_nav_assistant), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(Size.icon))
+        Image(
+            painter = painterResource(R.drawable.daraza_dashboard_logo),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(34.dp),
+        )
+        Text(
+            stringResource(R.string.assistant_name),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        StatusBadgePill("AI", ext.mintTile, ext.onMintTile)
+        Box(Modifier.weight(1f))
+        TextButton(onClick = actions.onHistory, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) {
+            Text(stringResource(R.string.asst_history))
         }
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.assistant_name), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-            Text(
-                stringResource(if (state.geminiReady) R.string.asst_subtitle_ready else R.string.asst_subtitle_setup),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        TextButton(onClick = actions.onNew, enabled = state.hasConversation, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) {
+            Text(stringResource(R.string.asst_new))
         }
-        TextButton(onClick = actions.onHistory, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_history)) }
-        TextButton(onClick = actions.onNew, enabled = state.hasConversation, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_new)) }
     }
 }
 
 @Composable
-private fun Welcome(state: AssistantUiState, nav: AssistantNav) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Bubble(stringResource(R.string.assistant_opening), user = false, time = null, speakerLabel = stringResource(R.string.assistant_from_daraza))
+private fun Welcome(state: AssistantUiState, nav: AssistantNav, onPrompt: (String) -> Unit) {
+    val ext = DarazaTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.daraza_dashboard_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(60.dp),
+            )
+            Text(
+                stringResource(R.string.assistant_opening),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                stringResource(if (state.geminiReady) R.string.asst_subtitle_ready else R.string.asst_subtitle_setup),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            CapabilityMiniCard(
+                iconRes = R.drawable.ic_mic,
+                title = stringResource(R.string.asst_cap_speak_title),
+                subtitle = stringResource(R.string.asst_cap_speak_sub),
+                bg = ext.mintTile,
+                fg = ext.onMintTile,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            CapabilityMiniCard(
+                iconRes = R.drawable.ic_sparkles,
+                title = stringResource(R.string.asst_cap_actions_title),
+                subtitle = stringResource(R.string.asst_cap_actions_sub),
+                bg = ext.amberTile,
+                fg = ext.onAmberTile,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+            CapabilityMiniCard(
+                iconRes = R.drawable.ic_nav_analytics,
+                title = stringResource(R.string.asst_cap_insights_title),
+                subtitle = stringResource(R.string.asst_cap_insights_sub),
+                bg = ext.tealTile,
+                fg = ext.onTealTile,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
+
         if (!state.geminiReady) {
             DarazaCard(Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.asst_setup_title), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.asst_setup_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.asst_setup_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xxs))
-                Button(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, modifier = Modifier.padding(top = Spacing.sm).defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_setup_button)) }
+                Button(
+                    onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.padding(top = Spacing.sm).defaultMinSize(minHeight = Size.minTouchTarget),
+                ) { Text(stringResource(R.string.asst_setup_button)) }
             }
+        }
+
+        SuggestedPrompts(onPrompt)
+    }
+}
+
+@Composable
+private fun CapabilityMiniCard(
+    iconRes: Int,
+    title: String,
+    subtitle: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(16.dp), color = bg) {
+        Column(
+            modifier = Modifier.padding(Spacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
+            Icon(painterResource(iconRes), contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 }
@@ -275,22 +386,77 @@ private fun Welcome(state: AssistantUiState, nav: AssistantNav) {
 @Composable
 private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav, actions: AssistantActions, isLast: Boolean) {
     val time = remember(m.createdAt) { timeText(m.createdAt) }
+    val ext = DarazaTheme.colors
     when (m.kind) {
         MessageKind.USER -> Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
             Bubble(m.text, user = true, time = time, speakerLabel = stringResource(R.string.assistant_from_you))
-            // The original transcription is kept even when the user fixed it before sending.
             m.heard?.let { Text(stringResource(R.string.asst_you_said, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.xs)) }
         }
         MessageKind.ASSISTANT -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Bubble(m.text, user = false, time = time, speakerLabel = stringResource(R.string.assistant_from_daraza))
             ListenButton(m, state, actions)
         }
-        MessageKind.ANSWER -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Bubble(m.text, user = false, time = time, speakerLabel = stringResource(R.string.assistant_from_daraza))
-            if (m.lines.isNotEmpty()) FiguresCard(m)
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                ListenButton(m, state, actions)
-                m.loanId?.let { id -> TextButton(onClick = { nav.onOpenLoan(id) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_loan)) } }
+        MessageKind.ANSWER -> {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                TintedCircleIcon(
+                    icon = painterResource(R.drawable.ic_sparkles),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    size = 28.dp,
+                    iconSize = 14.dp,
+                    modifier = Modifier.padding(top = Spacing.xs),
+                )
+                DarazaCard(modifier = Modifier.weight(1f), contentPadding = Spacing.md) {
+                    Text(m.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                    if (m.lines.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
+                            shape = RoundedCornerShape(14.dp),
+                            color = ext.mintTile,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                        ) {
+                            Column(modifier = Modifier.padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                    Icon(painterResource(R.drawable.ic_nav_analytics), contentDescription = null, tint = ext.onMintTile, modifier = Modifier.size(16.dp))
+                                    Text(stringResource(R.string.asst_figures_title), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ext.onMintTile)
+                                }
+                                m.lines.forEachIndexed { idx, l ->
+                                    if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                        Text(l.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                        Text(l.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+                                    }
+                                }
+                                Text(stringResource(R.string.asst_figures_note), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                            }
+                        }
+                    }
+                    FlowRow(
+                        modifier = Modifier.padding(top = Spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ListenButton(m, state, actions)
+                        m.loanId?.let { id ->
+                            OutlinedButton(
+                                onClick = { nav.onOpenLoan(id) },
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = 4.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                            ) { Text(stringResource(R.string.asst_open_loan), style = MaterialTheme.typography.labelMedium) }
+                        }
+                        if (m.lines.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = nav.onOpenAnalytics,
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = 4.dp),
+                                modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                            ) { Text(stringResource(R.string.asst_view_analytics), style = MaterialTheme.typography.labelMedium) }
+                        }
+                        Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
         MessageKind.PROPOSAL -> m.action?.let { ProposalCard(m, it, state, actions) }
@@ -298,14 +464,19 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
             Bubble(m.text, user = false, time = time, speakerLabel = stringResource(R.string.assistant_from_daraza))
             if (m.status == AssistantViewModel.STATUS_OPEN) {
                 m.choices.forEachIndexed { i, label ->
-                    OutlinedButton(onClick = { actions.onChoice(m.id, i) }, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget)) { Text(label, modifier = Modifier.fillMaxWidth()) }
+                    OutlinedButton(
+                        onClick = { actions.onChoice(m.id, i) },
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget),
+                    ) { Text(label, modifier = Modifier.fillMaxWidth()) }
                 }
             } else m.status?.removePrefix(AssistantViewModel.STATUS_CHOSE)?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.asst_you_chose, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         MessageKind.RESULT -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            DarazaCard(Modifier.fillMaxWidth(), containerColor = MaterialTheme.colorScheme.primaryContainer, border = null) {
-                Text(stringResource(R.string.asst_saved_label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(m.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(top = Spacing.xxs))
+            DarazaCard(Modifier.fillMaxWidth(), containerColor = ext.mintTile, border = null) {
+                Text(stringResource(R.string.asst_saved_label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ext.onMintTile)
+                Text(m.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = Spacing.xxs))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
                 ListenButton(m, state, actions)
@@ -313,7 +484,7 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                 m.borrowerId?.let { id -> TextButton(onClick = { nav.onOpenBorrower(id) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_borrower)) } }
             }
         }
-        MessageKind.ERROR -> ErrorCard(m, isLast, nav, actions)
+        MessageKind.ERROR -> ErrorCard(m, isLast, state.geminiReady, nav, actions)
     }
 }
 
@@ -329,91 +500,168 @@ private fun ListenButton(m: UiMessage, state: AssistantUiState, actions: Assista
 
 @Composable
 private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: String) {
-    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (user) 20.dp else 6.dp, bottomEnd = if (user) 6.dp else 20.dp)
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (user) Alignment.CenterEnd else Alignment.CenterStart) {
-        Column(horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
-            Text(
-                text = text, style = MaterialTheme.typography.bodyLarge,
-                color = if (user) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .background(if (user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, shape)
-                    .padding(horizontal = Spacing.md, vertical = Spacing.sm)
-                    .semantics { contentDescription = "$speakerLabel: $text" },
+    val ext = DarazaTheme.colors
+    val shape = RoundedCornerShape(
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomStart = if (user) 20.dp else 6.dp,
+        bottomEnd = if (user) 6.dp else 20.dp,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (user) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        if (!user) {
+            TintedCircleIcon(
+                icon = painterResource(R.drawable.ic_sparkles),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                size = 28.dp,
+                iconSize = 14.dp,
+                modifier = Modifier.padding(end = Spacing.xs, bottom = if (time != null) 20.dp else 2.dp),
             )
-            if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.xs, vertical = 2.dp))
         }
-    }
-}
-
-@Composable
-private fun FiguresCard(m: UiMessage) {
-    DarazaCard(Modifier.fillMaxWidth(), contentPadding = Spacing.sm) {
-        Text(stringResource(R.string.asst_figures_title), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        m.lines.forEach { l ->
-            Row(Modifier.fillMaxWidth().padding(top = Spacing.xs).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(l.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text(l.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Column(horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+            Surface(
+                shape = shape,
+                color = if (user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                border = if (user) null else BorderStroke(1.dp, ext.hairlineBorder),
+                modifier = Modifier.widthIn(max = 300.dp),
+            ) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (user) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                        .semantics { contentDescription = "$speakerLabel: $text" },
+                )
+            }
+            if (time != null) {
+                Text(
+                    time,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Spacing.xs, vertical = 2.dp),
+                )
             }
         }
-        Text(stringResource(R.string.asst_figures_note), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xs))
+        if (user) {
+            Box(
+                modifier = Modifier
+                    .padding(start = Spacing.xs, bottom = if (time != null) 20.dp else 2.dp)
+                    .size(26.dp)
+                    .background(ext.mintTile, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Person, contentDescription = null, tint = ext.onMintTile, modifier = Modifier.size(14.dp))
+            }
+        }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProposalCard(m: UiMessage, action: ProposedAction, state: AssistantUiState, actions: AssistantActions) {
     val pending = m.status == ActionStatus.PENDING.name
-    DarazaCard(Modifier.fillMaxWidth().testTag("proposal_card"), containerColor = MaterialTheme.colorScheme.surface) {
-        Text(stringResource(R.string.asst_understood), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Text(action.card.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = Spacing.xxs))
-        action.card.rows.forEach { r ->
-            Row(Modifier.fillMaxWidth().padding(top = Spacing.xs).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(r.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text(r.value, style = if (r.emphasis) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium, fontWeight = if (r.emphasis) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1.2f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            }
-        }
-        action.card.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xs)) }
-        HorizontalDivider(Modifier.padding(vertical = Spacing.sm), color = MaterialTheme.colorScheme.outlineVariant)
-        if (pending) {
-            Text(stringResource(R.string.asst_nothing_saved_yet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                val executing = state.phase == Phase.EXECUTING
-                Button(onClick = { actions.onConfirm(m.id) }, enabled = !state.isBusy, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("confirm_action")) {
-                    Text(stringResource(if (executing) R.string.asst_saving else R.string.asst_confirm))
+    val ext = DarazaTheme.colors
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Image(
+            painter = painterResource(R.drawable.daraza_dashboard_logo),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.padding(top = Spacing.xs).size(30.dp),
+        )
+        DarazaCard(Modifier.weight(1f).testTag("proposal_card"), containerColor = MaterialTheme.colorScheme.surface) {
+            Text(stringResource(R.string.asst_understood), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(action.card.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, ext.hairlineBorder),
+            ) {
+                Column(modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs)) {
+                    action.card.rows.forEachIndexed { i, r ->
+                        if (i > 0) HorizontalDivider(color = ext.hairlineBorder)
+                        Row(Modifier.fillMaxWidth().padding(vertical = Spacing.xs).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            Text(r.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text(r.value, style = if (r.emphasis) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium, fontWeight = if (r.emphasis) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1.2f), textAlign = TextAlign.End)
+                        }
+                    }
                 }
-                OutlinedButton(onClick = { actions.onEdit(m) }, enabled = !state.isBusy, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("edit_action")) { Text(stringResource(R.string.action_edit)) }
-                TextButton(onClick = { actions.onCancelAction(m.id) }, enabled = !state.isBusy, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("cancel_action")) { Text(stringResource(R.string.action_cancel)) }
             }
-        } else {
-            Text(
-                stringResource(when (m.status) { ActionStatus.EXECUTED.name -> R.string.asst_status_saved; ActionStatus.CANCELLED.name -> R.string.asst_status_cancelled; ActionStatus.SUPERSEDED.name -> R.string.asst_status_replaced; else -> R.string.asst_status_closed }),
-                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            action.card.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xs)) }
+            if (pending) {
+                Text(stringResource(R.string.asst_nothing_saved_yet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.sm))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs).height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    OutlinedButton(
+                        onClick = { actions.onEdit(m) },
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs),
+                        modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget).testTag("edit_action"),
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(stringResource(R.string.action_edit), textAlign = TextAlign.Center, modifier = Modifier.padding(start = Spacing.xxs))
+                    }
+                    val executing = state.phase == Phase.EXECUTING
+                    Button(
+                        onClick = { actions.onConfirm(m.id) },
+                        enabled = !state.isBusy,
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs),
+                        modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget).testTag("confirm_action"),
+                    ) {
+                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(stringResource(if (executing) R.string.asst_saving else R.string.asst_confirm), textAlign = TextAlign.Center, modifier = Modifier.padding(start = Spacing.xxs))
+                    }
+                }
+                TextButton(
+                    onClick = { actions.onCancelAction(m.id) },
+                    enabled = !state.isBusy,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).defaultMinSize(minHeight = Size.minTouchTarget).testTag("cancel_action"),
+                ) { Text(stringResource(R.string.action_cancel)) }
+            } else {
+                Text(
+                    stringResource(when (m.status) { ActionStatus.EXECUTED.name -> R.string.asst_status_saved; ActionStatus.CANCELLED.name -> R.string.asst_status_cancelled; ActionStatus.SUPERSEDED.name -> R.string.asst_status_replaced; else -> R.string.asst_status_closed }),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.sm),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ErrorCard(m: UiMessage, isLast: Boolean, nav: AssistantNav, actions: AssistantActions) {
+private fun ErrorCard(m: UiMessage, isLast: Boolean, geminiReady: Boolean, nav: AssistantNav, actions: AssistantActions) {
     val err = m.error
+    val needsSettings = err == AiError.NotConfigured || err == AiError.InvalidApiKey || err == AiError.KeyUnrecoverable
+    val keyNowReady = needsSettings && geminiReady
     val text = when {
+        keyNowReady -> stringResource(R.string.asst_err_key_now_ready)
         err == AiError.NotConfigured -> stringResource(R.string.asst_err_not_configured)
         err != null -> err.message()
         else -> m.text
     }
-    val needsSettings = err == AiError.NotConfigured || err == AiError.InvalidApiKey || err == AiError.KeyUnrecoverable
-    DarazaCard(Modifier.fillMaxWidth().testTag("error_card"), containerColor = MaterialTheme.colorScheme.errorContainer, border = null) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onErrorContainer)
+    DarazaCard(
+        Modifier.fillMaxWidth().testTag("error_card"),
+        containerColor = if (keyNowReady) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.errorContainer,
+        border = null,
+    ) {
+        val contentColor = if (keyNowReady) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onErrorContainer
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = contentColor)
         if (err != null && isLast && m.status == null) {
             Row(Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                if (needsSettings) Button(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_settings)) }
-                else if (err.retryable || err is AiError.RateLimited || err == AiError.InvalidResponse || err == AiError.ModelUnavailable || err == AiError.QuotaExceeded) OutlinedButton(onClick = { actions.onRetry(m.id) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("retry")) { Text(stringResource(R.string.asst_retry)) }
+                if (keyNowReady) OutlinedButton(onClick = { actions.onRetry(m.id) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("retry")) { Text(stringResource(R.string.asst_retry)) }
+                else if (needsSettings) Button(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_settings)) }
+                else if (err.retryable || err is AiError.RateLimited || err == AiError.InvalidResponse || err == AiError.ModelUnavailable || err == AiError.QuotaExceeded) OutlinedButton(onClick = { actions.onRetry(m.id) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("retry")) { Text(stringResource(R.string.asst_retry)) }
                 if (err == AiError.ModelUnavailable) TextButton(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_settings)) }
             }
         }
-        if (needsSettings && isLast && m.status != null) Unit
-        if (err != null && err != AiError.NotConfigured) Text(stringResource(R.string.asst_manual_still_works), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(top = Spacing.xs))
+        if (err != null && err != AiError.NotConfigured && !keyNowReady) Text(stringResource(R.string.asst_manual_still_works), style = MaterialTheme.typography.bodySmall, color = contentColor, modifier = Modifier.padding(top = Spacing.xs))
     }
 }
 
@@ -451,12 +699,11 @@ private fun StatusStrip(state: AssistantUiState, actions: AssistantActions) {
         if (notice != null) {
             Text(voiceErrorText(notice.error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("voice_error"))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                if (notice.canRetry) OutlinedButton(onClick = actions.onRetryTranscription, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_retry_transcription)) }
-                // Only offered when it could help, and always the user's own explicit choice.
+                if (notice.canRetry) OutlinedButton(onClick = actions.onRetryTranscription, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_retry_transcription)) }
                 if (notice.error is SpeechError.Network && notice.onDeviceAvailable && notice.provider != SpeechProvider.ANDROID_ON_DEVICE)
-                    OutlinedButton(onClick = { actions.onTryEngine(RecognitionPreference.PREFER_ON_DEVICE) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_try_on_device)) }
+                    OutlinedButton(onClick = { actions.onTryEngine(RecognitionPreference.PREFER_ON_DEVICE) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_try_on_device)) }
                 if (notice.sarvamAvailable && notice.provider != SpeechProvider.SARVAM && notice.error !is SpeechError.NoMatch && notice.error !is SpeechError.SpeechTimeout)
-                    OutlinedButton(onClick = { actions.onTryEngine(RecognitionPreference.SARVAM) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_try_sarvam)) }
+                    OutlinedButton(onClick = { actions.onTryEngine(RecognitionPreference.SARVAM) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_try_sarvam)) }
                 TextButton(onClick = actions.onDismissNotice, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_type_instead)) }
             }
         }
@@ -467,18 +714,39 @@ private fun StatusStrip(state: AssistantUiState, actions: AssistantActions) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SuggestedPrompts(onPrompt: (String) -> Unit) {
-    val prompts = listOf(stringResource(R.string.prompt_owed), stringResource(R.string.prompt_new_loan), stringResource(R.string.prompt_not_repaid), stringResource(R.string.prompt_interest))
+    val items = listOf(
+        R.string.prompt_owed to R.drawable.ic_nav_analytics,
+        R.string.prompt_new_loan to R.drawable.ic_coin_stack,
+        R.string.prompt_not_repaid to R.drawable.ic_calendar,
+        R.string.prompt_interest to R.drawable.ic_percent,
+    )
     val description = stringResource(R.string.assistant_suggestions_cd)
-    LazyRow(Modifier.fillMaxWidth().semantics { contentDescription = description }, contentPadding = PaddingValues(horizontal = Spacing.screenHorizontal), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        items(items = prompts, key = { it }) { p -> SuggestionChip(onClick = { onPrompt(p) }, label = { Text(p) }) }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        items.forEach { (textRes, iconRes) ->
+            val prompt = stringResource(textRes)
+            SuggestionChip(
+                onClick = { onPrompt(prompt) },
+                icon = { Icon(painterResource(iconRes), contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) },
+                label = { Text(prompt) },
+                shape = RoundedCornerShape(50),
+                colors = SuggestionChipDefaults.suggestionChipColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, DarazaTheme.colors.hairlineBorder),
+            )
+        }
     }
 }
 
 @Composable
 private fun InputArea(state: AssistantUiState, actions: AssistantActions) {
     Column {
+        HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
         if (state.checkingTranscript && state.phase != Phase.LISTENING && state.phase != Phase.INITIALIZING && state.phase != Phase.PROCESSING_AUDIO) {
             Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.asst_check_heard), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).testTag("check_heard"))
@@ -493,10 +761,6 @@ private fun InputArea(state: AssistantUiState, actions: AssistantActions) {
     }
 }
 
-/**
- * The red dot and timer appear ONLY while the microphone is really open (LISTENING). While the recogniser is still starting, or
- * after speech has ended, the bar says exactly that instead.
- */
 @Composable
 private fun ListeningBar(state: AssistantUiState, actions: AssistantActions) {
     val seconds = (state.recordingMillis / 1000).toInt()
@@ -525,7 +789,7 @@ private fun ListeningBar(state: AssistantUiState, actions: AssistantActions) {
                 state.detectedLanguage?.let { Text(stringResource(R.string.asst_detected_language, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             TextButton(onClick = actions.onCancelRecording, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("cancel_recording")) { Text(stringResource(R.string.action_cancel)) }
-            if (listening) Button(onClick = actions.onMic, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("stop_recording")) { Text(stringResource(R.string.asst_stop)) }
+            if (listening) Button(onClick = actions.onMic, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("stop_recording")) { Text(stringResource(R.string.asst_stop)) }
         }
     }
 }
@@ -564,24 +828,51 @@ private fun voiceErrorText(e: SpeechError): String = when (e) {
 
 @Composable
 private fun TypingBar(state: AssistantUiState, actions: AssistantActions) {
+    val ext = DarazaTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
+        if (state.voiceInputEnabled) {
+            OutlinedIconButton(
+                onClick = actions.onMic,
+                enabled = !state.isBusy,
+                border = BorderStroke(1.dp, ext.hairlineBorder),
+                modifier = Modifier.size(Size.minTouchTarget).testTag("mic_button"),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_mic),
+                    contentDescription = stringResource(R.string.asst_mic_cd),
+                    tint = if (state.isBusy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
         OutlinedTextField(
-            value = state.input, onValueChange = actions.onInputChange,
+            value = state.input,
+            onValueChange = actions.onInputChange,
             modifier = Modifier.weight(1f).testTag("assistant_input"),
             placeholder = { Text(stringResource(R.string.assistant_input_placeholder)) },
-            maxLines = 4, shape = MaterialTheme.shapes.extraLarge,
+            maxLines = 4,
+            shape = RoundedCornerShape(50),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedBorderColor = ext.hairlineBorder,
+            ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (state.canSend) actions.onSend() }),
         )
-        if (state.voiceInputEnabled) IconButton(onClick = actions.onMic, enabled = !state.isBusy, modifier = Modifier.size(Size.minTouchTarget).testTag("mic_button")) {
-            Icon(painterResource(R.drawable.ic_mic), contentDescription = stringResource(R.string.asst_mic_cd), tint = if (state.isBusy) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
-        }
         FilledIconButton(
-            onClick = actions.onSend, enabled = state.canSend, modifier = Modifier.size(Size.minTouchTarget).testTag("send_button"),
-            colors = IconButtonDefaults.filledIconButtonColors(disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            onClick = actions.onSend,
+            enabled = state.canSend,
+            modifier = Modifier.size(Size.minTouchTarget).testTag("send_button"),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
         ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.assistant_send_cd)) }
     }
 }
@@ -596,7 +887,7 @@ private fun HistorySheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = Spacing.screenHorizontal).padding(bottom = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Text(stringResource(R.string.asst_history_title), style = MaterialTheme.typography.titleLarge)
-            Button(onClick = onNew, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_new_conversation)) }
+            Button(onClick = onNew, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_new_conversation)) }
             if (conversations.isEmpty()) Text(stringResource(R.string.asst_history_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = Spacing.sm))
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(conversations, key = { it.id }) { c ->

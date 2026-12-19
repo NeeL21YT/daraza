@@ -11,6 +11,8 @@ import com.daraza.app.ai.provider.ChatResponse
 import com.daraza.app.ai.provider.ChatRole
 import com.daraza.app.ai.provider.ConnectionResult
 import com.daraza.app.ai.provider.ConversationProvider
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -39,7 +41,22 @@ class GeminiConversationProvider(
     private val model: suspend () -> String,
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val retry: RetryPolicy = RetryPolicy(),
+    private val fallbackModels: suspend () -> List<String> = { emptyList() },
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : ConversationProvider {
+
+    private val cooldownUntilMs = ConcurrentHashMap<String, Long>()
+    @Volatile private var lastPrimaryModel: String? = null
+
+    private val fastFallbackClient: OkHttpClient by lazy {
+        val readTooLong = client.readTimeoutMillis > FALLBACK_READ_TIMEOUT_MS
+        val callTooLong = client.callTimeoutMillis > FALLBACK_CALL_TIMEOUT_MS
+        if (!readTooLong && !callTooLong) client
+        else client.newBuilder().apply {
+            if (readTooLong) readTimeout(FALLBACK_READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            if (callTooLong) callTimeout(FALLBACK_CALL_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        }.build()
+    }
 
     override suspend fun sendMessage(messages: List<AiChatMessage>, options: ChatOptions): AiResult<ChatResponse> {
         if (messages.none { it.role == ChatRole.USER && it.text.isNotBlank() }) return AiResult.Failure(AiError.UnsupportedRequest("empty message"))
@@ -47,23 +64,60 @@ class GeminiConversationProvider(
             is AiResult.Success -> k.value
             is AiResult.Failure -> return k
         }
-        val modelId = model()
+        val candidates = orderedCandidates()
+        if (candidates.isEmpty()) return AiResult.Failure(AiError.ModelUnavailable)
+        if (candidates.size == 1) return sendSingle(client, key, candidates[0], messages, options, useRetry = true)
+
+        var bestFailure: AiError? = null
+        candidates.forEachIndexed { index, modelId ->
+            val http = if (index < candidates.lastIndex) fastFallbackClient else client
+            when (val r = sendSingle(http, key, modelId, messages, options, useRetry = false)) {
+                is AiResult.Success -> {
+                    cooldownUntilMs.remove(modelId)
+                    return r
+                }
+                is AiResult.Failure -> {
+                    if (!shouldTryFallback(r.error)) return r
+                    markCooldown(modelId, r.error)
+                    bestFailure = pickMoreUsefulError(bestFailure, r.error)
+                }
+            }
+        }
+        return AiResult.Failure(bestFailure ?: AiError.ModelUnavailable)
+    }
+
+    private suspend fun sendSingle(
+        http: OkHttpClient,
+        key: String,
+        modelId: String,
+        messages: List<AiChatMessage>,
+        options: ChatOptions,
+        useRetry: Boolean,
+    ): AiResult<ChatResponse> {
         // First try the full request (schema + low thinking). If Google rejects an optional field, retry once in plain JSON mode.
-        val full = generate(key, modelId, messages, options, minimal = false)
+        val full = generate(http, key, modelId, messages, options, minimal = false, useRetry = useRetry)
         if (full is AiResult.Failure && full.error is AiError.UnsupportedRequest && (options.jsonSchema != null || supportsThinkingLevel(modelId))) {
-            return generate(key, modelId, messages, options, minimal = true)
+            return generate(http, key, modelId, messages, options, minimal = true, useRetry = useRetry)
         }
         return full
     }
 
-    private suspend fun generate(key: String, modelId: String, messages: List<AiChatMessage>, options: ChatOptions, minimal: Boolean): AiResult<ChatResponse> =
-        retry.run { _ ->
+    private suspend fun generate(
+        http: OkHttpClient,
+        key: String,
+        modelId: String,
+        messages: List<AiChatMessage>,
+        options: ChatOptions,
+        minimal: Boolean,
+        useRetry: Boolean,
+    ): AiResult<ChatResponse> {
+        val call: suspend () -> AiResult<ChatResponse> = {
             val request = Request.Builder()
                 .url(endpoint(modelId, ":generateContent"))
                 .header("x-goog-api-key", key)
                 .post(GeminiWire.requestBody(messages, options, modelId, minimal).toString().toRequestBody(JSON_MEDIA))
                 .build()
-            when (val reply = client.await(request)) {
+            when (val reply = http.await(request)) {
                 is AiResult.Failure -> reply
                 is AiResult.Success -> {
                     val r = reply.value
@@ -72,35 +126,108 @@ class GeminiConversationProvider(
                 }
             }
         }
+        return if (useRetry) retry.run { _ -> call() } else call()
+    }
 
     /**
      * A real, minimal generateContent call. It proves the key, the selected model and generate access together; listing models
-     * alone would only prove that the key exists. Only a 200 reports [ConnectionResult.Connected].
+     * alone would only prove that the key exists. Only a 200 reports [ConnectionResult.Connected]. When fallback models are
+     * configured, moves on through the chain if the selected model does not respond.
      */
     override suspend fun testConnection(): ConnectionResult {
         val key = when (val k = keySource.apiKey()) {
             is AiResult.Success -> k.value
             is AiResult.Failure -> return ConnectionResult.Failed(k.error)
         }
-        val modelId = model()
+        val candidates = orderedCandidates(resetPrimaryCooldown = true)
+        if (candidates.isEmpty()) return ConnectionResult.Failed(AiError.ModelUnavailable)
         val body = buildJsonObject {
             putJsonArray("contents") { add(buildJsonObject { put("role", "user"); putJsonArray("parts") { add(buildJsonObject { put("text", "Reply with the single word OK.") }) } }) }
             putJsonObject("generationConfig") { put("maxOutputTokens", 64) }
+        }.toString()
+        // A connection test makes one attempt per model: the user is waiting for an answer, and retries would blur "failed" vs "slow".
+        var bestFailure: AiError? = null
+        candidates.forEachIndexed { index, modelId ->
+            val http = if (index < candidates.lastIndex) fastFallbackClient else client
+            val request = Request.Builder().url(endpoint(modelId, ":generateContent")).header("x-goog-api-key", key)
+                .post(body.toRequestBody(JSON_MEDIA)).build()
+            when (val reply = http.await(request)) {
+                is AiResult.Failure -> {
+                    if (!shouldTryFallback(reply.error)) return ConnectionResult.Failed(reply.error)
+                    markCooldown(modelId, reply.error)
+                    bestFailure = pickMoreUsefulError(bestFailure, reply.error)
+                }
+                is AiResult.Success -> {
+                    val r = reply.value
+                    if (r.code in 200..299) {
+                        cooldownUntilMs.remove(modelId)
+                        return ConnectionResult.Connected
+                    }
+                    val err = GeminiWire.classifyError(r.code, r.body, r.header("retry-after"), key)
+                    if (!shouldTryFallback(err)) return ConnectionResult.Failed(err)
+                    markCooldown(modelId, err)
+                    bestFailure = pickMoreUsefulError(bestFailure, err)
+                }
+            }
         }
-        val request = Request.Builder().url(endpoint(modelId, ":generateContent")).header("x-goog-api-key", key)
-            .post(body.toString().toRequestBody(JSON_MEDIA)).build()
-        // A connection test is a single attempt: the user is waiting for an answer, and retries would blur "failed" vs "slow".
-        return when (val reply = client.await(request)) {
-            is AiResult.Failure -> ConnectionResult.Failed(reply.error)
-            is AiResult.Success -> if (reply.value.code in 200..299) ConnectionResult.Connected
-            else ConnectionResult.Failed(GeminiWire.classifyError(reply.value.code, reply.value.body, reply.value.header("retry-after"), key))
+        return ConnectionResult.Failed(bestFailure ?: AiError.ModelUnavailable)
+    }
+
+    private suspend fun orderedCandidates(resetPrimaryCooldown: Boolean = false): List<String> {
+        val primary = model().trim()
+        if (primary != lastPrimaryModel) {
+            lastPrimaryModel = primary
+            cooldownUntilMs.remove(primary)
+        } else if (resetPrimaryCooldown) {
+            cooldownUntilMs.remove(primary)
         }
+        val raw = buildList {
+            if (primary.isNotEmpty()) add(primary)
+            for (f in fallbackModels()) {
+                val clean = f.trim()
+                if (clean.isNotEmpty() && clean !in this) add(clean)
+            }
+        }
+        if (raw.size <= 1) return raw
+        val now = nowMs()
+        val ready = raw.filter { (cooldownUntilMs[it] ?: 0L) <= now }
+        val cooling = raw.filter { (cooldownUntilMs[it] ?: 0L) > now }
+        return ready + cooling
+    }
+
+    private fun shouldTryFallback(error: AiError): Boolean = when (error) {
+        AiError.Timeout,
+        AiError.ModelUnavailable,
+        AiError.QuotaExceeded,
+        AiError.InvalidResponse,
+        is AiError.RateLimited,
+        is AiError.Server,
+        is AiError.UnsupportedRequest -> true
+        else -> false
+    }
+
+    private fun markCooldown(modelId: String, error: AiError) {
+        val durationMs = when (error) {
+            AiError.ModelUnavailable, AiError.QuotaExceeded, is AiError.UnsupportedRequest -> 10 * 60_000L
+            is AiError.RateLimited -> ((error.retryAfterSeconds ?: 60L).coerceIn(5L, 300L)) * 1000L
+            AiError.Timeout, is AiError.Server, AiError.InvalidResponse -> 2 * 60_000L
+            else -> 0L
+        }
+        if (durationMs > 0L) cooldownUntilMs[modelId] = nowMs() + durationMs
+    }
+
+    private fun pickMoreUsefulError(previous: AiError?, current: AiError): AiError = when {
+        previous == null -> current
+        previous == AiError.ModelUnavailable && current != AiError.ModelUnavailable -> current
+        else -> previous
     }
 
     private fun endpoint(modelId: String, suffix: String) = "${baseUrl.trimEnd('/')}/models/$modelId$suffix".toHttpUrl()
 
     companion object {
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+        private const val FALLBACK_READ_TIMEOUT_MS = 15_000
+        private const val FALLBACK_CALL_TIMEOUT_MS = 20_000
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
         fun supportsThinkingLevel(modelId: String) = modelId.startsWith("gemini-3")
     }

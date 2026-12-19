@@ -74,10 +74,13 @@
     <string name="ai_model_custom">Another model name</string>
     <string name="ai_model_custom_hint">For example a newer Flash model</string>
     <string name="ai_model_use">Use this model</string>
+    <string name="ai_model_fallback_title">Automatic model fallback</string>
+    <string name="ai_model_fallback_desc_on">If the selected model does not respond, try in order: %1$s</string>
+    <string name="ai_model_fallback_desc_off">Only use the selected model above.</string>
     <string name="ai_stt_title">Speech to text: Saaras v4</string>
     <string name="ai_stt_body">Optional. Used only if you choose Sarvam for voice input (or allow it as a fallback). Turns a recording of up to 29 seconds into text, including Hinglish. The recording is sent to Sarvam and deleted from your phone right after.</string>
     <string name="ai_tts_title">Text to speech: Bulbul v4 Flash</string>
-    <string name="ai_tts_body">Reads answers aloud in English, Hindi and Bengali. Assamese is not supported by this voice; Daraza uses a voice on your phone if it has one, otherwise shows text only.</string>
+    <string name="ai_tts_body">Reads answers aloud in English and Hindi; otherwise Daraza uses a voice on your phone if it has one, or shows text only.</string>
     <string name="ai_gemini_privacy">When you chat, your message (and your last few messages for context) goes to Google. To answer a question about your records, only the few figures needed for that one question are sent. Your whole ledger, phone numbers and notes are never sent.</string>
     <string name="ai_sarvam_privacy">Recordings go to Sarvam only to be turned into text, and the text of an answer goes to Sarvam only when it is read aloud. Nothing is stored by Daraza.</string>
     <string name="ai_byok_limit">Your key is encrypted at rest, but while the app is making a request it must be readable by the app. It cannot be protected from a phone that is already compromised.</string>
@@ -174,6 +177,7 @@
     <string name="asst_setup_button">Add Gemini key</string>
     <string name="asst_open_settings">Open settings</string>
     <string name="asst_err_not_configured">The assistant needs your Gemini key. Add it in Settings, then send your message again.</string>
+    <string name="asst_err_key_now_ready">Your Gemini key is ready. Tap Try again to send your message.</string>
     <string name="asst_manual_still_works">You can still add loans and repayments yourself from the Home and Ledger tabs.</string>
     <string name="asst_retry">Try again</string>
     <string name="asst_listen">Listen</string>

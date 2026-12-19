@@ -4,9 +4,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.daraza.app.core.common.AppContainer
 import com.daraza.app.core.common.TodayTicker
+import com.daraza.app.data.backup.BackupService
 import com.daraza.app.data.local.DarazaDatabase
 import com.daraza.app.data.repository.RoomLendingRepositories
 import com.daraza.app.data.repository.RoomPortfolioRepository
+import com.daraza.app.domain.model.AppLanguage
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import com.daraza.app.domain.repository.AppMetaRepository
@@ -20,6 +22,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * A full app container over a fresh in-memory Room database and a fixed clock ("today" = 31 Dec 2027, India),
@@ -39,14 +42,18 @@ class TestAppContainer : AppContainer {
     override val repaymentRepository: RepaymentRepository = lending.repayments
     override val portfolioRepository: PortfolioRepository = RoomPortfolioRepository(db)
     override val todayTicker: TodayTicker = TodayTicker(clock)
+    override val backupService: BackupService = BackupService(ApplicationProvider.getApplicationContext(), db)
 
     override val settingsRepository: SettingsRepository = object : SettingsRepository {
         private val theme = MutableStateFlow(ThemeMode.LIGHT)
         private val size = MutableStateFlow(TextSize.STANDARD)
+        private val language = MutableStateFlow(AppLanguage.ENGLISH)
         override val themeMode = theme
         override suspend fun setThemeMode(mode: ThemeMode) { theme.value = mode }
         override val textSize = size
         override suspend fun setTextSize(size: TextSize) { this.size.value = size }
+        override val appLanguage = language
+        override suspend fun setAppLanguage(language: AppLanguage) { this.language.value = language }
     }
     override val appMetaRepository: AppMetaRepository = object : AppMetaRepository {
         private val map = HashMap<String, String>()
@@ -57,6 +64,7 @@ class TestAppContainer : AppContainer {
     /** Stage 4 services over the SAME database, with scripted providers, a fake microphone and an in-memory vault. */
     val testAi: com.daraza.app.ai.TestAi = com.daraza.app.ai.TestAiFactory.build(
         ApplicationProvider.getApplicationContext(), db, lending, clock, java.time.LocalDate.now(clock),
+        isHindi = { settingsRepository.appLanguage.first() == AppLanguage.HINDI },
     )
     override val ai: com.daraza.app.ai.AiServices = testAi.services
 

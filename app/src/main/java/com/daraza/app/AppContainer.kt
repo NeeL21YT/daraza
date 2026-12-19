@@ -11,12 +11,14 @@ import com.daraza.app.data.repository.DataStoreSettingsRepository
 import com.daraza.app.data.repository.RoomPortfolioRepository
 import com.daraza.app.data.repository.RoomAppMetaRepository
 import com.daraza.app.data.repository.RoomLendingRepositories
+import com.daraza.app.domain.model.AppLanguage
 import com.daraza.app.domain.repository.BorrowerRepository
 import com.daraza.app.domain.repository.InterestRepository
 import com.daraza.app.domain.repository.LoanRepository
 import com.daraza.app.domain.repository.RepaymentRepository
 import java.time.Clock
 import java.time.ZoneId
+import kotlinx.coroutines.flow.first
 import com.daraza.app.domain.repository.AppMetaRepository
 import com.daraza.app.domain.repository.PortfolioRepository
 import com.daraza.app.domain.repository.SettingsRepository
@@ -57,6 +59,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
         AiServices.create(
             appContext, database.conversationDao(), portfolioRepository, borrowerRepository, loanRepository, repaymentRepository,
             financialClock, today = { todayTicker.today.value },
+            isHindi = { settingsRepository.appLanguage.first() == AppLanguage.HINDI },
         )
     }
 }

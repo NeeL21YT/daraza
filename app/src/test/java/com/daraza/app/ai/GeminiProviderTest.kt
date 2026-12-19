@@ -40,6 +40,8 @@ class GeminiProviderTest {
     private lateinit var server: MockWebServer
     private val key = "AIzaSyD-abcdefghijklmnopqrstuvwxyz012345"
     private var model = "gemini-3.8-flash"
+    private var fallbacks: List<String> = emptyList()
+    private var now = 1_000_000L
     private val sleeps = mutableListOf<Long>()
 
     @Before fun start() { server = MockWebServer().also { it.start() } }
@@ -48,9 +50,12 @@ class GeminiProviderTest {
     private fun provider(
         keySource: ApiKeySource = ApiKeySource { AiResult.Success(key) },
         client: OkHttpClient = OkHttpClient(),
+        fallback: suspend () -> List<String> = { fallbacks },
     ) = GeminiConversationProvider(
         client, keySource, { model }, server.url("/v1beta").toString(),
         RetryPolicy(maxAttempts = 3, sleep = { sleeps += it }),
+        fallbackModels = fallback,
+        nowMs = { now },
     )
 
     private fun ok(text: String, finish: String = "STOP") = MockResponse().setBody(
@@ -262,5 +267,81 @@ class GeminiProviderTest {
         Thread.sleep(200)
         deferred.cancel()
         try { deferred.await(); org.junit.Assert.fail() } catch (_: CancellationException) {}
+    }
+
+    // ------------------------------------------------------------------ model fallback
+
+    @Test fun `moves on to fallback models when the primary model fails or times out`() = runTest {
+        fallbacks = listOf("gemini-3.6-flash", "gemini-3.5-flash-lite")
+        val fast = OkHttpClient.Builder().readTimeout(150, TimeUnit.MILLISECONDS).build()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(error(503, "UNAVAILABLE", "Overloaded"))
+        server.enqueue(ok("Answered by lite"))
+
+        val r = provider(client = fast).sendMessage(hello)
+        assertEquals("Answered by lite", (r as AiResult.Success).value.text)
+        assertEquals(listOf(
+            "/v1beta/models/gemini-3.8-flash:generateContent",
+            "/v1beta/models/gemini-3.6-flash:generateContent",
+            "/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        ), List(3) { server.takeRequest().path })
+        assertTrue(sleeps.isEmpty()) // never slept retrying a dead/stalled model before moving on
+    }
+
+    @Test fun `invalid key stops immediately without trying fallback models`() = runTest {
+        fallbacks = listOf("gemini-3.6-flash", "gemini-3.5-flash-lite")
+        server.enqueue(error(401, "UNAUTHENTICATED", "Invalid API key"))
+        assertEquals(AiResult.Failure(AiError.InvalidApiKey), provider().sendMessage(hello))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun `content blocked stops immediately without trying fallback models`() = runTest {
+        fallbacks = listOf("gemini-3.6-flash")
+        server.enqueue(MockResponse().setBody("""{"candidates":[{"finishReason":"SAFETY"}]}"""))
+        assertEquals(AiResult.Failure(AiError.ContentBlocked), provider().sendMessage(hello))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun `failing model enters cooldown so the working fallback runs first until cooldown expires`() = runTest {
+        fallbacks = listOf("gemini-3.6-flash", "gemini-3.5-flash-lite")
+        val p = provider()
+        server.enqueue(error(429, "RESOURCE_EXHAUSTED", "You exceeded your quota per day"))
+        server.enqueue(ok("from 3.6"))
+        assertEquals("from 3.6", (p.sendMessage(hello) as AiResult.Success).value.text)
+
+        // Second request skips cooled-down 3.8 and goes straight to 3.6
+        server.enqueue(ok("still from 3.6"))
+        assertEquals("still from 3.6", (p.sendMessage(hello) as AiResult.Success).value.text)
+
+        // After cooldown expires, 3.8 is tried first again
+        now += 11 * 60_000L
+        server.enqueue(ok("recovered 3.8"))
+        assertEquals("recovered 3.8", (p.sendMessage(hello) as AiResult.Success).value.text)
+
+        assertEquals(listOf(
+            "/v1beta/models/gemini-3.8-flash:generateContent",
+            "/v1beta/models/gemini-3.6-flash:generateContent",
+            "/v1beta/models/gemini-3.6-flash:generateContent",
+            "/v1beta/models/gemini-3.8-flash:generateContent",
+        ), List(4) { server.takeRequest().path })
+    }
+
+    @Test fun `when all models fail returns the primary rate limit rather than a fallback 404`() = runTest {
+        fallbacks = listOf("gemini-3.6-flash")
+        server.enqueue(error(429, "RESOURCE_EXHAUSTED", "Rate limit", ""","details":[{"retryDelay":"12s"}]"""))
+        server.enqueue(error(404, "NOT_FOUND", "Model not found"))
+        assertEquals(AiResult.Failure(AiError.RateLimited(12)), provider().sendMessage(hello))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test fun `connection test also falls back if primary model is unavailable`() = runTest {
+        fallbacks = listOf("gemini-3.6-flash")
+        server.enqueue(error(404, "NOT_FOUND", "Not found"))
+        server.enqueue(ok("OK"))
+        assertEquals(ConnectionResult.Connected, provider().testConnection())
+        assertEquals(listOf(
+            "/v1beta/models/gemini-3.8-flash:generateContent",
+            "/v1beta/models/gemini-3.6-flash:generateContent",
+        ), List(2) { server.takeRequest().path })
     }
 }

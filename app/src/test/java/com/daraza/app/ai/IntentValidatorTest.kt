@@ -1,10 +1,11 @@
 package com.daraza.app.ai
 
+import com.daraza.app.ai.action.AddBorrowerAction
 import com.daraza.app.ai.action.CreateLoanAction
+import com.daraza.app.ai.action.EditLoanAction
 import com.daraza.app.ai.action.IntentValidator
 import com.daraza.app.ai.action.RecordRepaymentAction
 import com.daraza.app.ai.action.Understanding
-import com.daraza.app.ai.action.AddBorrowerAction
 import com.daraza.app.ai.action.toInterpretation
 import com.daraza.app.ai.intent.Entities
 import com.daraza.app.ai.intent.IntentParser
@@ -12,6 +13,7 @@ import com.daraza.app.ai.intent.IntentType
 import com.daraza.app.ai.intent.Interpretation
 import com.daraza.app.ai.intent.ParseOutcome
 import com.daraza.app.ai.query.LedgerQuery
+import com.daraza.app.ai.query.LedgerQueryService
 import com.daraza.app.domain.finance.LoanBalanceCalculator
 import com.daraza.app.domain.model.InterestCalculationType
 import com.daraza.app.domain.model.InterestRatePeriod
@@ -247,5 +249,131 @@ class IntentValidatorTest {
     @Test fun `Interpretation round trips as a choice payload`() {
         val i = Interpretation(IntentType.RECORD_REPAYMENT, Entities(borrowerName = "x", amountPaise = 5), resolvedLoanId = "l")
         assertFalse(i == i.copy(resolvedLoanId = null))
+    }
+
+    // ------------------------------------------------------------------ editing vs creating a loan
+
+    @Test fun `matching open loan or edit wording asks to edit existing loan or create new loan`() = runTest {
+        val json = """{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul Sharma","principal":5000,"interest_rate":5,"interest_period":"MONTHLY","date":"2027-02-01"}}"""
+        val u = validator.validate(parse(json), "इंटरेस्ट को 5% कर दो") as Understanding.Clarify
+        assertEquals(2, u.choices.size)
+        assertEquals("Edit existing loan", u.choices[0].label)
+        assertEquals("Create a new loan", u.choices[1].label)
+
+        // Picking "Edit existing loan" validates an EditLoanAction targeting l-rs going forward
+        val edit = (validator.validate(u.choices[0].interpretation, "इंटरेस्ट को 5% कर दो") as Understanding.Propose).action as EditLoanAction
+        assertEquals("l-rs", edit.loanId)
+        assertEquals("2", edit.currentRate)
+        assertEquals("5", edit.newRate)
+        assertEquals(ledger.today.toString(), edit.rateEffectiveDate)
+        assertEquals("Edit this loan?", edit.card.title)
+        assertEquals(edit, com.daraza.app.ai.action.ActionCodec.decode(com.daraza.app.ai.action.ActionCodec.encode(edit)))
+
+        // Editing the EditLoanAction proposal re-validates from scratch
+        val reEdited = (validator.validate(edit.toInterpretation().let { it.copy(entities = it.entities.copy(rate = "6")) }) as Understanding.Propose).action as EditLoanAction
+        assertEquals("6", reEdited.newRate)
+        assertEquals("l-rs", reEdited.loanId)
+
+        // Picking "Create a new loan" proposes CreateLoanAction instead
+        val create = (validator.validate(u.choices[1].interpretation, "इंटरेस्ट को 5% कर दो") as Understanding.Propose).action as CreateLoanAction
+        assertEquals("b-rs", create.borrowerId)
+        assertEquals("5", create.rate)
+    }
+
+    @Test fun `edit cue with different amount asks before creating while explicit new loan skips choice`() = runTest {
+        val json = """{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul Sharma","principal":6000,"interest_rate":3,"interest_period":"MONTHLY"}}"""
+        val clarify = validator.validate(parse(json), "Change Rahul Sharma's loan to 6000 at 3%")
+        assertTrue(clarify is Understanding.Clarify)
+        assertEquals("Edit existing loan", (clarify as Understanding.Clarify).choices[0].label)
+
+        val directCreate = validator.validate(parse(json), "Create a new loan for Rahul Sharma of 6000 at 3% monthly")
+        assertTrue(directCreate is Understanding.Propose)
+        assertTrue((directCreate as Understanding.Propose).action is CreateLoanAction)
+    }
+
+    @Test fun `explicit EDIT_LOAN enforces financial history lock and same-day effective date`() = runTest {
+        // Edit principal on l-rs when there is no financial history
+        val principalOnly = (validator.validate(Interpretation(IntentType.EDIT_LOAN, Entities(borrowerName = "Rahul Sharma", principalPaise = 700_000L), resolvedBorrowerId = "b-rs", resolvedLoanId = "l-rs")) as Understanding.Propose).action as EditLoanAction
+        assertTrue(principalOnly.termsEditable)
+        assertEquals(700_000L, principalOnly.newPrincipalPaise)
+        assertEquals(null, principalOnly.newRate)
+
+        // Add a repayment to l-hist so terms become locked, while rate changes remain allowed
+        ledger.loan("l-hist", "b-pd", 12_000, lending = "2027-02-01", repayments = listOf(com.daraza.app.finance.Fx.repayment("r-h", "2027-02-20", 0, com.daraza.app.finance.Fx.rs(1_000))))
+        val principalAttempt = validator.validate(Interpretation(IntentType.EDIT_LOAN, Entities(borrowerName = "Priya Das", principalPaise = 1_500_000L), resolvedBorrowerId = "b-pd", resolvedLoanId = "l-hist"))
+        assertTrue(principalAttempt is Understanding.Reject)
+
+        val rateAttempt = (validator.validate(Interpretation(IntentType.EDIT_LOAN, Entities(borrowerName = "Priya Das", rate = "4"), resolvedBorrowerId = "b-pd", resolvedLoanId = "l-hist")) as Understanding.Propose).action as EditLoanAction
+        assertFalse(rateAttempt.termsEditable)
+        assertEquals("4", rateAttempt.newRate)
+
+        // Same-day loan: next rate must start on tomorrow (lendingDate + 1)
+        ledger.loan("l-today", "b-rs", 3_000, lending = ledger.today.toString(), rate = "4")
+        val sameDayEdit = (validator.validate(Interpretation(IntentType.EDIT_LOAN, Entities(borrowerName = "Rahul Sharma", rate = "5", date = ledger.today.toString()), resolvedBorrowerId = "b-rs", resolvedLoanId = "l-today")) as Understanding.Propose).action as EditLoanAction
+        assertEquals(ledger.today.plusDays(1).toString(), sameDayEdit.rateEffectiveDate)
+        assertEquals("5", sameDayEdit.newRate)
+    }
+
+    @Test fun `future total and interest queries clear stale borrower carryover and parse month from text`() = runTest {
+        // Stale borrower_name from prior turn + omitted date/month -> cleared to portfolio-wide and projected to 30 Jun 2027
+        val totalJson = """{"intent":"GET_OUTSTANDING_BALANCE","entities":{"borrower_name":"Rahul Sharma"}}"""
+        val qTotal = (validator.validate(parse(totalJson), "how much money I'll get in total by June 2027") as Understanding.Query).query as LedgerQuery.Outstanding
+        assertEquals(null, qTotal.borrowerId)
+        assertEquals(java.time.LocalDate.of(2027, 6, 30), qTotal.asOfDate)
+
+        // When borrower IS explicitly named in the message, borrower filter is preserved
+        val rahulTotal = (validator.validate(parse(totalJson), "how much will Rahul Sharma owe by June 2027") as Understanding.Query).query as LedgerQuery.Outstanding
+        assertEquals("b-rs", rahulTotal.borrowerId)
+        assertEquals(java.time.LocalDate.of(2027, 6, 30), rahulTotal.asOfDate)
+
+        // Interest projection query with "till june 2027 how much will i earn"
+        val intJson = """{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Rahul Sharma"}}"""
+        val qInt = (validator.validate(parse(intJson), "till june 2027 how much will i earn") as Understanding.Query).query as LedgerQuery.Interest
+        assertEquals(null, qInt.borrowerId)
+        assertEquals(java.time.LocalDate.of(2027, 6, 30), qInt.asOfDate)
+    }
+
+    @Test fun `hindi repayment query matches english borrower name in ledger`() = runTest {
+        ledger.borrower("b-r", "Rahul")
+        ledger.loan("l-r", "b-r", 30_000, rate = "4")
+        val repay = validator.validate(
+            parse("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"राहुल शर्मा","amount":2000}}"""),
+            "राहुल शर्मा ने मुझे ₹2000 लौटा दिए",
+        ) as Understanding.Propose
+        val action = repay.action as RecordRepaymentAction
+        assertEquals("l-rs", action.loanId)
+        assertEquals("Rahul Sharma", action.borrowerName)
+    }
+
+    @Test fun `cross script loan asks whether to use existing borrower or add a new one`() = runTest {
+        val clarify = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"राहुल शर्मा","principal":5000,"interest_rate":2,"interest_period":"MONTHLY"}}"""),
+            "राहुल शर्मा को 5000 दिए",
+        ) as Understanding.Clarify
+        assertEquals(2, clarify.choices.size)
+        assertTrue(clarify.choices[0].label.contains("Rahul Sharma"))
+        assertTrue(clarify.choices[1].label.contains("new borrower"))
+
+        val existing = (validator.validate(clarify.choices[0].interpretation) as Understanding.Propose).action as CreateLoanAction
+        assertEquals("b-rs", existing.borrowerId)
+
+        val newBorrower = (validator.validate(clarify.choices[1].interpretation) as Understanding.Propose).action as CreateLoanAction
+        assertEquals(null, newBorrower.borrowerId)
+        assertEquals("राहुल शर्मा", newBorrower.newBorrowerName)
+    }
+
+    @Test fun `hindi mode translates confirmation cards and query answers`() = runTest {
+        val hiValidator = IntentValidator(ledger, CountingIds()) { true }
+        val u = hiValidator.validate(
+            parse("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"राहुल शर्मा","amount":2000}}"""),
+            "राहुल शर्मा ने मुझे ₹2000 लौटा दिए",
+        ) as Understanding.Propose
+        assertEquals("यह भुगतान दर्ज करें?", u.action.card.title)
+        assertEquals(listOf("उधारकर्ता", "लोन", "प्राप्त भुगतान", "तारीख", "ब्याज में जाएगा", "मूलधन में जाएगा", "इसके बाद बकाया"), u.action.card.rows.map { it.label })
+
+        val q = LedgerQueryService(ledger) { true }
+        val ans = q.answer(LedgerQuery.Outstanding("b-rs"))
+        assertEquals("Rahul Sharma पर बकाया", ans.title)
+        assertTrue(ans.lines.any { it.label.contains("राहुल") || it.label.contains("बकाया") })
     }
 }

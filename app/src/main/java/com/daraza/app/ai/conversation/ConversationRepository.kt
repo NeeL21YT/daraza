@@ -30,6 +30,7 @@ interface ConversationRepository {
     suspend fun latestConversationId(): String?
     suspend fun append(conversationId: String, message: NewMessage): StoredMessage
     suspend fun updateMessage(messageId: String, status: String?, payload: String? = null)
+    suspend fun deleteMessage(messageId: String)
     suspend fun message(messageId: String): StoredMessage?
     /** The newest [limit] messages, oldest first. Long histories are shown in pages by raising [limit]. */
     fun observeMessages(conversationId: String, limit: Int): Flow<List<StoredMessage>>
@@ -62,6 +63,7 @@ class RoomConversationRepository(private val dao: ConversationDao, private val c
     }
 
     override suspend fun updateMessage(messageId: String, status: String?, payload: String?) = dao.updateMessage(messageId, status, payload)
+    override suspend fun deleteMessage(messageId: String) = dao.deleteMessage(messageId)
     override suspend fun message(messageId: String) = dao.getMessage(messageId)?.toStored()
     override fun observeMessages(conversationId: String, limit: Int) = dao.observeMessages(conversationId, limit).map { l -> l.map { it.toStored() } }
     override suspend fun recentMessages(conversationId: String, limit: Int) = dao.recentMessages(conversationId, limit).map { it.toStored() }

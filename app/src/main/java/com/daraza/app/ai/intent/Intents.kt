@@ -17,12 +17,12 @@ import kotlinx.serialization.json.contentOrNull
 
 /** Everything the assistant can be asked to do. Gemini proposes one; Daraza decides what actually happens. Unknown wire values map to [UNKNOWN_INTENT]. */
 enum class IntentType {
-    ADD_BORROWER, CREATE_LOAN, RECORD_REPAYMENT,
+    ADD_BORROWER, CREATE_LOAN, EDIT_LOAN, RECORD_REPAYMENT,
     GET_BORROWER_DETAILS, GET_LOAN_DETAILS, GET_OUTSTANDING_BALANCE, GET_INTEREST_SUMMARY, GET_OVERDUE_LOANS,
     GET_TOTAL_LENT, GET_REPAYMENT_HISTORY, GET_MONTHLY_SUMMARY, EXPLAIN_INTEREST,
     GENERAL_QUESTION, CLARIFICATION_REQUIRED, UNKNOWN_INTENT;
 
-    val changesData: Boolean get() = this == ADD_BORROWER || this == CREATE_LOAN || this == RECORD_REPAYMENT
+    val changesData: Boolean get() = this == ADD_BORROWER || this == CREATE_LOAN || this == EDIT_LOAN || this == RECORD_REPAYMENT
     val isQuery: Boolean get() = this in setOf(
         GET_BORROWER_DETAILS, GET_LOAN_DETAILS, GET_OUTSTANDING_BALANCE, GET_INTEREST_SUMMARY, GET_OVERDUE_LOANS,
         GET_TOTAL_LENT, GET_REPAYMENT_HISTORY, GET_MONTHLY_SUMMARY, EXPLAIN_INTEREST,

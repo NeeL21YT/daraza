@@ -63,6 +63,30 @@ data class RecordRepaymentAction(
     override val card: ConfirmationCard,
 ) : ProposedAction
 
+@Serializable @SerialName("edit_loan")
+data class EditLoanAction(
+    override val id: String,
+    val loanId: String,
+    val borrowerId: String,
+    val borrowerName: String,
+    val expectedVersion: Long,
+    val lendingDate: String,
+    val termsEditable: Boolean,
+    val currentPrincipalPaise: Long,
+    val newPrincipalPaise: Long? = null,
+    val currentLoanType: LoanType = LoanType.OPEN_ENDED,
+    val currentMaturityDate: String? = null,
+    val newMaturityDate: String? = null,
+    val currentRate: String,
+    val currentRatePeriod: InterestRatePeriod,
+    val currentCustomPeriodDays: Int? = null,
+    val newRate: String? = null,
+    val newRatePeriod: InterestRatePeriod? = null,
+    val newCustomPeriodDays: Int? = null,
+    val rateEffectiveDate: String? = null,
+    override val card: ConfirmationCard,
+) : ProposedAction
+
 enum class ActionStatus { PENDING, EXECUTED, CANCELLED, FAILED, SUPERSEDED }
 
 object ActionCodec {

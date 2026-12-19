@@ -264,8 +264,24 @@ class AssistantFlowTest : ViewModelTestBase() {
         t.gemini.reply(createLoanJson())
         vm.retry(err.id)
         val after = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }
+        assertEquals(Phase.WAITING_CONFIRMATION, after.phase)
+        assertTrue(after.messages.none { it.kind == MessageKind.ERROR })
         assertEquals(1, after.messages.count { it.kind == MessageKind.USER }) // retry did not duplicate the user's message
         assertEquals(before, ledgerCounts())
+    }
+
+    @Test fun sendingAnotherMessageAfterAServerErrorHidesTheOldError() {
+        run { repos.borrowers.createBorrower(NewBorrower("Priya Das")) }
+        t.gemini.fail(AiError.Server(503))
+        val vm = vm()
+        vm.onPromptSelected("loan to Priya")
+        vm.await { it.phase == Phase.ERROR && it.messages.lastOrNull()?.error == AiError.Server(0) }
+
+        t.gemini.reply(createLoanJson())
+        vm.onPromptSelected("loan to Priya")
+        val after = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }
+        assertEquals(Phase.WAITING_CONFIRMATION, after.phase)
+        assertTrue(after.messages.none { it.kind == MessageKind.ERROR })
     }
 
     @Test fun invalidKeyIsReportedAndSettingsStopClaimingConnected() {
@@ -284,6 +300,54 @@ class AssistantFlowTest : ViewModelTestBase() {
         vm.onPromptSelected("hello")
         val s = vm.await { it.messages.any { m -> m.kind == MessageKind.ERROR } }
         assertEquals(AiError.NotConfigured, s.messages.last().error); assertTrue(t.gemini.requests.isEmpty())
+    }
+
+    @Test fun connectingGeminiAfterNotConfiguredAutomaticallyAnswersTheWaitingMessage() {
+        run { repos.borrowers.createBorrower(NewBorrower("Priya Das")); t.services.deleteKey(ProviderId.GEMINI) }
+        val vm = vm()
+        vm.await { !it.geminiReady }
+        vm.onPromptSelected("Give Priya ₹5,000 at 2% monthly interest.")
+        vm.await { it.phase == Phase.ERROR && it.messages.lastOrNull()?.error == AiError.NotConfigured }
+
+        vm.onScreenStopped()
+        run {
+            t.services.saveKey(ProviderId.GEMINI, geminiKey)
+            t.services.testConnection(ProviderId.GEMINI)
+        }
+        Thread.sleep(200)
+        assertTrue(t.gemini.requests.isEmpty()) // waits until Assistant is back on screen
+
+        t.gemini.reply(createLoanJson())
+        vm.onScreenResumed()
+        val s = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }
+        assertEquals(Phase.WAITING_CONFIRMATION, s.phase)
+        assertTrue(s.geminiReady)
+        assertEquals(1, s.messages.count { it.kind == MessageKind.USER })
+        assertTrue(s.messages.none { it.kind == MessageKind.ERROR })
+        assertEquals(1, t.gemini.requests.size)
+    }
+
+    @Test fun invalidKeyErrorDoesNotAutoRetryUntilKeyIsReplaced() {
+        run { t.services.settings.setStatus(ProviderId.GEMINI, com.daraza.app.ai.provider.ProviderStatus.CONNECTED, 1L) }
+        t.gemini.fail(AiError.InvalidApiKey)
+        val vm = vm()
+        vm.onPromptSelected("hello")
+        val failed = vm.await { it.phase == Phase.ERROR && !it.geminiReady }
+        assertEquals(1, t.gemini.requests.size)
+        assertEquals(AiError.InvalidApiKey, failed.messages.last().error)
+
+        vm.onScreenStopped(); vm.onScreenResumed()
+        Thread.sleep(200)
+        assertEquals(1, t.gemini.requests.size) // never loops with an invalid key
+
+        vm.onScreenStopped()
+        run { t.services.saveKey(ProviderId.GEMINI, geminiKey) }
+        t.gemini.reply("""{"intent":"GENERAL_QUESTION","reply":"Ready now."}""")
+        vm.onScreenResumed()
+        val recovered = vm.await { it.messages.any { m -> m.kind == MessageKind.ASSISTANT } }
+        assertEquals("Ready now.", recovered.messages.last().text)
+        assertTrue(recovered.messages.none { it.kind == MessageKind.ERROR })
+        assertEquals(2, t.gemini.requests.size)
     }
 
     @Test fun aPastedApiKeyIsNeitherSentNorStored() {
@@ -525,6 +589,126 @@ class AssistantFlowTest : ViewModelTestBase() {
         vm.dismissSpeechNote(); vm.toggleSpeak(a.id, a.text)
         assertTrue(waitFor { t.device.spoken.isNotEmpty() })
         assertEquals("as-IN", t.device.spoken.single().second); assertTrue(t.tts.spoken.isEmpty())
+    }
+
+    // ---------------------------------------------------------------- edit vs create disambiguation
+
+    @Test fun matchingCreateLoanAsksToEditExistingOrCreateNew() {
+        val b = run { repos.borrowers.createBorrower(NewBorrower("Rahul")).getOrThrow() }
+        val lendingDate = today.minusDays(2).toString()
+        val existing = loan(30_000, lendingDate, rate = "4", borrowerId = b.id)
+
+        // Gemini interprets follow-up "इंटरेस्ट को 5% कर दो" as CREATE_LOAN with the same principal and date
+        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":30000,"interest_rate":5,"interest_period":"MONTHLY","date":"$lendingDate"}}""")
+        val vm = vm()
+        vm.onPromptSelected("इंटरेस्ट को 5% कर दो")
+
+        val choiceState = vm.await { it.messages.any { m -> m.kind == MessageKind.CHOICES } }
+        val choiceMsg = choiceState.messages.single { m -> m.kind == MessageKind.CHOICES }
+        assertEquals(listOf("Edit existing loan", "Create a new loan"), choiceMsg.choices)
+        assertEquals(1, count("loans"))
+
+        // User chooses "Edit existing loan" -> proposes EditLoanAction
+        vm.onChoice(choiceMsg.id, 0)
+        val propState = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }
+        val propMsg = propState.messages.single { m -> m.kind == MessageKind.PROPOSAL }
+        assertEquals("Edit this loan?", propMsg.action!!.card.title)
+        assertEquals(1, count("loans"))
+
+        // Edit the proposal rate from 5% to 6% before confirming
+        vm.onEdit(propMsg.id) { it.copy(rate = "6") }
+        val editedState = vm.await { it.messages.count { m -> m.kind == MessageKind.PROPOSAL } == 2 }
+        val editedProp = editedState.messages.filter { m -> m.kind == MessageKind.PROPOSAL }.last()
+        assertEquals("4% per month → 6% per month", editedProp.action!!.card.rows.first { it.label == "Interest" }.value)
+
+        // Confirming updates the existing loan's rate without creating a second loan
+        vm.onConfirm(editedProp.id)
+        val doneState = vm.await { it.messages.any { m -> m.kind == MessageKind.RESULT } }
+        assertEquals(1, count("loans"))
+        val resultMsg = doneState.messages.single { m -> m.kind == MessageKind.RESULT }
+        assertEquals(existing.id, resultMsg.loanId)
+        assertTrue(resultMsg.text.contains("Loan updated"))
+        val configs = run { repos.loans.getInterestConfigurations(existing.id).getOrThrow() }
+        assertEquals("6", configs.maxBy { it.effectiveDate }.rate.stripTrailingZeros().toPlainString())
+    }
+
+    @Test fun choosingCreateNewLoanCreatesSecondLoan() {
+        val b = run { repos.borrowers.createBorrower(NewBorrower("Rahul")).getOrThrow() }
+        val lendingDate = today.minusDays(2).toString()
+        loan(30_000, lendingDate, rate = "4", borrowerId = b.id)
+
+        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":30000,"interest_rate":5,"interest_period":"MONTHLY","date":"$lendingDate"}}""")
+        val vm = vm()
+        vm.onPromptSelected("इंटरेस्ट को 5% कर दो")
+
+        val choiceMsg = vm.await { it.messages.any { m -> m.kind == MessageKind.CHOICES } }.messages.single { m -> m.kind == MessageKind.CHOICES }
+        vm.onChoice(choiceMsg.id, 1) // Create a new loan
+        val propMsg = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }.messages.single { m -> m.kind == MessageKind.PROPOSAL }
+        assertEquals("Create this loan?", propMsg.action!!.card.title)
+
+        vm.onConfirm(propMsg.id)
+        vm.await { it.messages.any { m -> m.kind == MessageKind.RESULT } }
+        assertEquals(2, count("loans"))
+    }
+
+    @Test fun futurePortfolioQueriesIncludeBothLoansAndProjectToTargetDate() {
+        val rahul = run { repos.borrowers.createBorrower(NewBorrower("Rahul")).getOrThrow() }
+        val amit = run { repos.borrowers.createBorrower(NewBorrower("Amit")).getOrThrow() }
+        // Fixed loan of 30k at 4%/mo till 4 months after today, open-ended loan of 5k at 6%/mo from 18 days ago
+        val l1 = loan(
+            30_000,
+            today.minusDays(2).toString(),
+            rate = "4",
+            borrowerId = rahul.id,
+            type = com.daraza.app.domain.model.LoanType.FIXED_TERM,
+            maturity = today.plusMonths(4).toString(),
+        )
+        val l2 = loan(5_000, today.minusDays(18).toString(), rate = "6", borrowerId = amit.id)
+        val targetDate = today.plusMonths(6).withDayOfMonth(today.plusMonths(6).lengthOfMonth())
+        val targetMonth = "%04d-%02d".format(targetDate.year, targetDate.monthValue)
+
+        // Gemini wrongly carries Rahul from history and asks for total by future month
+        t.gemini.reply("""{"intent":"GET_OUTSTANDING_BALANCE","entities":{"borrower_name":"Rahul","month":"$targetMonth"}}""")
+        t.gemini.reply("₹77,777")
+        val vm = vm()
+        vm.onPromptSelected("how much money I'll get in total by ${targetDate.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${targetDate.year}")
+
+        val s = vm.await { it.messages.any { m -> m.kind == MessageKind.ANSWER } }
+        val ans = s.messages.last { it.kind == MessageKind.ANSWER }
+        val expected = balance(l1.id, targetDate.toString()).totalOutstanding + balance(l2.id, targetDate.toString()).totalOutstanding
+        assertTrue(ans.text.contains(CurrencyFormatter.formatInr(expected.paise)))
+        assertTrue(ans.lines.any { it.value == CurrencyFormatter.formatInr(expected.paise) })
+        assertTrue(ans.lines.any { it.label.startsWith("Rahul") } && ans.lines.any { it.label.startsWith("Amit") })
+
+        // Interest projection query across both loans
+        t.gemini.reply("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Rahul","month":"$targetMonth"}}""")
+        t.gemini.reply("₹77,777")
+        vm.onPromptSelected("till ${targetDate.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${targetDate.year} how much will i earn")
+        val s2 = vm.await { it.messages.count { m -> m.kind == MessageKind.ANSWER } == 2 }
+        val ans2 = s2.messages.last { it.kind == MessageKind.ANSWER }
+        val expectedInt = balance(l1.id, targetDate.toString()).totalInterest + balance(l2.id, targetDate.toString()).totalInterest
+        assertTrue(ans2.text.contains(CurrencyFormatter.formatInr(expectedInt.paise)))
+        assertTrue(ans2.lines.any { it.value == CurrencyFormatter.formatInr(expectedInt.paise) })
+    }
+
+    @Test fun stoppingSpeechQuicklyDoesNotShowNoVoiceError() {
+        run { t.services.deleteKey(ProviderId.SARVAM) }
+        t.tts.result = AiResult.Failure(AiError.Network) // TestAiFactory configures sarvamConfigured={true}; ensure playback reaches device speaker
+        t.device.languages = setOf("en-IN")
+        t.device.holdPlayback = true
+        val vm = vm()
+        vm.await { it.messages.isEmpty() }
+        t.gemini.reply("""{"intent":"GENERAL_QUESTION","reply":"Hello, this is a longer spoken reply."}""")
+        vm.onPromptSelected("hello")
+        val msg = vm.await { it.messages.any { m -> m.kind == MessageKind.ASSISTANT } }.messages.last()
+
+        vm.toggleSpeak(msg.id, msg.text)
+        val speaking = vm.await { it.speakingMessageId == msg.id }
+        assertEquals(Phase.SPEAKING, speaking.phase)
+
+        vm.toggleSpeak(msg.id, msg.text)
+        val stopped = vm.await { it.speakingMessageId == null && it.phase == Phase.IDLE }
+        assertNull(stopped.speechNote)
     }
 
     private fun kotlinx.coroutines.CoroutineScope.launch2(block: suspend () -> Unit) = this.launch { block() }

@@ -143,10 +143,25 @@ class FakeAudioPlayer : AudioPlayer {
 
 class FakeDeviceSpeaker(var languages: Set<String> = emptySet()) : DeviceSpeaker {
     val spoken = mutableListOf<Pair<String, String>>()
+    private var pending: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    override var wasInterrupted: Boolean = false
+    var holdPlayback: Boolean = false
+
     override suspend fun canSpeak(languageTag: String) = languageTag in languages
-    override suspend fun speak(text: String, languageTag: String): Boolean { spoken += text to languageTag; return true }
-    override fun stop() {}
-    override fun shutdown() {}
+    override suspend fun speak(text: String, languageTag: String): Boolean {
+        spoken += text to languageTag
+        if (!holdPlayback) return true
+        wasInterrupted = false
+        val p = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        pending = p
+        return p.await()
+    }
+    override fun stop() {
+        wasInterrupted = true
+        pending?.complete(false)
+        pending = null
+    }
+    override fun shutdown() { stop() }
 }
 
 class MemoryKeys : KeySource {
@@ -162,19 +177,26 @@ class FastPinHasher : PinHasher() { override fun calibrate() = 1_000 }
 class TestAi(val services: AiServices, val gemini: ScriptedGemini, val stt: FakeStt, val tts: FakeTts, val voice: FakeSpeechInput, val deviceAuth: FakeDeviceAuth, val player: FakeAudioPlayer, val device: FakeDeviceSpeaker, val keys: MemoryKeys)
 
 object TestAiFactory {
-    fun build(context: Context, db: DarazaDatabase, lending: RoomLendingRepositories, clock: Clock, today: LocalDate): TestAi {
+    fun build(
+        context: Context,
+        db: DarazaDatabase,
+        lending: RoomLendingRepositories,
+        clock: Clock,
+        today: LocalDate,
+        isHindi: suspend () -> Boolean = { false },
+    ): TestAi {
         val gemini = ScriptedGemini(); val stt = FakeStt(); val tts = FakeTts(); val keys = MemoryKeys()
         val speechInput = FakeSpeechInput(); val auth = FakeDeviceAuth(); val player = FakeAudioPlayer(); val device = FakeDeviceSpeaker()
         val credentials = SecureCredentialManager(AesGcmCipher(keys), InMemoryCredentialBlobStore())
         val pin = PinManager(InMemoryPinStore(), FastPinHasher())
         val settings = InMemoryAiProviderSettings()
         val ledger = RepositoryLedgerGateway(RoomPortfolioRepository(db), lending.loans, lending.repayments) { today }
-        val engine = AssistantEngine(gemini, IntentValidator(ledger), LedgerQueryService(ledger), settings) { today }
-        val coordinator = FinancialActionCoordinator(lending.borrowers, lending.loans, lending.repayments, ledger, clock)
+        val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = isHindi), LedgerQueryService(ledger, isHindi = isHindi), settings) { today }
+        val coordinator = FinancialActionCoordinator(lending.borrowers, lending.loans, lending.repayments, ledger, clock, isHindi = isHindi)
         val speech = SpeechOutput(tts, player, device, sarvamConfigured = { true }, speakerFor = { null })
         val services = AiServices(
             credentials, pin, CredentialRevealService(credentials, pin), auth, settings, gemini, stt, tts, ledger, engine, coordinator,
-            RoomConversationRepository(db.conversationDao(), clock), speechInput, AndroidSpeechEngine(context), speech, clock,
+            RoomConversationRepository(db.conversationDao(), clock), speechInput, AndroidSpeechEngine(context), speech, clock, isHindi,
         )
         return TestAi(services, gemini, stt, tts, speechInput, auth, player, device, keys)
     }

@@ -22,6 +22,11 @@ object GeminiModels {
 
     /** Model ids go into a URL path: allow only the characters real ids use. */
     fun isValidId(id: String) = Regex("[a-z0-9][a-z0-9._-]{1,63}").matches(id)
+
+    fun fallbackModelsFor(primary: String): List<String> {
+        val clean = primary.trim()
+        return presets.filter { it != clean }
+    }
 }
 
 data class VoicePreferences(
@@ -43,11 +48,13 @@ data class ProviderState(val status: ProviderStatus = ProviderStatus.NOT_CONFIGU
 
 data class AiSettings(
     val geminiModel: String = GeminiModels.DEFAULT,
+    val geminiFallbackEnabled: Boolean = true,
     val voice: VoicePreferences = VoicePreferences(),
     val gemini: ProviderState = ProviderState(),
     val sarvam: ProviderState = ProviderState(),
 ) {
     fun state(provider: ProviderId) = if (provider == ProviderId.GEMINI) gemini else sarvam
+    fun geminiFallbackModels(): List<String> = if (geminiFallbackEnabled) GeminiModels.fallbackModelsFor(geminiModel) else emptyList()
 }
 
 /** Non-secret AI configuration. API keys are NEVER stored here (see SecureCredentialManager). */
@@ -55,6 +62,7 @@ interface AiProviderSettings {
     val settings: Flow<AiSettings>
     suspend fun current(): AiSettings
     suspend fun setGeminiModel(model: String)
+    suspend fun setGeminiFallbackEnabled(enabled: Boolean)
     suspend fun setVoice(transform: (VoicePreferences) -> VoicePreferences)
     suspend fun setStatus(provider: ProviderId, status: ProviderStatus, testedAtMillis: Long? = null)
 }
@@ -65,6 +73,7 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
     constructor(context: Context) : this(context.applicationContext.aiSettingsStore)
 
     private val model = stringPreferencesKey("gemini_model")
+    private val fallbackEnabled = booleanPreferencesKey("gemini_fallback_enabled")
     private val replyLang = stringPreferencesKey("reply_language")
     private val speechLang = stringPreferencesKey("speech_language")
     private val voiceIn = booleanPreferencesKey("voice_input")
@@ -83,6 +92,7 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
         val defaults = VoicePreferences()
         AiSettings(
             geminiModel = p[model]?.takeIf(GeminiModels::isValidId) ?: GeminiModels.DEFAULT,
+            geminiFallbackEnabled = p[fallbackEnabled] ?: true,
             voice = VoicePreferences(
                 replyLanguage = p[replyLang]?.takeIf { AiLanguages.byCode(it) != null } ?: defaults.replyLanguage,
                 speechLanguage = p[speechLang]?.takeIf(SpeechLanguageChoice::isValid) ?: defaults.speechLanguage,
@@ -102,6 +112,10 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
     override suspend fun setGeminiModel(model: String) {
         require(GeminiModels.isValidId(model)) { "Invalid model id" }
         store.edit { it[this.model] = model }
+    }
+
+    override suspend fun setGeminiFallbackEnabled(enabled: Boolean) {
+        store.edit { it[fallbackEnabled] = enabled }
     }
 
     override suspend fun setVoice(transform: (VoicePreferences) -> VoicePreferences) {
@@ -130,6 +144,7 @@ class InMemoryAiProviderSettings(initial: AiSettings = AiSettings()) : AiProvide
     override val settings: Flow<AiSettings> = state
     override suspend fun current() = state.value
     override suspend fun setGeminiModel(model: String) { state.value = state.value.copy(geminiModel = model) }
+    override suspend fun setGeminiFallbackEnabled(enabled: Boolean) { state.value = state.value.copy(geminiFallbackEnabled = enabled) }
     override suspend fun setVoice(transform: (VoicePreferences) -> VoicePreferences) {
         state.value = state.value.copy(voice = transform(state.value.voice))
     }

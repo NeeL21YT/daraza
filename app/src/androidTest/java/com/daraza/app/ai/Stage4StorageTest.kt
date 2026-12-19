@@ -149,10 +149,11 @@ class Stage4StorageTest : LendingTestBase() {
         val first = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val s = DataStoreAiProviderSettings(dataStore(file, first))
         s.setGeminiModel("gemini-3.6-flash")
+        s.setGeminiFallbackEnabled(false)
         s.setVoice { it.copy(replyLanguage = "hi-IN", spokenResponses = true, speechLanguage = "bn-IN", speaker = "ritu_hi_customer") }
         s.setStatus(ProviderId.GEMINI, ProviderStatus.CONNECTED, 123L)
         val again = DataStoreAiProviderSettings(dataStore(file, restartScope(first))).current()
-        assertEquals("gemini-3.6-flash", again.geminiModel); assertEquals("hi-IN", again.voice.replyLanguage); assertTrue(again.voice.spokenResponses)
+        assertEquals("gemini-3.6-flash", again.geminiModel); assertFalse(again.geminiFallbackEnabled); assertEquals("hi-IN", again.voice.replyLanguage); assertTrue(again.voice.spokenResponses)
         assertEquals("bn-IN", again.voice.speechLanguage); assertEquals("ritu_hi_customer", again.voice.speaker)
         assertEquals(ProviderStatus.CONNECTED, again.gemini.status); assertEquals(123L, again.gemini.testedAtMillis); assertEquals(ProviderStatus.NOT_CONFIGURED, again.sarvam.status)
     }

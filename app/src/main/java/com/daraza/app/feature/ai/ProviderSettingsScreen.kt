@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -24,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -198,7 +200,7 @@ private fun ProviderSettingsScreen(
                     }
                 }
             }
-            if (provider == ProviderId.GEMINI) item(key = "model") { ModelCard(state.model, vm::setModel) }
+            if (provider == ProviderId.GEMINI) item(key = "model") { ModelCard(state.model, state.fallbackEnabled, vm::setModel, vm::setFallbackEnabled) }
             if (provider == ProviderId.SARVAM) item(key = "voice") {
                 Column {
                     SectionHeader(stringResource(R.string.ai_section_voice_models))
@@ -278,8 +280,9 @@ private fun KeyEditorDialog(provider: ProviderId, replacing: Boolean, saving: Bo
 }
 
 @Composable
-private fun ModelCard(current: String, onSave: (String) -> Unit) {
+private fun ModelCard(current: String, fallbackEnabled: Boolean, onSave: (String) -> Unit, onToggleFallback: (Boolean) -> Unit) {
     var custom by remember(current) { mutableStateOf(if (current in GeminiModels.presets) "" else current) }
+    val fallbackOrder = remember(current) { GeminiModels.fallbackModelsFor(current).joinToString(" → ") }
     Column {
         SectionHeader(stringResource(R.string.ai_section_model))
         DarazaCard(Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
@@ -304,6 +307,23 @@ private fun ModelCard(current: String, onSave: (String) -> Unit) {
                     label = { Text(stringResource(R.string.ai_model_custom)) }, supportingText = { Text(stringResource(R.string.ai_model_custom_hint)) },
                 )
                 OutlinedButton(onClick = { onSave(custom) }, enabled = custom.isNotBlank() && custom != current, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.ai_model_use)) }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget)
+                    .toggleable(value = fallbackEnabled, onValueChange = onToggleFallback, role = Role.Switch)
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.ai_model_fallback_title), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        if (fallbackEnabled) stringResource(R.string.ai_model_fallback_desc_on, fallbackOrder) else stringResource(R.string.ai_model_fallback_desc_off),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = fallbackEnabled, onCheckedChange = null)
             }
         }
     }

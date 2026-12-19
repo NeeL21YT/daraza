@@ -20,11 +20,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daraza.app.R
 import com.daraza.app.ai.action.AddBorrowerAction
 import com.daraza.app.ai.action.CreateLoanAction
+import com.daraza.app.ai.action.EditLoanAction
 import com.daraza.app.ai.action.ProposedAction
 import com.daraza.app.ai.action.RecordRepaymentAction
 import com.daraza.app.ai.intent.Entities
 import com.daraza.app.core.common.LocalAppContainer
 import com.daraza.app.core.designsystem.Spacing
+import com.daraza.app.domain.model.InterestRatePeriod
 import com.daraza.app.ui.components.AmountField
 import com.daraza.app.ui.components.DarazaTextField
 import com.daraza.app.ui.components.DateField
@@ -41,8 +43,27 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
     val today by LocalAppContainer.current.todayTicker.today.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf((action as? AddBorrowerAction)?.name.orEmpty()) }
     var phone by remember { mutableStateOf((action as? AddBorrowerAction)?.phoneNumber.orEmpty()) }
-    var amount by remember { mutableStateOf(rupees(when (action) { is CreateLoanAction -> action.principalPaise; is RecordRepaymentAction -> action.amountPaise; else -> 0 })) }
-    var rate by remember { mutableStateOf((action as? CreateLoanAction)?.rate.orEmpty()) }
+    var amount by remember {
+        mutableStateOf(
+            rupees(
+                when (action) {
+                    is CreateLoanAction -> action.principalPaise
+                    is EditLoanAction -> action.newPrincipalPaise ?: action.currentPrincipalPaise
+                    is RecordRepaymentAction -> action.amountPaise
+                    else -> 0
+                },
+            ),
+        )
+    }
+    var rate by remember {
+        mutableStateOf(
+            when (action) {
+                is CreateLoanAction -> action.rate
+                is EditLoanAction -> action.newRate ?: action.currentRate
+                else -> ""
+            },
+        )
+    }
     var date by remember { mutableStateOf<LocalDate?>(when (action) { is CreateLoanAction -> LocalDate.parse(action.lendingDate); is RecordRepaymentAction -> LocalDate.parse(action.date); else -> null }) }
 
     val parsedAmount = AmountInput.parse(amount)
@@ -50,6 +71,7 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
     val valid = when (action) {
         is AddBorrowerAction -> name.isNotBlank()
         is CreateLoanAction -> parsedAmount != null && parsedAmount.isPositive && parsedRate != null && parsedRate.signum() >= 0 && date != null
+        is EditLoanAction -> (!action.termsEditable || (parsedAmount != null && parsedAmount.isPositive)) && parsedRate != null && parsedRate.signum() >= 0
         is RecordRepaymentAction -> parsedAmount != null && parsedAmount.isPositive && date != null
     }
     AlertDialog(
@@ -65,8 +87,14 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                     }
                     is CreateLoanAction -> {
                         AmountField(amount, { amount = it }, stringResource(R.string.asst_edit_amount_lent))
-                        DarazaTextField(rate, { rate = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, stringResource(R.string.asst_edit_rate, stringResource(periodLabel(action))), keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                        DarazaTextField(rate, { rate = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, stringResource(R.string.asst_edit_rate, stringResource(periodLabel(action.ratePeriod))), keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
                         DateField(date, { date = it }, stringResource(R.string.asst_edit_lending_date), maxDate = today)
+                    }
+                    is EditLoanAction -> {
+                        if (action.termsEditable) {
+                            AmountField(amount, { amount = it }, stringResource(R.string.asst_edit_amount_lent))
+                        }
+                        DarazaTextField(rate, { rate = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, stringResource(R.string.asst_edit_rate, stringResource(periodLabel(action.newRatePeriod ?: action.currentRatePeriod))), keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
                     }
                     is RecordRepaymentAction -> {
                         AmountField(amount, { amount = it }, stringResource(R.string.asst_edit_amount_paid))
@@ -81,6 +109,10 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                     when (action) {
                         is AddBorrowerAction -> e.copy(borrowerName = name.trim(), phoneNumber = phone.trim().ifEmpty { null })
                         is CreateLoanAction -> e.copy(principalPaise = parsedAmount!!.paise, rate = parsedRate!!.stripTrailingZeros().toPlainString(), date = date.toString())
+                        is EditLoanAction -> e.copy(
+                            principalPaise = if (action.termsEditable) parsedAmount!!.paise else e.principalPaise,
+                            rate = parsedRate!!.stripTrailingZeros().toPlainString(),
+                        )
                         is RecordRepaymentAction -> e.copy(amountPaise = parsedAmount!!.paise, date = date.toString())
                     }
                 }
@@ -92,12 +124,12 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
 
 private fun rupees(paise: Long): String = if (paise <= 0) "" else BigDecimal.valueOf(paise, 2).stripTrailingZeros().toPlainString().let { if (it.contains('E')) BigDecimal.valueOf(paise, 2).toPlainString() else it }
 
-private fun periodLabel(a: CreateLoanAction): Int = when (a.ratePeriod) {
-    com.daraza.app.domain.model.InterestRatePeriod.DAILY -> R.string.asst_period_day
-    com.daraza.app.domain.model.InterestRatePeriod.WEEKLY -> R.string.asst_period_week
-    com.daraza.app.domain.model.InterestRatePeriod.MONTHLY -> R.string.asst_period_month
-    com.daraza.app.domain.model.InterestRatePeriod.QUARTERLY -> R.string.asst_period_quarter
-    com.daraza.app.domain.model.InterestRatePeriod.HALF_YEARLY -> R.string.asst_period_half
-    com.daraza.app.domain.model.InterestRatePeriod.YEARLY -> R.string.asst_period_year
-    com.daraza.app.domain.model.InterestRatePeriod.CUSTOM -> R.string.asst_period_custom
+private fun periodLabel(period: InterestRatePeriod): Int = when (period) {
+    InterestRatePeriod.DAILY -> R.string.asst_period_day
+    InterestRatePeriod.WEEKLY -> R.string.asst_period_week
+    InterestRatePeriod.MONTHLY -> R.string.asst_period_month
+    InterestRatePeriod.QUARTERLY -> R.string.asst_period_quarter
+    InterestRatePeriod.HALF_YEARLY -> R.string.asst_period_half
+    InterestRatePeriod.YEARLY -> R.string.asst_period_year
+    InterestRatePeriod.CUSTOM -> R.string.asst_period_custom
 }

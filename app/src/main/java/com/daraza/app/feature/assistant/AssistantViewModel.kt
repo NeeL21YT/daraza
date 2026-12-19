@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.daraza.app.ai.AiServices
+import com.daraza.app.ai.AiStrings
 import com.daraza.app.ai.EngineResult
 import com.daraza.app.ai.SpeechLanguage
 import com.daraza.app.ai.action.ActionCodec
@@ -42,6 +43,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -148,7 +150,24 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         val info: VoiceInfo? = null,
     )
 
+    private data class Capabilities(
+        val settings: AiSettings,
+        val geminiReady: Boolean,
+        val geminiAutoRetryReady: Boolean,
+        val sarvamReady: Boolean,
+    )
+
+    private data class AutoRetryCandidate(
+        val stored: List<StoredMessage>,
+        val geminiAutoRetryReady: Boolean,
+        val visible: Boolean,
+        val busy: Busy?,
+        val speechPhase: SpeechPhase,
+    )
+
     private val local = MutableStateFlow(Local())
+    private val screenVisible = MutableStateFlow(true)
+    private val autoRetriedIds = HashSet<String>()
     private val events = Channel<AssistantEvent>(Channel.BUFFERED)
     val eventFlow: Flow<AssistantEvent> = events.receiveAsFlow()
     private var work: Job? = null
@@ -160,14 +179,26 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
 
     /** Settings, keys and the microphone, combined into what the screen needs. */
     private val capabilities = combine(ai.settings.settings, ai.credentials.observePresent()) { s, present ->
-        Triple(s, ProviderId.GEMINI in present && s.gemini.status != ProviderStatus.KEY_UNRECOVERABLE, ProviderId.SARVAM in present && s.sarvam.status != ProviderStatus.KEY_UNRECOVERABLE)
+        val hasGemini = ProviderId.GEMINI in present
+        val geminiInvalid = s.gemini.status == ProviderStatus.KEY_UNRECOVERABLE || s.gemini.status == ProviderStatus.INVALID_KEY
+        val geminiAutoRetry = hasGemini && (s.gemini.status == ProviderStatus.CONFIGURED || s.gemini.status == ProviderStatus.CONNECTED)
+        val sarvamReady = ProviderId.SARVAM in present && s.sarvam.status != ProviderStatus.KEY_UNRECOVERABLE
+        Capabilities(s, geminiReady = hasGemini && !geminiInvalid, geminiAutoRetryReady = geminiAutoRetry, sarvamReady = sarvamReady)
     }
 
     val state: StateFlow<AssistantUiState> = combine(local, storedMessages, capabilities, ai.speechInput.state) { l, stored, caps, speech ->
-        val (settings, gemini, sarvam) = caps
+        val (settings, gemini, _, sarvam) = caps
         val older = stored.size > l.limit
-        val shown = (if (older) stored.takeLast(l.limit) else stored).map(::toUi)
+        val page = if (older) stored.takeLast(l.limit) else stored
+        // Hide retried or superseded AI error cards once the user retries or gets a response; keep local confirm-time notes.
+        val shown = page.filterIndexed { index, m ->
+            m.kind != MessageKind.ERROR ||
+                m.status == STATUS_NOTE ||
+                (index == page.lastIndex && m.status == null)
+        }.map(::toUi)
         val pending = shown.any { it.kind == MessageKind.PROPOSAL && it.status == ActionStatus.PENDING.name }
+        val last = shown.lastOrNull()
+        val staleSetupError = gemini && last?.kind == MessageKind.ERROR && last.status == null && last.error.isSetupError()
         val phase = when {
             // The microphone phases come straight from the speech input, so the screen can never claim to be listening when it is not.
             speech.phase == SpeechPhase.INITIALIZING -> Phase.INITIALIZING
@@ -178,7 +209,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             l.busy == Busy.SPEAKING -> Phase.SPEAKING
             else -> when {
                 pending -> Phase.WAITING_CONFIRMATION
-                shown.lastOrNull()?.kind == MessageKind.ERROR && shown.last().status == null -> Phase.ERROR
+                last?.kind == MessageKind.ERROR && last.status == null && !staleSetupError -> Phase.ERROR
                 else -> Phase.IDLE
             }
         }
@@ -197,6 +228,19 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
 
     init {
         viewModelScope.launch { ai.conversations.latestConversationId()?.let { id -> local.update { it.copy(conversationId = id) } } }
+        // If Gemini becomes usable while a conversation ends on a key-setup error, immediately pick up the waiting message.
+        viewModelScope.launch {
+            combine(storedMessages, capabilities, screenVisible, local.map { it.busy }, ai.speechInput.state) { stored, caps, visible, busy, speech ->
+                AutoRetryCandidate(stored, caps.geminiAutoRetryReady, visible, busy, speech.phase)
+            }.collect { c ->
+                if (!c.visible || !c.geminiAutoRetryReady || c.busy != null || c.speechPhase != SpeechPhase.IDLE) return@collect
+                val last = c.stored.lastOrNull() ?: return@collect
+                if (last.kind != MessageKind.ERROR || last.status != null || last.payload !in SETUP_ERROR_NAMES) return@collect
+                if (c.stored.none { it.kind == MessageKind.USER }) return@collect
+                if (!autoRetriedIds.add(last.id)) return@collect
+                retryResolvedSetupError(last.conversationId, last.id)
+            }
+        }
         // Speech results arrive here. Text only ever goes into the box for the user to check: nothing is sent or executed from here.
         viewModelScope.launch {
             ai.speechInput.events.collect { e ->
@@ -260,11 +304,14 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             local.update { it.copy(input = "", checking = false, notice = null, speechNote = null, heard = null, info = null) }
             // A message that began as speech keeps what the recogniser originally heard, so edits never erase the original.
             ai.conversations.append(conv, NewMessage(MessageKind.USER, text, payload = heard?.let { h -> json.encodeToString(VoiceMeta.serializer(), VoiceMeta(heard = h)) }))
-            if (ai.credentials.load(ProviderId.GEMINI) !is CredentialLoad.Present) {
-                ai.conversations.append(conv, NewMessage(MessageKind.ERROR, "", payload = AiError.NotConfigured::class.simpleName))
-                return@launch
+            when (ai.credentials.load(ProviderId.GEMINI)) {
+                is CredentialLoad.Present -> runEngine(conv)
+                CredentialLoad.Missing -> ai.conversations.append(conv, NewMessage(MessageKind.ERROR, "", payload = AiError.NotConfigured::class.simpleName))
+                CredentialLoad.Unrecoverable -> {
+                    ai.noteFailure(ProviderId.GEMINI, AiError.KeyUnrecoverable)
+                    ai.conversations.append(conv, NewMessage(MessageKind.ERROR, "", payload = AiError.KeyUnrecoverable::class.simpleName))
+                }
             }
-            runEngine(conv)
         }
     }
 
@@ -274,24 +321,73 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         val conv = local.value.conversationId ?: return
         work?.cancel()
         work = viewModelScope.launch {
-            ai.conversations.updateMessage(errorMessageId, STATUS_RETRIED)
+            val msg = ai.conversations.message(errorMessageId)
+            if (msg?.payload in SETUP_ERROR_NAMES) {
+                when (ai.credentials.load(ProviderId.GEMINI)) {
+                    is CredentialLoad.Present -> ai.conversations.deleteMessage(errorMessageId)
+                    CredentialLoad.Missing -> {
+                        ai.conversations.updateMessage(errorMessageId, null, AiError.NotConfigured::class.simpleName)
+                        return@launch
+                    }
+                    CredentialLoad.Unrecoverable -> {
+                        ai.noteFailure(ProviderId.GEMINI, AiError.KeyUnrecoverable)
+                        ai.conversations.updateMessage(errorMessageId, null, AiError.KeyUnrecoverable::class.simpleName)
+                        return@launch
+                    }
+                }
+            } else {
+                ai.conversations.deleteMessage(errorMessageId)
+            }
             runEngine(conv)
+        }
+    }
+
+    private fun retryResolvedSetupError(conv: String, errorMessageId: String) {
+        work?.cancel()
+        work = viewModelScope.launch {
+            when (ai.credentials.load(ProviderId.GEMINI)) {
+                is CredentialLoad.Present -> {
+                    ai.conversations.deleteMessage(errorMessageId)
+                    runEngine(conv)
+                }
+                CredentialLoad.Unrecoverable -> {
+                    ai.noteFailure(ProviderId.GEMINI, AiError.KeyUnrecoverable)
+                    ai.conversations.updateMessage(errorMessageId, null, AiError.KeyUnrecoverable::class.simpleName)
+                }
+                CredentialLoad.Missing -> Unit
+            }
         }
     }
 
     fun cancelThinking() { if (local.value.busy == Busy.THINKING) { work?.cancel(); local.update { it.copy(busy = null) } } }
 
     private suspend fun runEngine(conv: String) {
+        val myJob = currentCoroutineContext()[Job]
         local.update { it.copy(busy = Busy.THINKING) }
         try {
             val history = ai.conversations.recentMessages(conv, CONTEXT_MESSAGES).mapNotNull(::toChat)
-            handle(conv, ai.engine.handle(history))
+            val result = ai.engine.handle(history)
+            withContext(NonCancellable) {
+                clearThinkingIfCurrent(myJob)
+                handle(conv, result)
+            }
         } finally {
-            finishTurn()
+            if (work == null || work === myJob || work?.isActive != true) finishTurn()
+        }
+    }
+
+    private fun clearThinkingIfCurrent(myJob: Job?) {
+        if ((work == null || work === myJob) && local.value.busy == Busy.THINKING) {
+            local.update { if (it.busy == Busy.THINKING) it.copy(busy = null) else it }
         }
     }
 
     private suspend fun handle(conv: String, r: EngineResult) {
+        if (r !is EngineResult.Failed) {
+            ai.conversations.recentMessages(conv, 4)
+                .filter { it.kind == MessageKind.ERROR && it.status != STATUS_NOTE }
+                .forEach { ai.conversations.deleteMessage(it.id) }
+        }
         when (r) {
             is EngineResult.Proposal -> ai.conversations.append(conv, NewMessage(MessageKind.PROPOSAL, r.action.card.title, ActionCodec.encode(r.action), ActionStatus.PENDING.name))
             is EngineResult.Answer -> {
@@ -317,6 +413,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         val conv = local.value.conversationId ?: return
         work?.cancel()
         work = viewModelScope.launch {
+            val myJob = currentCoroutineContext()[Job]
             val msg = ai.conversations.message(messageId) ?: return@launch
             if (msg.status != STATUS_OPEN) return@launch
             val choice = decodeChoices(msg).getOrNull(index) ?: return@launch
@@ -324,8 +421,14 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             local.update { it.copy(busy = Busy.THINKING) }
             try {
                 val lastQuestion = ai.conversations.recentMessages(conv, 12).lastOrNull { it.kind == MessageKind.USER }?.text.orEmpty()
-                handle(conv, ai.engine.resolve(choice.interpretation, lastQuestion))
-            } finally { finishTurn() }
+                val result = ai.engine.resolve(choice.interpretation, lastQuestion)
+                withContext(NonCancellable) {
+                    clearThinkingIfCurrent(myJob)
+                    handle(conv, result)
+                }
+            } finally {
+                if (work == null || work === myJob || work?.isActive != true) finishTurn()
+            }
         }
     }
 
@@ -341,15 +444,18 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             // Run to completion even if the user leaves the screen: the repositories make each change atomic, and the proposal id makes a repeat harmless.
             val result = withContext(NonCancellable) { ai.coordinator.confirm(action) }
             when (result) {
-                is ExecutionResult.Failed -> ai.conversations.append(conv, NewMessage(MessageKind.ERROR, "${result.message}\n\n$NOTHING_SAVED", status = STATUS_NOTE, payload = "Failed"))
+                is ExecutionResult.Failed -> {
+                    val nothingSaved = AiStrings.tr(ai.isHindi(), NOTHING_SAVED, NOTHING_SAVED_HI)
+                    ai.conversations.append(conv, NewMessage(MessageKind.ERROR, "${result.message}\n\n$nothingSaved", status = STATUS_NOTE, payload = "Failed"))
+                }
                 ExecutionResult.InProgress -> Unit
                 else -> {
                     ai.conversations.updateMessage(messageId, ActionStatus.EXECUTED.name)
                     val payload = when (result) {
                         is ExecutionResult.LoanCreated -> ResultPayload(loanId = result.loanId)
+                        is ExecutionResult.LoanUpdated -> ResultPayload(loanId = result.loanId)
                         is ExecutionResult.RepaymentRecorded -> ResultPayload(loanId = result.loanId)
                         is ExecutionResult.BorrowerAdded -> ResultPayload(borrowerId = result.borrowerId)
-                        else -> ResultPayload()
                     }
                     val m = ai.conversations.append(conv, NewMessage(MessageKind.RESULT, result.message, json.encodeToString(ResultPayload.serializer(), payload)))
                     autoSpeak(m.id, result.message)
@@ -365,7 +471,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             val msg = ai.conversations.message(messageId) ?: return@launch
             if (msg.status != ActionStatus.PENDING.name) return@launch
             ai.conversations.updateMessage(messageId, ActionStatus.CANCELLED.name)
-            ai.conversations.append(conv, NewMessage(MessageKind.ASSISTANT, CANCELLED_TEXT))
+            ai.conversations.append(conv, NewMessage(MessageKind.ASSISTANT, AiStrings.tr(ai.isHindi(), CANCELLED_TEXT, CANCELLED_TEXT_HI)))
         }
     }
 
@@ -380,12 +486,16 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             val base = action.toInterpretation()
             local.update { it.copy(busy = Busy.THINKING) }
             try {
-                when (val r = ai.engine.resolve(base.copy(entities = change(base.entities)))) {
-                    is EngineResult.Proposal -> {
-                        ai.conversations.updateMessage(messageId, ActionStatus.SUPERSEDED.name)
-                        ai.conversations.append(conv, NewMessage(MessageKind.PROPOSAL, r.action.card.title, ActionCodec.encode(r.action), ActionStatus.PENDING.name))
+                val r = ai.engine.resolve(base.copy(entities = change(base.entities)))
+                withContext(NonCancellable) {
+                    if (local.value.busy == Busy.THINKING) local.update { it.copy(busy = null) }
+                    when (r) {
+                        is EngineResult.Proposal -> {
+                            ai.conversations.updateMessage(messageId, ActionStatus.SUPERSEDED.name)
+                            ai.conversations.append(conv, NewMessage(MessageKind.PROPOSAL, r.action.card.title, ActionCodec.encode(r.action), ActionStatus.PENDING.name))
+                        }
+                        else -> handle(conv, r) // the edit was not valid: explain why; the original proposal stays pending
                     }
-                    else -> handle(conv, r) // the edit was not valid: explain why; the original proposal stays pending
                 }
             } finally { finishTurn() }
         }
@@ -445,33 +555,52 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         speakAfter?.let { (id, text) -> speakAfter = null; speak(id, text) }
     }
 
+    private var speakJob: Job? = null
+    private var speakToken: Long = 0L
+
     fun toggleSpeak(messageId: String, text: String) {
         if (local.value.speakingId == messageId) stopSpeaking() else speak(messageId, text)
     }
 
     private fun speak(messageId: String, text: String) {
         if (local.value.busy != null && local.value.busy != Busy.SPEAKING) return
+        val token = ++speakToken
+        speakJob?.cancel()
         ai.speech.stop()
-        viewModelScope.launch {
+        speakJob = viewModelScope.launch {
             local.update { it.copy(busy = Busy.SPEAKING, speakingId = messageId, speechNote = null) }
-            val preferred = ai.settings.current().voice.replyLanguage
-            val result = ai.speech.speak(text, SpeechLanguage.forText(text, preferred))
-            local.update {
-                if (it.speakingId != messageId) it // another message took over
-                else it.copy(
-                    busy = if (it.busy == Busy.SPEAKING) null else it.busy, speakingId = null,
-                    speechNote = when (result) {
-                        is SpokenResult.TextOnly -> if (result.sarvamError != null) SpeechNote.PROVIDER_FAILED else SpeechNote.NO_VOICE
-                        else -> null
-                    },
-                )
+            try {
+                val preferred = ai.settings.current().voice.replyLanguage
+                val result = ai.speech.speak(text, SpeechLanguage.forText(text, preferred))
+                withContext(NonCancellable) {
+                    if (token != speakToken) return@withContext
+                    local.update {
+                        if (it.speakingId != messageId) it // another message took over
+                        else it.copy(
+                            busy = if (it.busy == Busy.SPEAKING) null else it.busy, speakingId = null,
+                            speechNote = when (result) {
+                                is SpokenResult.TextOnly -> if (result.sarvamError != null) SpeechNote.PROVIDER_FAILED else SpeechNote.NO_VOICE
+                                SpokenResult.Stopped, SpokenResult.SarvamVoice, SpokenResult.DeviceVoice -> null
+                            },
+                        )
+                    }
+                }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                withContext(NonCancellable) {
+                    if (token == speakToken) {
+                        local.update { if (it.busy == Busy.SPEAKING) it.copy(busy = null, speakingId = null) else it.copy(speakingId = null) }
+                    }
+                }
             }
         }
     }
 
     fun stopSpeaking() {
+        speakToken++
+        speakJob?.cancel()
+        speakJob = null
         ai.speech.stop()
-        local.update { if (it.busy == Busy.SPEAKING) it.copy(busy = null, speakingId = null) else it.copy(speakingId = null) }
+        local.update { if (it.busy == Busy.SPEAKING) it.copy(busy = null, speakingId = null, speechNote = null) else it.copy(speakingId = null) }
     }
 
     // ------------------------------------------------------------------ conversations
@@ -497,8 +626,13 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         viewModelScope.launch { ai.conversations.deleteAll(); local.update { Local(limit = PAGE) } }
     }
 
+    fun onScreenResumed() {
+        screenVisible.value = true
+    }
+
     /** The microphone must never stay open, and speech must stop, whenever the screen is no longer in front. */
     fun onScreenStopped() {
+        screenVisible.value = false
         ai.speechInput.cancel()
         stopSpeaking()
     }
@@ -544,6 +678,9 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         else -> null
     }
 
+    private fun AiError?.isSetupError(): Boolean =
+        this == AiError.NotConfigured || this == AiError.InvalidApiKey || this == AiError.KeyUnrecoverable
+
     /** AI errors are shown from their type (so wording follows the user's language); only local notes keep their own text. */
     private fun errorKey(e: AiError) = ""
 
@@ -564,7 +701,10 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         const val STATUS_RETRIED = "RETRIED"
         const val STATUS_NOTE = "NOTE"
         const val NOTHING_SAVED = "Nothing was saved."
+        const val NOTHING_SAVED_HI = "कुछ भी सेव नहीं हुआ।"
         const val CANCELLED_TEXT = "Okay, I haven't saved anything. Nothing was changed."
+        const val CANCELLED_TEXT_HI = "ठीक है, मैंने कुछ भी सेव नहीं किया। कोई बदलाव नहीं हुआ।"
+        private val SETUP_ERROR_NAMES = setOf("NotConfigured", "InvalidApiKey", "KeyUnrecoverable")
         /** AIza-style Google keys, or any long unbroken token that looks like a secret. */
         val LooksLikeKey = Regex("(?s).*(AIza[0-9A-Za-z_\\-]{30,}|\\bsk[_-][0-9A-Za-z_\\-]{20,}).*")
 

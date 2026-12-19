@@ -30,11 +30,19 @@ object AiLanguages {
 
     fun byCode(code: String?): AiLanguage? = all.firstOrNull { it.code.equals(code, ignoreCase = true) }
 
+    private val settingsLanguageCodes = setOf("en-IN", "hi-IN")
+
     /** Languages the user can pick as the assistant's reply language (Gemini writes them). */
     val replyLanguages: List<AiLanguage> get() = all.filter { it.geminiText }
 
+    /** Languages shown in Settings UI (English and Hindi only). */
+    val settingsReplyLanguages: List<AiLanguage> get() = replyLanguages.filter { it.code in settingsLanguageCodes }
+
     /** Languages the user can choose for speech recognition. Automatic detection is offered separately. */
     val speechInputLanguages: List<AiLanguage> get() = all.filter { it.sarvamStt }
+
+    /** Speech recognition languages shown in Settings UI (English and Hindi only). */
+    val settingsSpeechInputLanguages: List<AiLanguage> get() = speechInputLanguages.filter { it.code in settingsLanguageCodes }
 
     /** Maps a language reported by Sarvam STT (e.g. "hi-IN") to a known language, or null. */
     fun fromDetected(code: String?): AiLanguage? = byCode(code)

@@ -80,6 +80,9 @@ interface ConversationDao {
     @Query("SELECT * FROM conversation_messages WHERE id = :id")
     suspend fun getMessage(id: String): ConversationMessageEntity?
 
+    @Query("DELETE FROM conversation_messages WHERE id = :id")
+    suspend fun deleteMessage(id: String)
+
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun deleteConversation(id: String)
 

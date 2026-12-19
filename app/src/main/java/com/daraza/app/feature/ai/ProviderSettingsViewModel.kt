@@ -61,6 +61,7 @@ data class ProviderUiState(
     val hasKey: Boolean = false,
     val masked: String? = null,
     val model: String = GeminiModels.DEFAULT,
+    val fallbackEnabled: Boolean = true,
     val testing: Boolean = false,
     val saving: Boolean = false,
     val pinSet: Boolean = false,
@@ -93,7 +94,7 @@ class ProviderSettingsViewModel(private val provider: ProviderId, private val ai
         _state.update {
             it.copy(
                 loaded = true, status = status, testedAtMillis = s.state(provider).testedAtMillis, hasKey = masked != null || status == ProviderStatus.KEY_UNRECOVERABLE,
-                masked = masked, model = s.geminiModel, pinSet = ai.pin.isSet(),
+                masked = masked, model = s.geminiModel, fallbackEnabled = s.geminiFallbackEnabled, pinSet = ai.pin.isSet(),
                 revealedKey = if (masked == null) null else it.revealedKey,
             )
         }
@@ -145,6 +146,10 @@ class ProviderSettingsViewModel(private val provider: ProviderId, private val ai
             if (_state.value.status == ProviderStatus.CONNECTED) ai.settings.setStatus(provider, ProviderStatus.CONFIGURED)
             _state.update { it.copy(message = ProviderMessage.ModelSaved) }
         }
+    }
+
+    fun setFallbackEnabled(enabled: Boolean) {
+        viewModelScope.launch { ai.settings.setGeminiFallbackEnabled(enabled) }
     }
 
     // ------------------------------------------------------------------ authentication gate

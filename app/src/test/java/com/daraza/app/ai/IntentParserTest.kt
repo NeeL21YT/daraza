@@ -113,4 +113,26 @@ class IntentParserTest {
     @Test fun `levenshtein`() {
         assertEquals(0, NameMatcher.distance("abc", "abc")); assertEquals(1, NameMatcher.distance("abc", "abd")); assertEquals(3, NameMatcher.distance("", "abc"))
     }
+
+    @Test fun `hindi devanagari names match english ledger borrowers across scripts`() {
+        val mixed = people + listOf("5" to "Laxmi", "6" to "Amit", "7" to "Sandeep", "8" to "Deepak")
+        assertEquals("राहुल", NameMatcher.normalize("राहुल"))
+        NameMatcher.find("राहुल", mixed).also {
+            assertEquals(NameMatcher.Quality.PARTIAL, it.quality)
+            assertEquals(listOf("1", "2"), it.ids)
+            assertEquals(true, it.crossScript)
+        }
+        NameMatcher.find("राहुल शर्मा", mixed).also {
+            assertEquals(NameMatcher.Quality.EXACT, it.quality)
+            assertEquals(listOf("1"), it.ids)
+            assertEquals(true, it.crossScript)
+        }
+        NameMatcher.find("प्रिया", mixed).also { assertEquals(listOf("3"), it.ids) }
+        NameMatcher.find("लक्ष्मी", mixed).also { assertEquals(listOf("5"), it.ids) }
+        NameMatcher.find("अमित", mixed).also { assertEquals(listOf("6"), it.ids) }
+        NameMatcher.find("संदीप", mixed).also { assertEquals(listOf("7"), it.ids) }
+        NameMatcher.find("दीपक", mixed).also { assertEquals(listOf("8"), it.ids) }
+        // Reverse direction: Devanagari borrower matched by English query
+        assertEquals(listOf("h1"), NameMatcher.find("Rahul", listOf("h1" to "राहुल")).ids)
+    }
 }

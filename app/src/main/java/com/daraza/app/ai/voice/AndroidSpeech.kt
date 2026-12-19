@@ -11,9 +11,9 @@ import com.daraza.app.ai.provider.AudioResult
 import java.io.File
 import java.util.Locale
 import java.util.UUID
-import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -75,23 +75,44 @@ class MediaAudioPlayer(context: Context) : AudioPlayer {
 /** Android's built-in TextToSpeech. Initialised lazily and shut down with the screen. */
 class AndroidDeviceSpeaker(context: Context) : DeviceSpeaker {
     private val appContext = context.applicationContext
+    private val initMutex = Mutex()
     private var engine: TextToSpeech? = null
     private var ready: CompletableDeferred<Boolean>? = null
     @Volatile private var utterance: CompletableDeferred<Boolean>? = null
+    @Volatile private var currentUtteranceId: String? = null
+    @Volatile private var interrupted: Boolean = false
 
-    private suspend fun engine(): TextToSpeech? {
+    override val wasInterrupted: Boolean get() = interrupted
+
+    private suspend fun engine(): TextToSpeech? = initMutex.withLock {
         engine?.let { return if (ready?.await() == true) it else null }
         val deferred = CompletableDeferred<Boolean>()
         ready = deferred
-        engine = try { TextToSpeech(appContext) { status -> deferred.complete(status == TextToSpeech.SUCCESS) } } catch (_: Exception) { deferred.complete(false); null }
+        val tts = try {
+            TextToSpeech(appContext) { status -> deferred.complete(status == TextToSpeech.SUCCESS) }
+        } catch (_: Exception) {
+            deferred.complete(false)
+            null
+        }
+        if (tts == null) { ready = null; return null }
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId == null || utteranceId == currentUtteranceId) utterance?.complete(true)
+            }
+            @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) {
+                if (utteranceId == null || utteranceId == currentUtteranceId) utterance?.complete(false)
+            }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                if (utteranceId == null || utteranceId == currentUtteranceId) {
+                    this@AndroidDeviceSpeaker.interrupted = true
+                    utterance?.complete(false)
+                }
+            }
+        })
+        engine = tts
         val ok = withTimeoutOrNull(5_000) { deferred.await() } ?: false
         if (!ok) { shutdown(); return null }
-        engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) { utterance?.complete(true) }
-            @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { utterance?.complete(false) }
-            override fun onStop(utteranceId: String?, interrupted: Boolean) { utterance?.complete(false) }
-        })
         return engine
     }
 
@@ -104,17 +125,39 @@ class AndroidDeviceSpeaker(context: Context) : DeviceSpeaker {
     override suspend fun speak(text: String, languageTag: String): Boolean {
         val e = engine() ?: return false
         if (e.setLanguage(Locale.forLanguageTag(languageTag)) < TextToSpeech.LANG_AVAILABLE) return false
+        interrupted = false
         val done = CompletableDeferred<Boolean>()
-        utterance = done
         val id = UUID.randomUUID().toString()
-        if (e.speak(text.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) return false
-        return withTimeoutOrNull(120_000) { done.await() } ?: false
+        currentUtteranceId = id
+        utterance = done
+        if (e.speak(text.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+            if (currentUtteranceId == id) { utterance = null; currentUtteranceId = null }
+            return false
+        }
+        return try {
+            withTimeoutOrNull(120_000) { done.await() } ?: false
+        } finally {
+            if (currentUtteranceId == id) {
+                utterance = null
+                currentUtteranceId = null
+            }
+            if (!done.isCompleted) {
+                e.stop()
+            }
+        }
     }
 
-    override fun stop() { utterance?.complete(false); engine?.stop() }
+    override fun stop() {
+        interrupted = true
+        utterance?.complete(false)
+        engine?.stop()
+    }
 
     override fun shutdown() {
+        interrupted = true
         utterance?.complete(false)
+        utterance = null
+        currentUtteranceId = null
         engine?.let { it.stop(); it.shutdown() }
         engine = null; ready = null
     }

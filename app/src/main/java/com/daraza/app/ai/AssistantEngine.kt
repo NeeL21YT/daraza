@@ -67,7 +67,7 @@ class AssistantEngine(
     }
 
     /** Continues after the user picked an option (a borrower or a loan): purely local, no model call for the decision. */
-    suspend fun resolve(interpretation: Interpretation, question: String = ""): EngineResult = when (val u = validator.validate(interpretation)) {
+    suspend fun resolve(interpretation: Interpretation, question: String = ""): EngineResult = when (val u = validator.validate(interpretation, question)) {
         is Understanding.Propose -> EngineResult.Proposal(u.action)
         is Understanding.Clarify -> EngineResult.Clarification(u.question, u.choices)
         is Understanding.Reply -> EngineResult.Reply(u.text)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +86,7 @@ fun PinSettingsRoute(onBack: () -> Unit) {
                                 }
                             },
                             enabled = !busy && next.isNotEmpty() && (!set || current.isNotEmpty()),
+                            shape = RoundedCornerShape(50),
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget),
                         ) { Text(stringResource(if (set) R.string.ai_pin_change else R.string.ai_pin_set)) }
                         if (set) OutlinedButton(
@@ -102,6 +104,7 @@ fun PinSettingsRoute(onBack: () -> Unit) {
                                 }
                             },
                             enabled = !busy && current.isNotEmpty(),
+                            shape = RoundedCornerShape(50),
                             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget),
                         ) { Text(stringResource(R.string.ai_pin_remove), color = MaterialTheme.colorScheme.error) }
                     }
@@ -117,6 +120,7 @@ private fun PinField(value: String, onChange: (String) -> Unit, label: String) {
         value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 fun VoiceSettingsRoute(onBack: () -> Unit) {
     val ai = LocalAppContainer.current.ai
     val settings by ai.settings.settings.collectAsStateWithLifecycle(AiSettings())
+    val present by ai.credentials.observePresent().collectAsStateWithLifecycle(emptySet())
     val scope = rememberCoroutineScope()
     val voice = settings.voice
     val reply = AiLanguages.byCode(voice.replyLanguage) ?: AiLanguages.default
@@ -70,7 +71,7 @@ fun VoiceSettingsRoute(onBack: () -> Unit) {
     val snackbar = LocalSnackbar.current
     val downloadStarted = stringResource(R.string.ai_voice_download_started)
     val downloadFailed = stringResource(R.string.ai_voice_download_failed)
-    LaunchedEffect(settings.gemini, settings.sarvam) { caps = ai.speechInput.capabilities() }
+    LaunchedEffect(settings.gemini, settings.sarvam, present) { caps = ai.speechInput.capabilities() }
     // Android can list what a recognition service supports from API 33; before that the honest answer is "unknown".
     LaunchedEffect(provider) { support = if (provider == SpeechProvider.SARVAM) null else engine.probeSupport(provider, "hi-IN") }
     var customSpeaker by remember(voice.speaker) { mutableStateOf(if (voice.speaker in SarvamVoices.forLanguage(reply.code)) "" else voice.speaker) }
@@ -83,7 +84,7 @@ fun VoiceSettingsRoute(onBack: () -> Unit) {
                     SectionHeader(stringResource(R.string.ai_voice_reply_language))
                     DarazaCard(Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
                         Column(Modifier.selectableGroup()) {
-                            AiLanguages.replyLanguages.forEach { l ->
+                            AiLanguages.settingsReplyLanguages.forEach { l ->
                                 LanguageRow(l.englishName, l.nativeName, speakerNote(l), l.code == voice.replyLanguage) { scope.launch { ai.settings.setVoice { v -> v.copy(replyLanguage = l.code, speaker = "") } } }
                             }
                         }
@@ -117,7 +118,7 @@ fun VoiceSettingsRoute(onBack: () -> Unit) {
                             val pick: (String) -> Unit = { code -> scope.launch { ai.settings.setVoice { v -> v.copy(speechLanguage = code) } } }
                             LanguageRow(stringResource(R.string.ai_voice_hinglish), null, stringResource(R.string.ai_voice_hinglish_desc), voice.speechLanguage == SpeechLanguageChoice.HINGLISH) { pick(SpeechLanguageChoice.HINGLISH) }
                             LanguageRow(stringResource(R.string.ai_voice_auto), null, stringResource(if (provider == SpeechProvider.SARVAM) R.string.ai_voice_auto_desc else R.string.ai_voice_auto_desc_native), voice.speechLanguage == AiLanguages.AUTO_DETECT) { pick(AiLanguages.AUTO_DETECT) }
-                            AiLanguages.speechInputLanguages.forEach { l ->
+                            AiLanguages.settingsSpeechInputLanguages.forEach { l ->
                                 val a = LanguageSupportRules.availability(provider, l.code, support)
                                 val selected = voice.speechLanguage == l.code
                                 // Only languages the chosen engine can do are offered (the selected one stays visible so it can be changed).

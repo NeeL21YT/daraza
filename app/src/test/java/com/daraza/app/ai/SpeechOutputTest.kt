@@ -84,4 +84,32 @@ class SpeechOutputTest {
         o.stop(); o.release()
         assertEquals(2, p.stopped); assertEquals(1, d.stopped); assertEquals(1, d.shutdown)
     }
+
+    @Test fun `interrupted device speech returns Stopped instead of no voice`() = runTest {
+        val d = object : DeviceSpeaker {
+            override val wasInterrupted: Boolean = true
+            override suspend fun canSpeak(languageTag: String) = true
+            override suspend fun speak(text: String, languageTag: String) = false
+            override fun stop() {}
+            override fun shutdown() {}
+        }
+        val r = SpeechOutput(FakeTts(AiResult.Success(audio)), FakePlayer(), d, { false }, { null }).speak("Hello", "en-IN")
+        assertEquals(SpokenResult.Stopped, r)
+    }
+
+    @Test fun `stopping Sarvam playback does not fall back to device voice or error`() = runTest {
+        val tts = FakeTts(AiResult.Success(audio))
+        val device = FakeDevice(setOf("en-IN"))
+        lateinit var outRef: SpeechOutput
+        val player = object : AudioPlayer {
+            override suspend fun play(audio: AudioResult): Boolean {
+                outRef.stop()
+                return false
+            }
+            override fun stop() {}
+        }
+        outRef = SpeechOutput(tts, player, device, { true }, { null })
+        assertEquals(SpokenResult.Stopped, outRef.speak("Hello", "en-IN"))
+        assertTrue(device.spoken.isEmpty())
+    }
 }

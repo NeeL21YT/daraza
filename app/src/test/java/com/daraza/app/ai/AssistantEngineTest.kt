@@ -219,4 +219,52 @@ class AssistantEngineTest {
         assertTrue(LedgerQueryService(empty).answer(LedgerQuery.TotalLent).summary.contains("haven't recorded any loans"))
         assertEquals(Money.ZERO, Money.ZERO)
     }
+
+    @Test fun `follow up rate edit classified as CREATE_LOAN asks whether to edit or create`() = runTest {
+        val provider = ScriptedProvider(
+            text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":5000,"interest_rate":5,"interest_period":"MONTHLY","date":"2027-02-01"}}"""),
+        )
+        val eng = engine(provider)
+        val clarify = eng.handle(user("इंटरेस्ट को 5% कर दो")) as EngineResult.Clarification
+        assertEquals(listOf("Edit existing loan", "Create a new loan"), clarify.choices.map { it.label })
+        val proposal = eng.resolve(clarify.choices[0].interpretation, "इंटरेस्ट को 5% कर दो") as EngineResult.Proposal
+        val edit = proposal.action as com.daraza.app.ai.action.EditLoanAction
+        assertEquals("l-rs", edit.loanId)
+        assertEquals("5", edit.newRate)
+    }
+
+    @Test fun `future total and interest queries project both fixed term and open ended loans using engine`() = runTest {
+        val l = FakeLedger(today = java.time.LocalDate.of(2026, 12, 19))
+        l.borrower("b1", "Rahul")
+        l.borrower("b2", "Amit")
+        l.loan("l1", "b1", 30_000, lending = "2026-12-17", rate = "4", type = com.daraza.app.domain.model.LoanType.FIXED_TERM, maturity = "2027-04-17")
+        l.loan("l2", "b2", 5_000, lending = "2026-12-01", rate = "6")
+        val q = LedgerQueryService(l)
+
+        val june = java.time.LocalDate.of(2027, 6, 30)
+        val out = q.answer(LedgerQuery.Outstanding(borrowerId = null, asOfDate = june))
+        val b1Jun = (l.balanceOn("l1", june) as com.daraza.app.domain.error.DomainResult.Success).value
+        val b1Mat = (l.balanceOn("l1", java.time.LocalDate.of(2027, 4, 17)) as com.daraza.app.domain.error.DomainResult.Success).value
+        val b2Jun = (l.balanceOn("l2", june) as com.daraza.app.domain.error.DomainResult.Success).value
+        assertEquals(
+            com.daraza.app.util.CurrencyFormatter.formatInr((b1Jun.totalOutstanding + b2Jun.totalOutstanding).paise),
+            out.lines.first { it.label == "Total by 30 Jun 2027" }.value,
+        )
+        assertEquals(
+            com.daraza.app.util.CurrencyFormatter.formatInr((b1Mat.totalOutstanding + b2Jun.totalOutstanding).paise),
+            out.lines.first { it.label == "If fixed loan(s) paid on due date" }.value,
+        )
+        assertTrue(out.facts.contains("Calculation date: Projected as of 30 Jun 2027"))
+
+        val earn = q.answer(LedgerQuery.Interest(TimePeriod.ALL_TIME, borrowerId = null, asOfDate = june))
+        assertEquals(
+            com.daraza.app.util.CurrencyFormatter.formatInr((b1Jun.totalInterest + b2Jun.totalInterest).paise),
+            earn.lines.first { it.label == "Projected interest by 30 Jun 2027" }.value,
+        )
+        assertEquals(
+            com.daraza.app.util.CurrencyFormatter.formatInr((b1Mat.totalInterest + b2Jun.totalInterest).paise),
+            earn.lines.first { it.label == "If fixed loan(s) paid on due date" }.value,
+        )
+        assertTrue(earn.facts.contains("Projected through 30 Jun 2027"))
+    }
 }
