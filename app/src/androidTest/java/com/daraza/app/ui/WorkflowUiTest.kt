@@ -217,6 +217,29 @@ class WorkflowUiTest : UiTestBase() {
         assertShown("₹10,400.00")
     }
 
+    @Test fun aLoanWithNoRepaymentsCanBeCancelledWithAReason() {
+        val asha = addBorrower("Asha"); addLoan(asha, 10_000)
+        launchApp(); openTab("Ledger"); tap("Asha"); tapContaining("Loan of 30 Nov 2027")
+        tap("Cancel loan")
+        assertShown("Cancel this loan?")
+        // A reason is mandatory: confirming without one saves nothing.
+        tap("Yes, cancel loan"); assertShown("Please say why.")
+        typeInto("Reason for cancelling", "Entered by mistake")
+        tap("Yes, cancel loan")
+        waitForText("Cancelled", substring = false)
+        assertNotShown("Cancel this loan?")
+        // Cancelled loans can no longer be cancelled, edited or repaid.
+        assertNotShown("Cancel loan", substring = false); assertNotShown("Record repayment", substring = false)
+    }
+
+    @Test fun aLoanWithRepaymentsOffersNoCancelButton() {
+        val asha = addBorrower("Asha"); val loan = addLoan(asha, 10_000)
+        addRepayment(loan, 1_000, "2027-12-15")
+        launchApp(); openTab("Ledger"); tap("Asha"); tapContaining("Loan of 30 Nov 2027")
+        assertShown("Record repayment", substring = false)
+        assertNotShown("Cancel loan", substring = false)
+    }
+
     @Test fun anOpenEndedLoanHasNoDueDateSummary() {
         val asha = addBorrower("Asha"); addLoan(asha, 10_000)
         launchApp(); openTab("Ledger"); tap("Asha"); tapContaining("Loan of 30 Nov 2027")

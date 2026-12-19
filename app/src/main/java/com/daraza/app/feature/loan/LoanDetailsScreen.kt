@@ -26,6 +26,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -59,6 +60,9 @@ import com.daraza.app.domain.model.LoanType
 import com.daraza.app.domain.model.Money
 import com.daraza.app.domain.model.Repayment
 import com.daraza.app.domain.model.isOpen
+import com.daraza.app.ui.components.ConfirmDialog
+import com.daraza.app.ui.components.DarazaTextField
+import com.daraza.app.ui.components.asString
 import com.daraza.app.feature.common.labelRes
 import com.daraza.app.ui.components.AmountText
 import com.daraza.app.ui.components.DarazaCard
@@ -116,11 +120,11 @@ fun LoanDetailsRoute(loanId: String, actions: LoanDetailsActions) {
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    LoanDetailsScreen(state, actions)
+    LoanDetailsScreen(state, actions, viewModel::onCancelEvent)
 }
 
 @Composable
-fun LoanDetailsScreen(state: LoanDetailsUiState, actions: LoanDetailsActions) {
+fun LoanDetailsScreen(state: LoanDetailsUiState, actions: LoanDetailsActions, onCancelEvent: (CancelLoanEvent) -> Unit = {}) {
     val context = LocalContext.current
     val snackbar = com.daraza.app.core.common.LocalSnackbar.current
     var showSharePicker by remember { mutableStateOf(false) }
@@ -147,7 +151,29 @@ fun LoanDetailsScreen(state: LoanDetailsUiState, actions: LoanDetailsActions) {
         when {
             state.isLoading -> LoadingView()
             d == null -> MessageView(stringResource(R.string.loan_not_found_title), stringResource(R.string.loan_not_found_body))
-            else -> Details(d, state.repayments, state.projections, actions)
+            else -> Details(d, state.repayments, state.projections, actions, state.canCancel) { onCancelEvent(CancelLoanEvent.Open) }
+        }
+    }
+
+    if (state.cancel.visible) {
+        ConfirmDialog(
+            title = stringResource(R.string.cancel_loan_title),
+            confirmLabel = stringResource(R.string.cancel_loan_confirm),
+            dismissLabel = stringResource(R.string.cancel_loan_keep),
+            onConfirm = { onCancelEvent(CancelLoanEvent.Confirm) },
+            onDismiss = { onCancelEvent(CancelLoanEvent.Dismiss) },
+            isBusy = state.cancel.isWorking,
+            error = state.cancel.error.asString(),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Text(stringResource(R.string.cancel_loan_body), style = MaterialTheme.typography.bodyLarge)
+                DarazaTextField(
+                    value = state.cancel.reason,
+                    onValueChange = { onCancelEvent(CancelLoanEvent.ReasonChanged(it)) },
+                    label = stringResource(R.string.field_cancel_reason),
+                    error = state.cancel.reasonError.asString(),
+                )
+            }
         }
     }
 
@@ -200,6 +226,8 @@ private fun Details(
     repayments: List<Repayment>,
     projections: List<LoanBalance>,
     actions: LoanDetailsActions,
+    canCancel: Boolean,
+    onCancelLoan: () -> Unit,
 ) {
     val balance = d.balance
     var selectedTab by remember { mutableStateOf(LoanDetailTab.OVERVIEW) }
@@ -222,7 +250,7 @@ private fun Details(
             }
         }
 
-        item(key = "actions") { ActionButtons(d, actions) }
+        item(key = "actions") { ActionButtons(d, actions, canCancel, onCancelLoan) }
 
         item(key = "tabs") {
             PillSegmentedTabs(
@@ -593,7 +621,7 @@ private fun MessageCard(text: String) {
 }
 
 @Composable
-private fun ActionButtons(d: LoanDetailView, a: LoanDetailsActions) {
+private fun ActionButtons(d: LoanDetailView, a: LoanDetailsActions, canCancel: Boolean, onCancelLoan: () -> Unit) {
     val twoUpPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         if (d.canRecordRepayment) {
@@ -656,6 +684,17 @@ private fun ActionButtons(d: LoanDetailView, a: LoanDetailsActions) {
                 modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = Size.fab),
             ) {
                 Text(stringResource(R.string.action_transaction_history), textAlign = TextAlign.Center)
+            }
+        }
+        if (canCancel) {
+            OutlinedButton(
+                onClick = onCancelLoan,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth().heightIn(min = Size.fab),
+            ) {
+                Text(stringResource(R.string.action_cancel_loan), textAlign = TextAlign.Center)
             }
         }
     }

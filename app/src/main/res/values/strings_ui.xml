@@ -140,5 +140,14 @@
     <string name="label_principal_plus_interest">Principal + interest</string>
     <string name="label_still_to_receive">Still to receive</string>
     <string name="label_interest_owed">Interest owed</string>
+
+    <!-- Loan details: cancel a loan entered by mistake -->
+    <string name="action_cancel_loan">Cancel loan</string>
+    <string name="cancel_loan_title">Cancel this loan?</string>
+    <string name="cancel_loan_body">Use this for a loan that was entered by mistake. It will be marked Cancelled and removed from your totals. Its history stays in the ledger and this cannot be undone.</string>
+    <string name="field_cancel_reason">Reason for cancelling</string>
+    <string name="cancel_loan_confirm">Yes, cancel loan</string>
+    <string name="cancel_loan_keep">Keep loan</string>
+    <string name="cancel_loan_has_history">This loan has repayments or interest adjustments, so it cannot be cancelled.</string>
 </resources>
 

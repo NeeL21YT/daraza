@@ -13,7 +13,7 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 | | |
 |---|---|
 | **Package** | `com.daraza.app` |
-| **Version** | 0.6.0 (versionCode 6) |
+| **Version** | 0.6.1 (versionCode 7) |
 | **Platform** | Android 8.0+ (`minSdk 26`, `compileSdk`/`targetSdk 37`) |
 | **Stack** | Kotlin, Jetpack Compose, Material 3, Room, DataStore |
 | **Interface languages** | English and Hindi |

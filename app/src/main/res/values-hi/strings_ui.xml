@@ -140,5 +140,14 @@
     <string name="label_principal_plus_interest">मूलधन + ब्याज</string>
     <string name="label_still_to_receive">अभी मिलना बाकी</string>
     <string name="label_interest_owed">बकाया ब्याज</string>
+
+    <!-- Loan details: cancel a loan entered by mistake -->
+    <string name="action_cancel_loan">लोन रद्द करें</string>
+    <string name="cancel_loan_title">यह लोन रद्द करें?</string>
+    <string name="cancel_loan_body">इसे गलती से दर्ज हुए लोन के लिए इस्तेमाल करें। लोन "रद्द" चिह्नित होगा और आपके कुल में नहीं गिना जाएगा। इसका इतिहास खाताबही में रहेगा और इसे वापस नहीं किया जा सकता।</string>
+    <string name="field_cancel_reason">रद्द करने का कारण</string>
+    <string name="cancel_loan_confirm">हाँ, लोन रद्द करें</string>
+    <string name="cancel_loan_keep">लोन रखें</string>
+    <string name="cancel_loan_has_history">इस लोन में भुगतान या ब्याज समायोजन हैं, इसलिए इसे रद्द नहीं किया जा सकता।</string>
 </resources>
 
