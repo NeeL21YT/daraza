@@ -27,6 +27,8 @@ object Routes {
     const val AI_SARVAM = "ai/sarvam"
     const val AI_VOICE = "ai/voice"
     const val AI_PIN = "ai/pin"
+    const val BACKUP = "settings/backup"
+    const val IMPORT_EXPORT = "settings/import-export"
 
     fun borrower(id: String) = "borrower/$id"
     fun borrowerEdit(id: String) = "borrower/$id/edit"

@@ -32,6 +32,8 @@ import com.daraza.app.feature.loan.RateChangeRoute
 import com.daraza.app.feature.loan.TransactionHistoryRoute
 import com.daraza.app.feature.repayment.RepaymentHistoryRoute
 import com.daraza.app.feature.repayment.RepaymentRoute
+import com.daraza.app.feature.settings.BackupRoute
+import com.daraza.app.feature.settings.ImportExportRoute
 import com.daraza.app.feature.settings.SettingsRoute
 
 @Composable
@@ -66,11 +68,12 @@ fun DarazaNavHost(
                     onViewLedger = { nav.navigateToTopLevel(DarazaDestination.Ledger) },
                     onAskDaraza = { nav.navigateToTopLevel(DarazaDestination.Assistant) },
                     onMicClick = { nav.navigateToTopLevel(DarazaDestination.Assistant) },
+                    onOpenAnalytics = { nav.navigateToTopLevel(DarazaDestination.Analytics) },
                 ),
             )
         }
         composable(DarazaDestination.Analytics.route) {
-            AnalyticsRoute()
+            AnalyticsRoute(onOpenExport = { nav.navigate(Routes.IMPORT_EXPORT) })
         }
         composable(DarazaDestination.Ledger.route) {
             BorrowerListRoute(
@@ -85,6 +88,7 @@ fun DarazaNavHost(
                     onOpenLoan = { nav.navigate(Routes.loan(it)) },
                     onOpenBorrower = { nav.navigate(Routes.borrower(it)) },
                     onOpenAiSettings = { nav.navigate(if (it == ProviderId.GEMINI) Routes.AI_GEMINI else Routes.AI_SARVAM) },
+                    onOpenAnalytics = { nav.navigateToTopLevel(DarazaDestination.Analytics) },
                 ),
             )
         }
@@ -92,10 +96,14 @@ fun DarazaNavHost(
             SettingsRoute(
                 onOpenGemini = { nav.navigate(Routes.AI_GEMINI) }, onOpenSarvam = { nav.navigate(Routes.AI_SARVAM) },
                 onOpenVoice = { nav.navigate(Routes.AI_VOICE) }, onOpenPin = { nav.navigate(Routes.AI_PIN) },
+                onOpenBackup = { nav.navigate(Routes.BACKUP) },
+                onOpenImportExport = { nav.navigate(Routes.IMPORT_EXPORT) },
             )
         }
 
-        // ------------------------------------------------ AI and voice settings (Stage 4)
+        // ------------------------------------------------ AI, voice and backup settings
+        composable(Routes.BACKUP) { BackupRoute(onBack = back) }
+        composable(Routes.IMPORT_EXPORT) { ImportExportRoute(onBack = back) }
         composable(Routes.AI_GEMINI) { ProviderSettingsRoute(ProviderId.GEMINI, onBack = back, onSetUpPin = { nav.navigate(Routes.AI_PIN) }) }
         composable(Routes.AI_SARVAM) { ProviderSettingsRoute(ProviderId.SARVAM, onBack = back, onSetUpPin = { nav.navigate(Routes.AI_PIN) }) }
         composable(Routes.AI_VOICE) { VoiceSettingsRoute(onBack = back) }

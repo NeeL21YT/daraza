@@ -1,60 +1,79 @@
 package com.daraza.app.feature.settings
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.daraza.app.R
+import com.daraza.app.ai.provider.ProviderId
+import com.daraza.app.ai.provider.ProviderStatus
 import com.daraza.app.core.common.LocalAppContainer
-import com.daraza.app.core.common.LocalSnackbar
 import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
 import com.daraza.app.core.platform.AppInfo
+import com.daraza.app.data.backup.BackupService
+import com.daraza.app.domain.model.AppLanguage
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
+import com.daraza.app.feature.ai.ProviderStatusBadge
 import com.daraza.app.ui.components.DarazaCard
+import com.daraza.app.ui.components.PillSegmentedTabs
 import com.daraza.app.ui.components.SectionHeader
 import com.daraza.app.ui.components.TextRow
+import com.daraza.app.ui.components.TintedCircleIcon
 import com.daraza.app.ui.components.ValueRow
 import com.daraza.app.ui.theme.DarazaTheme
-import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsRoute(onOpenGemini: () -> Unit = {}, onOpenSarvam: () -> Unit = {}, onOpenVoice: () -> Unit = {}, onOpenPin: () -> Unit = {}) {
+fun SettingsRoute(
+    onOpenGemini: () -> Unit = {},
+    onOpenSarvam: () -> Unit = {},
+    onOpenVoice: () -> Unit = {},
+    onOpenPin: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
+    onOpenImportExport: () -> Unit = {},
+) {
     val container = LocalAppContainer.current
     val viewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.factory(container.settingsRepository, container.ai),
@@ -63,16 +82,24 @@ fun SettingsRoute(onOpenGemini: () -> Unit = {}, onOpenSarvam: () -> Unit = {}, 
     val pinSet by viewModel.pinSet.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val textSize by viewModel.textSize.collectAsStateWithLifecycle()
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val appInfo = remember { AppInfo.current() }
     SettingsScreen(
         themeMode = themeMode,
         textSize = textSize,
+        appLanguage = appLanguage,
         appInfo = appInfo,
         onThemeSelected = viewModel::onThemeSelected,
         onTextSizeSelected = viewModel::onTextSizeSelected,
+        onAppLanguageSelected = viewModel::onAppLanguageSelected,
         aiStatuses = aiStatuses,
         pinSet = pinSet,
-        onOpenGemini = onOpenGemini, onOpenSarvam = onOpenSarvam, onOpenVoice = onOpenVoice, onOpenPin = onOpenPin,
+        onOpenGemini = onOpenGemini,
+        onOpenSarvam = onOpenSarvam,
+        onOpenVoice = onOpenVoice,
+        onOpenPin = onOpenPin,
+        onOpenBackup = onOpenBackup,
+        onOpenImportExport = onOpenImportExport,
         backupService = container.backupService,
     )
 }
@@ -84,49 +111,54 @@ fun SettingsScreen(
     appInfo: AppInfo,
     onThemeSelected: (ThemeMode) -> Unit,
     onTextSizeSelected: (TextSize) -> Unit,
-    aiStatuses: Map<com.daraza.app.ai.provider.ProviderId, com.daraza.app.ai.provider.ProviderStatus> = emptyMap(),
+    appLanguage: AppLanguage = AppLanguage.Default,
+    onAppLanguageSelected: (AppLanguage) -> Unit = {},
+    aiStatuses: Map<ProviderId, ProviderStatus> = emptyMap(),
     pinSet: Boolean = false,
     onOpenGemini: () -> Unit = {},
     onOpenSarvam: () -> Unit = {},
     onOpenVoice: () -> Unit = {},
     onOpenPin: () -> Unit = {},
-    backupService: com.daraza.app.data.backup.BackupService? = null,
+    onOpenBackup: () -> Unit = {},
+    onOpenImportExport: () -> Unit = {},
+    backupService: BackupService? = null,
 ) {
+    val ext = DarazaTheme.colors
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = Spacing.screenHorizontal, vertical = Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         item(key = "title") {
             Text(
                 text = stringResource(R.string.settings_title),
                 style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.semantics { heading() },
             )
         }
 
-        item(key = "appearance") {
-            Column {
-                SectionHeader(stringResource(R.string.settings_appearance))
-                DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
-                    Column(modifier = Modifier.selectableGroup()) {
-                        ChoiceRow(ThemeMode.SYSTEM, R.string.theme_system, R.string.theme_system_desc, themeMode, onThemeSelected)
-                        ChoiceRow(ThemeMode.LIGHT, R.string.theme_light, R.string.theme_light_desc, themeMode, onThemeSelected)
-                        ChoiceRow(ThemeMode.DARK, R.string.theme_dark, R.string.theme_dark_desc, themeMode, onThemeSelected)
-                    }
-                }
-            }
-        }
-
-        item(key = "text_size") {
-            Column {
-                SectionHeader(stringResource(R.string.settings_text_size))
-                DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
-                    Column(modifier = Modifier.selectableGroup()) {
-                        ChoiceRow(TextSize.STANDARD, R.string.text_size_standard, R.string.text_size_standard_desc, textSize, onTextSizeSelected)
-                        ChoiceRow(TextSize.LARGE, R.string.text_size_large, R.string.text_size_large_desc, textSize, onTextSizeSelected)
-                        ChoiceRow(TextSize.EXTRA_LARGE, R.string.text_size_extra_large, R.string.text_size_extra_large_desc, textSize, onTextSizeSelected)
+        if (backupService != null) {
+            item(key = "account_data") {
+                Column {
+                    SectionHeader(stringResource(R.string.settings_account_data))
+                    DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+                        SettingsIconNavRow(
+                            icon = painterResource(R.drawable.ic_cloud_backup),
+                            title = stringResource(R.string.settings_backup_row_title),
+                            description = stringResource(R.string.settings_backup_row_subtitle),
+                            onClick = onOpenBackup,
+                            tag = "settings_backup",
+                        )
+                        HorizontalDivider(color = ext.hairlineBorder)
+                        SettingsIconNavRow(
+                            icon = painterResource(R.drawable.ic_receipt),
+                            title = stringResource(R.string.settings_import_export_title),
+                            description = stringResource(R.string.settings_import_export_sub),
+                            onClick = onOpenImportExport,
+                            tag = "settings_import_export",
+                        )
                     }
                 }
             }
@@ -135,12 +167,59 @@ fun SettingsScreen(
         item(key = "preferences") {
             Column {
                 SectionHeader(stringResource(R.string.settings_preferences))
-                DarazaCard(modifier = Modifier.fillMaxWidth()) {
-                    ValueRow(stringResource(R.string.pref_currency), stringResource(R.string.pref_currency_value))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    ValueRow(stringResource(R.string.pref_language), stringResource(R.string.pref_language_value))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    ValueRow(stringResource(R.string.pref_regional), stringResource(R.string.pref_regional_value))
+                DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+                    DropdownPreferenceRow(
+                        icon = painterResource(R.drawable.ic_palette),
+                        title = stringResource(R.string.settings_appearance),
+                        subtitle = stringResource(R.string.settings_appearance_sub),
+                        selectedLabel = stringResource(themeLabel(themeMode)),
+                        options = ThemeMode.entries,
+                        optionLabel = { stringResource(themeLabel(it)) },
+                        selectedOption = themeMode,
+                        onSelected = onThemeSelected,
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    DropdownPreferenceRow(
+                        icon = painterResource(R.drawable.ic_language),
+                        title = stringResource(R.string.settings_text_size),
+                        subtitle = stringResource(R.string.settings_text_size_sub),
+                        selectedLabel = stringResource(textSizeLabel(textSize)),
+                        options = TextSize.entries,
+                        optionLabel = { stringResource(textSizeLabel(it)) },
+                        selectedOption = textSize,
+                        onSelected = onTextSizeSelected,
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget).padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        TintedCircleIcon(painterResource(R.drawable.ic_rupee), containerColor = ext.mintTile, contentColor = ext.onMintTile, size = 36.dp, iconSize = 18.dp)
+                        ValueRow(stringResource(R.string.pref_currency), stringResource(R.string.pref_currency_value), modifier = Modifier.weight(1f))
+                    }
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsIconNavRow(
+                        icon = painterResource(R.drawable.ic_language),
+                        title = stringResource(R.string.pref_regional),
+                        description = stringResource(R.string.pref_regional_value),
+                        onClick = onOpenVoice,
+                        tag = "settings_regional",
+                    )
+                }
+            }
+        }
+
+        item(key = "app_language") {
+            Column {
+                SectionHeader(stringResource(R.string.settings_app_language))
+                DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.sm) {
+                    PillSegmentedTabs(
+                        options = AppLanguage.entries,
+                        selected = appLanguage,
+                        label = { stringResource(if (it == AppLanguage.HINDI) R.string.app_lang_hindi else R.string.app_lang_english) },
+                        onSelected = onAppLanguageSelected,
+                    )
                 }
             }
         }
@@ -149,13 +228,39 @@ fun SettingsScreen(
             Column {
                 SectionHeader(stringResource(R.string.settings_ai))
                 DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
-                    AiRow(stringResource(R.string.ai_gemini_name), stringResource(R.string.ai_gemini_row_desc), aiStatuses[com.daraza.app.ai.provider.ProviderId.GEMINI], onOpenGemini, "settings_gemini")
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    AiRow(stringResource(R.string.ai_sarvam_name), stringResource(R.string.ai_sarvam_row_desc), aiStatuses[com.daraza.app.ai.provider.ProviderId.SARVAM], onOpenSarvam, "settings_sarvam")
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    AiRow(stringResource(R.string.ai_voice_title), stringResource(R.string.ai_voice_row_desc), null, onOpenVoice, "settings_voice")
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    AiRow(stringResource(R.string.ai_pin_screen_title), stringResource(if (pinSet) R.string.ai_pin_row_set else R.string.ai_pin_row_unset), null, onOpenPin, "settings_pin")
+                    SettingsIconNavRow(
+                        icon = painterResource(R.drawable.ic_sparkles),
+                        title = stringResource(R.string.ai_gemini_name),
+                        description = stringResource(R.string.ai_gemini_row_desc),
+                        status = aiStatuses[ProviderId.GEMINI],
+                        onClick = onOpenGemini,
+                        tag = "settings_gemini",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsIconNavRow(
+                        icon = painterResource(R.drawable.ic_mic),
+                        title = stringResource(R.string.ai_sarvam_name),
+                        description = stringResource(R.string.ai_sarvam_row_desc),
+                        status = aiStatuses[ProviderId.SARVAM],
+                        onClick = onOpenSarvam,
+                        tag = "settings_sarvam",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsIconNavRow(
+                        icon = painterResource(R.drawable.ic_language),
+                        title = stringResource(R.string.ai_voice_title),
+                        description = stringResource(R.string.ai_voice_row_desc),
+                        onClick = onOpenVoice,
+                        tag = "settings_voice",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    SettingsIconNavRow(
+                        icon = painterResource(R.drawable.ic_key),
+                        title = stringResource(R.string.ai_pin_screen_title),
+                        description = stringResource(if (pinSet) R.string.ai_pin_row_set else R.string.ai_pin_row_unset),
+                        onClick = onOpenPin,
+                        tag = "settings_pin",
+                    )
                 }
             }
         }
@@ -164,35 +269,37 @@ fun SettingsScreen(
             Column {
                 SectionHeader(stringResource(R.string.settings_privacy))
                 DarazaCard(modifier = Modifier.fillMaxWidth()) {
-                    TextRow(stringResource(R.string.privacy_local_title), stringResource(R.string.privacy_local_body))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        TintedCircleIcon(painterResource(R.drawable.ic_shield_lock), containerColor = ext.mintTile, contentColor = ext.onMintTile, size = 36.dp, iconSize = 18.dp)
+                        TextRow(stringResource(R.string.privacy_local_title), stringResource(R.string.privacy_local_body), modifier = Modifier.weight(1f))
+                    }
+                    HorizontalDivider(color = ext.hairlineBorder)
                     TextRow(stringResource(R.string.privacy_offline_title), stringResource(R.string.privacy_offline_body))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = ext.hairlineBorder)
                     TextRow(stringResource(R.string.privacy_no_account_title), stringResource(R.string.privacy_no_account_body))
                 }
             }
-        }
-
-        if (backupService != null) {
-            item(key = "backup_recovery") { BackupRecoveryCard(backupService) }
         }
 
         item(key = "about") {
             Column {
                 SectionHeader(stringResource(R.string.settings_about))
                 DarazaCard(modifier = Modifier.fillMaxWidth()) {
-                    ValueRow(stringResource(R.string.about_application), stringResource(R.string.app_name))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        TintedCircleIcon(rememberVectorPainter(Icons.Filled.Info), containerColor = ext.mintTile, contentColor = ext.onMintTile, size = 36.dp, iconSize = 18.dp)
+                        ValueRow(stringResource(R.string.about_application), stringResource(R.string.app_name), modifier = Modifier.weight(1f))
+                    }
+                    HorizontalDivider(color = ext.hairlineBorder)
                     ValueRow(
                         stringResource(R.string.about_version),
                         stringResource(R.string.about_version_value, appInfo.versionName, appInfo.versionCode),
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = ext.hairlineBorder)
                     ValueRow(
                         stringResource(R.string.about_build),
                         stringResource(R.string.about_build_value, appInfo.buildType.replaceFirstChar { it.uppercase() }),
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(color = ext.hairlineBorder)
                     TextRow(stringResource(R.string.about_product), stringResource(R.string.about_product_value))
                     Text(
                         text = stringResource(R.string.tagline),
@@ -206,140 +313,112 @@ fun SettingsScreen(
     }
 }
 
+private fun themeLabel(mode: ThemeMode): Int = when (mode) {
+    ThemeMode.SYSTEM -> R.string.theme_system
+    ThemeMode.LIGHT -> R.string.theme_light
+    ThemeMode.DARK -> R.string.theme_dark
+}
+
+private fun textSizeLabel(size: TextSize): Int = when (size) {
+    TextSize.STANDARD -> R.string.text_size_standard
+    TextSize.LARGE -> R.string.text_size_large
+    TextSize.EXTRA_LARGE -> R.string.text_size_extra_large
+}
+
 @Composable
-private fun BackupRecoveryCard(service: com.daraza.app.data.backup.BackupService) {
-    val context = LocalContext.current
-    val snackbar = LocalSnackbar.current
-    val scope = rememberCoroutineScope()
-    var passphrase by remember { mutableStateOf("") }
-    var pendingUri by remember { mutableStateOf<Uri?>(null) }
-    var restoring by remember { mutableStateOf(false) }
-    var showPassphrase by remember { mutableStateOf(false) }
-    var showRestoreWarning by remember { mutableStateOf(false) }
-    val createLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) { pendingUri = uri; restoring = false; showPassphrase = true }
-    }
-    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { pendingUri = uri; showRestoreWarning = true }
-    }
-
-    Column {
-        SectionHeader("Backup & Recovery")
-        DarazaCard(modifier = Modifier.fillMaxWidth()) {
-            TextRow("Create encrypted backup", "Export all local Daraza data through Android storage.")
-            Button(onClick = { createLauncher.launch("daraza-backup.dzb") }, modifier = Modifier.padding(horizontal = Spacing.sm)) { Text("Create backup") }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            TextRow("Restore backup", "Validate the backup, then replace active local data only after confirmation.")
-            Button(onClick = { restoreLauncher.launch(arrayOf("application/octet-stream", "application/zip", "*/*")) }, modifier = Modifier.padding(horizontal = Spacing.sm)) { Text("Choose backup") }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            TextRow("Local-only protection", "A backup saved only on this device does not protect against device loss. Automatic backups and device synchronization are not enabled yet.")
+private fun <T> DropdownPreferenceRow(
+    icon: Painter,
+    title: String,
+    subtitle: String,
+    selectedLabel: String,
+    options: List<T>,
+    optionLabel: @Composable (T) -> String,
+    selectedOption: T,
+    onSelected: (T) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val ext = DarazaTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = Size.minTouchTarget)
+            .clickable { expanded = true }
+            .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        TintedCircleIcon(icon, containerColor = ext.mintTile, contentColor = ext.onMintTile, size = 36.dp, iconSize = 18.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-
-    if (showRestoreWarning) {
-        AlertDialog(
-            onDismissRequest = { showRestoreWarning = false; pendingUri = null },
-            title = { Text("Replace local data?") },
-            text = { Text("Restoring replaces the active local database with the validated backup. This cannot be undone. Continue only if this is the backup you intend to use.") },
-            confirmButton = { Button(onClick = { showRestoreWarning = false; restoring = true; showPassphrase = true }) { Text("Continue") } },
-            dismissButton = { Button(onClick = { showRestoreWarning = false; pendingUri = null }) { Text("Cancel") } },
-        )
-    }
-    if (showPassphrase) {
-        AlertDialog(
-            onDismissRequest = { showPassphrase = false; pendingUri = null },
-            title = { Text(if (restoring) "Decrypt backup" else "Protect backup") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Text(if (restoring) "Enter the passphrase used when this backup was created." else "Use at least 8 characters. This passphrase is required after reinstall.")
-                    OutlinedTextField(value = passphrase, onValueChange = { passphrase = it }, label = { Text("Passphrase") }, singleLine = true)
+        Box {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = ext.segmentedTrack,
+                border = BorderStroke(1.dp, ext.hairlineBorder),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = Spacing.sm, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(selectedLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val uri = pendingUri ?: return@Button
-                    showPassphrase = false
-                    scope.launch {
-                        val message = if (restoring) {
-                            val input = context.contentResolver.openInputStream(uri)
-                            if (input == null) "Unable to open the selected backup" else service.restoreBackup(input, passphrase).let { result ->
-                                if (result is com.daraza.app.data.backup.BackupService.RestoreResult.Success) "Backup restored successfully" else (result as com.daraza.app.data.backup.BackupService.RestoreResult.Failure).message
-                            }
-                        } else {
-                            val output = context.contentResolver.openOutputStream(uri)
-                            if (output == null) "Unable to open the selected destination" else service.createBackup(output, passphrase).let { result ->
-                                if (result is com.daraza.app.data.backup.BackupService.BackupResult.Success) "Encrypted backup created successfully" else (result as com.daraza.app.data.backup.BackupService.BackupResult.Failure).message
-                            }
-                        }
-                        snackbar(message)
-                        passphrase = ""
-                        pendingUri = null
-                    }
-                }) { Text("Proceed") }
-            },
-            dismissButton = { Button(onClick = { showPassphrase = false; pendingUri = null }) { Text("Cancel") } },
-        )
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { option ->
+                    val label = optionLabel(option)
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        trailingIcon = { if (option == selectedOption) Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) },
+                        onClick = { onSelected(option); expanded = false },
+                    )
+                }
+            }
+        }
     }
 }
 
-/** A tappable row that opens an AI or voice settings screen, with a status in words. */
 @Composable
-private fun AiRow(title: String, description: String, status: com.daraza.app.ai.provider.ProviderStatus?, onClick: () -> Unit, tag: String) {
+private fun SettingsIconNavRow(
+    icon: Painter,
+    title: String,
+    description: String,
+    status: ProviderStatus? = null,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    val ext = DarazaTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = Size.minTouchTarget)
             .clickable(onClick = onClick, role = Role.Button)
-            .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+            .padding(horizontal = Spacing.xs, vertical = Spacing.xs)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
+        TintedCircleIcon(
+            icon = icon,
+            containerColor = ext.mintTile,
+            contentColor = ext.onMintTile,
+            size = 36.dp,
+            iconSize = 18.dp,
+        )
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (status != null) com.daraza.app.feature.ai.ProviderStatusBadge(status, Modifier.padding(top = Spacing.xxs))
+            if (status != null) ProviderStatusBadge(status, Modifier.padding(top = Spacing.xxs))
         }
-        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** One radio choice. The whole row is the click target (large and easy to hit). */
-@Composable
-private fun <T> ChoiceRow(
-    option: T,
-    titleRes: Int,
-    descriptionRes: Int,
-    selected: T,
-    onSelected: (T) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = Size.minTouchTarget)
-            .selectable(
-                selected = option == selected,
-                onClick = { onSelected(option) },
-                role = Role.RadioButton,
-            )
-            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        // The whole row is the click target; the button itself only reflects state.
-        RadioButton(selected = option == selected, onClick = null)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(titleRes),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = stringResource(descriptionRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -347,6 +426,6 @@ private fun <T> ChoiceRow(
 @Composable
 private fun SettingsPreview() {
     DarazaTheme(darkTheme = false) {
-        SettingsScreen(ThemeMode.SYSTEM, TextSize.STANDARD, AppInfo("0.1.0", 1, "debug"), {}, {})
+        SettingsScreen(ThemeMode.SYSTEM, TextSize.STANDARD, AppInfo("0.6.0", 6, "debug"), {}, {})
     }
 }
