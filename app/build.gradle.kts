@@ -8,6 +8,14 @@ plugins {
 android {
     namespace = "com.daraza.app"
     compileSdk = 37
+    ndkVersion = "29.0.13113456"
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
+    }
 
     defaultConfig {
         applicationId = "com.daraza.app"
@@ -18,6 +26,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Keep the APK small: Daraza ships English (default) and Hindi interface resources.
         androidResources.localeFilters += listOf("en", "hi")
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildTypes {

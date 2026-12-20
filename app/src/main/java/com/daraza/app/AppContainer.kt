@@ -3,6 +3,7 @@ package com.daraza.app
 import android.content.Context
 import com.daraza.app.ai.AiServices
 import com.daraza.app.ai.local.LocalModelManager
+import com.daraza.app.ai.local.LocalInferenceEngine
 import com.daraza.app.core.common.AppContainer
 import com.daraza.app.core.common.ReminderNotifier
 import com.daraza.app.core.common.TodayTicker
@@ -54,6 +55,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
     override val backupService: BackupService by lazy { BackupService(appContext, database) }
     override val localModelManager: LocalModelManager by lazy { LocalModelManager(appContext) }
+    override val localInferenceEngine: LocalInferenceEngine by lazy { LocalInferenceEngine(appContext) }
     override val reminderNotifier: ReminderNotifier by lazy {
         AndroidReminderNotifier(appContext, portfolioRepository, settingsRepository, financialClock)
     }

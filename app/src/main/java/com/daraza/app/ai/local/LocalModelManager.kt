@@ -65,7 +65,7 @@ sealed interface LocalModelState {
 
 /**
  * Downloads one selected GGUF artifact at a time into app-private storage.
- * The native llama.cpp runtime is intentionally not coupled to this manager yet.
+ * The native runtime receives only the resulting app-private file path on demand.
  */
 class LocalModelManager(context: Context, private val http: OkHttpClient = OkHttpClient()) {
     private val root = File(context.applicationContext.filesDir, "local-models").also(File::mkdirs)
@@ -117,6 +117,10 @@ class LocalModelManager(context: Context, private val http: OkHttpClient = OkHtt
     }
 
     fun cancel() { cancelled.set(true) }
+
+    /** Returns a verified installed model path, or null when the profile is unavailable. */
+    fun installedFile(profile: LocalModelProfile): File? =
+        (states.value[profile] as? LocalModelState.Installed)?.file?.takeIf { it.isFile && it.length() > 0L }
 
     suspend fun delete(profile: LocalModelProfile) = withContext(Dispatchers.IO) {
         cancelled.set(true)
