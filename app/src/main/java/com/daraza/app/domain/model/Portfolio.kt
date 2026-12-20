@@ -22,6 +22,10 @@ data class LoanSummary(
     val error: DomainError?,
     /** The date of the repayment that settled the loan, when it is settled. */
     val settledOn: LocalDate?,
+    /** Active configuration in force on the valuation date, used for rate labels & collect-day schedules. */
+    val currentConfiguration: InterestConfiguration? = null,
+    /** Latest non-reversed repayment on or before the valuation date. */
+    val latestRepaymentDate: LocalDate? = null,
 ) {
     val status: LoanStatus get() = balance?.status ?: loan.status
     val isOpen: Boolean get() = status.isOpen

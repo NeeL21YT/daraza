@@ -28,6 +28,12 @@ object PortfolioCalculator {
     fun summarizeLoan(snapshot: LoanSnapshot, borrowerName: String, asOf: LocalDate): LoanSummary {
         // A loan dated after "today" is valued on its own lending date (principal only, nothing accrued).
         val valuationDate = maxOf(asOf, snapshot.loan.lendingDate)
+        val sortedConfigs = snapshot.configurations.sortedBy { it.effectiveDate }
+        val currentConfig = sortedConfigs.lastOrNull { !it.effectiveDate.isAfter(valuationDate) } ?: sortedConfigs.firstOrNull()
+        val latestRepaymentDate = snapshot.repayments
+            .asSequence()
+            .filter { !it.isReversed && !it.repaymentDate.isAfter(valuationDate) }
+            .maxOfOrNull { it.repaymentDate }
         return when (val result = LoanBalanceCalculator.calculate(snapshot, valuationDate)) {
             is DomainResult.Success -> LoanSummary(
                 loan = snapshot.loan,
@@ -35,8 +41,18 @@ object PortfolioCalculator {
                 balance = result.value,
                 error = null,
                 settledOn = if (result.value.status == LoanStatus.SETTLED) settlementDate(snapshot, valuationDate) else null,
+                currentConfiguration = currentConfig,
+                latestRepaymentDate = latestRepaymentDate,
             )
-            is DomainResult.Failure -> LoanSummary(snapshot.loan, borrowerName, null, result.error, null)
+            is DomainResult.Failure -> LoanSummary(
+                loan = snapshot.loan,
+                borrowerName = borrowerName,
+                balance = null,
+                error = result.error,
+                settledOn = null,
+                currentConfiguration = currentConfig,
+                latestRepaymentDate = latestRepaymentDate,
+            )
         }
     }
 

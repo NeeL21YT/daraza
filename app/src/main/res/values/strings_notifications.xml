@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dashboard & Reminders entry -->
+    <string name="dashboard_reminders_cd">Reminders and due dates</string>
+    <string name="dashboard_collect_banner_title">Collect day &amp; due alerts</string>
+    <string name="dashboard_collect_banner_more">View all (%1$d)</string>
+
+    <!-- Reminders Hub -->
+    <string name="reminders_title">Reminders &amp; Collect Day</string>
+    <string name="reminders_section_today">Action needed today</string>
+    <string name="reminders_section_upcoming">Upcoming collect days &amp; maturities</string>
+    <string name="reminders_stat_overdue">Overdue</string>
+    <string name="reminders_stat_today">Due / Collect</string>
+    <string name="reminders_stat_upcoming">Upcoming</string>
+    <string name="reminders_badge_overdue">Overdue</string>
+    <string name="reminders_badge_due_today">Due today</string>
+    <string name="reminders_badge_collect_today">Collect day</string>
+    <string name="reminders_badge_due_soon">Due soon</string>
+    <string name="reminders_badge_upcoming">Collect soon</string>
+    <plurals name="reminders_desc_overdue_days">
+        <item quantity="one">%d day overdue</item>
+        <item quantity="other">%d days overdue</item>
+    </plurals>
+    <string name="reminders_desc_due_today">Loan matures today</string>
+    <string name="reminders_desc_collect_today">Scheduled collect day today · %1$s interest</string>
+    <plurals name="reminders_desc_due_in">
+        <item quantity="one">Matures in %1$d day · %2$s</item>
+        <item quantity="other">Matures in %1$d days · %2$s</item>
+    </plurals>
+    <plurals name="reminders_desc_collect_in">
+        <item quantity="one">Collect day in %1$d day · %2$s</item>
+        <item quantity="other">Collect day in %1$d days · %2$s</item>
+    </plurals>
+    <string name="reminders_action_collect">Record payment</string>
+    <string name="reminders_action_open">View loan</string>
+    <string name="reminders_empty_title">No collection alerts</string>
+    <string name="reminders_empty_body">Loans due today, monthly collect days and overdue balances appear here automatically.</string>
+    <string name="reminders_settings_cd">Notification settings</string>
+    <string name="reminders_next_collect_label">Next collect day</string>
+
+    <!-- In-built Collection Calendar -->
+    <string name="calendar_title">Calendar &amp; Reminders</string>
+    <string name="calendar_cd">Open collection calendar</string>
+    <string name="calendar_tab_alerts">Alerts</string>
+    <string name="calendar_tab_calendar">Calendar</string>
+    <string name="calendar_today_btn">Today</string>
+    <string name="calendar_prev_month_cd">Previous month</string>
+    <string name="calendar_next_month_cd">Next month</string>
+    <string name="calendar_legend_collect">Collect / Due</string>
+    <string name="calendar_legend_overdue">Overdue</string>
+    <string name="calendar_legend_activity">Activity</string>
+    <string name="calendar_events_for_date">Schedule for %1$s</string>
+    <string name="calendar_day_empty">Nothing due or recorded on this date.</string>
+    <string name="calendar_badge_maturity">Maturity due</string>
+    <string name="calendar_badge_repayment">Payment received</string>
+    <string name="calendar_badge_loan">Loan given</string>
+    <string name="calendar_sub_owed">%1$s owed</string>
+    <string name="calendar_sub_paid">Received %1$s</string>
+    <string name="calendar_sub_lent">Lent %1$s</string>
+
+    <!-- System Notification Channel & Push Alerts -->
+    <string name="notif_channel_name">Collection &amp; Due Reminders</string>
+    <string name="notif_channel_desc">Collect day alerts, fixed-term due dates and overdue loan notifications</string>
+    <string name="notif_title_overdue">Overdue: %1$s</string>
+    <string name="notif_body_overdue">%1$s owed (%2$d days overdue). Tap to review or record repayment.</string>
+    <string name="notif_title_due_today">Due today: %1$s</string>
+    <string name="notif_body_due_today">%1$s owed · Loan matures today. Tap to collect or settle.</string>
+    <string name="notif_title_collect_today">Collect day today: %1$s</string>
+    <string name="notif_body_collect_today">Scheduled collect day · %1$s owed (%2$s accrued interest).</string>
+    <string name="notif_title_due_soon">Due in %1$d days: %2$s</string>
+    <string name="notif_body_due_soon">Matures on %1$s · %2$s currently owed.</string>
+    <string name="notif_title_upcoming_collect">Collect day in %1$d days: %2$s</string>
+    <string name="notif_body_upcoming_collect">Next collect day on %1$s · %2$s owed.</string>
+    <string name="notif_summary_title">Daraza collection reminders (%1$d)</string>
+    <string name="notif_summary_body">%1$d urgent, %2$d upcoming. Tap to view your collect list.</string>
+    <string name="notif_test_sample_title">Daraza reminders are active</string>
+    <string name="notif_test_sample_body">No loans are due today — you will be alerted automatically on collect days and due dates.</string>
+
+    <!-- Notification Settings -->
+    <string name="settings_notifications_title">Notifications</string>
+    <string name="settings_notifications_sub_on">Collect day &amp; due alerts at %1$s</string>
+    <string name="settings_notifications_sub_off">Paused</string>
+    <string name="notif_perm_missing_title">Allow device notifications</string>
+    <string name="notif_perm_missing_body">Allow Android notifications so Collect day and overdue alerts appear in your status bar.</string>
+    <string name="notif_perm_allow">Allow notifications</string>
+    <string name="notif_perm_open_settings">System settings</string>
+    <string name="notif_section_triggers">What to notify</string>
+    <string name="notif_master_title">Daily reminder notifications</string>
+    <string name="notif_master_body">Send local collection and due alerts automatically on schedule</string>
+    <string name="notif_collect_title">Collect day &amp; maturity alerts</string>
+    <string name="notif_collect_body">Alert on monthly/periodic collection dates and loan due dates</string>
+    <string name="notif_overdue_title">Overdue loan alerts</string>
+    <string name="notif_overdue_body">Keep reminding when an unpaid loan passes its due date</string>
+    <string name="notif_section_timing">Schedule &amp; advance notice</string>
+    <string name="notif_lead_label">Advance notice before due / collect day</string>
+    <string name="notif_lead_off">Same day</string>
+    <string name="notif_lead_1d">1 day</string>
+    <string name="notif_lead_3d">3 days</string>
+    <string name="notif_lead_7d">7 days</string>
+    <string name="notif_time_label">Daily check time (IST)</string>
+    <string name="notif_time_8">8:00 AM</string>
+    <string name="notif_time_9">9:00 AM</string>
+    <string name="notif_time_10">10:00 AM</string>
+    <string name="notif_time_18">6:00 PM</string>
+    <string name="notif_section_test">Preview &amp; test</string>
+    <string name="notif_send_test_title">Send notification now</string>
+    <string name="notif_send_test_body">Check current loans and post a real Android notification right away</string>
+    <string name="notif_view_all_title">Open reminders list</string>
+    <string name="notif_view_all_body">See overdue, collect day today and upcoming loans</string>
+    <string name="notif_test_posted">Posted %1$d alert notification(s).</string>
+    <string name="notif_test_posted_sample">Test notification posted to your phone.</string>
+    <string name="notif_test_denied">Please allow device notifications first.</string>
+    <string name="notif_test_disabled">Turn on daily reminder notifications first.</string>
+</resources>

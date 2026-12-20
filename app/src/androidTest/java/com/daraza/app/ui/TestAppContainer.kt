@@ -3,12 +3,15 @@ package com.daraza.app.ui
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.daraza.app.core.common.AppContainer
+import com.daraza.app.core.common.NotificationDispatchResult
+import com.daraza.app.core.common.ReminderNotifier
 import com.daraza.app.core.common.TodayTicker
 import com.daraza.app.data.backup.BackupService
 import com.daraza.app.data.local.DarazaDatabase
 import com.daraza.app.data.repository.RoomLendingRepositories
 import com.daraza.app.data.repository.RoomPortfolioRepository
 import com.daraza.app.domain.model.AppLanguage
+import com.daraza.app.domain.model.NotificationPreferences
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import com.daraza.app.domain.repository.AppMetaRepository
@@ -43,17 +46,26 @@ class TestAppContainer : AppContainer {
     override val portfolioRepository: PortfolioRepository = RoomPortfolioRepository(db)
     override val todayTicker: TodayTicker = TodayTicker(clock)
     override val backupService: BackupService = BackupService(ApplicationProvider.getApplicationContext(), db)
+    override val reminderNotifier: ReminderNotifier = object : ReminderNotifier {
+        override fun ensureChannel() {}
+        override fun hasPermission(): Boolean = true
+        override fun syncSchedule(prefs: NotificationPreferences) {}
+        override suspend fun checkAndNotify(force: Boolean, sendSampleIfEmpty: Boolean) = NotificationDispatchResult.NoDueReminders
+    }
 
     override val settingsRepository: SettingsRepository = object : SettingsRepository {
         private val theme = MutableStateFlow(ThemeMode.LIGHT)
         private val size = MutableStateFlow(TextSize.STANDARD)
         private val language = MutableStateFlow(AppLanguage.ENGLISH)
+        private val notifications = MutableStateFlow(NotificationPreferences())
         override val themeMode = theme
         override suspend fun setThemeMode(mode: ThemeMode) { theme.value = mode }
         override val textSize = size
         override suspend fun setTextSize(size: TextSize) { this.size.value = size }
         override val appLanguage = language
         override suspend fun setAppLanguage(language: AppLanguage) { this.language.value = language }
+        override val notificationPreferences = notifications
+        override suspend fun setNotificationPreferences(prefs: NotificationPreferences) { this.notifications.value = prefs }
     }
     override val appMetaRepository: AppMetaRepository = object : AppMetaRepository {
         private val map = HashMap<String, String>()

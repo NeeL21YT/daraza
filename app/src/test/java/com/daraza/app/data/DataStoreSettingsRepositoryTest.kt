@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.daraza.app.data.repository.DataStoreSettingsRepository
 import com.daraza.app.domain.model.AppLanguage
+import com.daraza.app.domain.model.NotificationPreferences
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import java.io.File
@@ -114,5 +115,27 @@ class DataStoreSettingsRepositoryTest {
         store3.edit { it[stringPreferencesKey("app_language")] = "unknown-lang" }
         assertEquals(AppLanguage.ENGLISH, DataStoreSettingsRepository(store3).appLanguage.first())
         scope3.coroutineContext[Job]!!.cancel()
+    }
+
+    @Test fun notificationPreferencesDefaultAndPersist() = runTest {
+        val scope1 = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val store1 = PreferenceDataStoreFactory.create(scope = scope1) { file() }
+        val repo1 = DataStoreSettingsRepository(store1)
+        assertEquals(NotificationPreferences(), repo1.notificationPreferences.first())
+
+        val updated = NotificationPreferences(
+            enabled = true,
+            collectDayEnabled = false,
+            overdueEnabled = true,
+            dueSoonDays = 7,
+            reminderHour = 18,
+        )
+        repo1.setNotificationPreferences(updated)
+        scope1.coroutineContext[Job]!!.cancel()
+
+        val scope2 = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val store2 = PreferenceDataStoreFactory.create(scope = scope2) { file() }
+        assertEquals(updated, DataStoreSettingsRepository(store2).notificationPreferences.first())
+        scope2.coroutineContext[Job]!!.cancel()
     }
 }

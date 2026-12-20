@@ -7,6 +7,7 @@ import com.daraza.app.domain.repository.AppMetaRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class DarazaApplication : Application() {
@@ -23,8 +24,11 @@ class DarazaApplication : Application() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 container.appMetaRepository.putIfAbsent(AppMetaRepository.DATABASE_ORIGIN_STAGE, "1")
+                container.reminderNotifier.ensureChannel()
+                val prefs = container.settingsRepository.notificationPreferences.first()
+                container.reminderNotifier.syncSchedule(prefs)
             } catch (error: Exception) {
-                Log.w(TAG, "Local database initialisation failed", error)
+                Log.w(TAG, "Local initialization failed", error)
             }
         }
     }

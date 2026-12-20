@@ -3,10 +3,12 @@ package com.daraza.app
 import android.content.Context
 import com.daraza.app.ai.AiServices
 import com.daraza.app.core.common.AppContainer
+import com.daraza.app.core.common.ReminderNotifier
 import com.daraza.app.core.common.TodayTicker
-import com.daraza.app.data.local.DarazaDatabase
 import com.daraza.app.data.backup.BackupService
+import com.daraza.app.data.local.DarazaDatabase
 import com.daraza.app.data.local.settingsDataStore
+import com.daraza.app.data.notifications.AndroidReminderNotifier
 import com.daraza.app.data.repository.DataStoreSettingsRepository
 import com.daraza.app.data.repository.RoomPortfolioRepository
 import com.daraza.app.data.repository.RoomAppMetaRepository
@@ -50,6 +52,9 @@ class DefaultAppContainer(context: Context) : AppContainer {
         RoomAppMetaRepository(database.appMetaDao())
     }
     override val backupService: BackupService by lazy { BackupService(appContext, database) }
+    override val reminderNotifier: ReminderNotifier by lazy {
+        AndroidReminderNotifier(appContext, portfolioRepository, settingsRepository, financialClock)
+    }
     override val borrowerRepository: BorrowerRepository get() = lending.borrowers
     override val interestRepository: InterestRepository get() = lending.interest
     override val loanRepository: LoanRepository get() = lending.loans

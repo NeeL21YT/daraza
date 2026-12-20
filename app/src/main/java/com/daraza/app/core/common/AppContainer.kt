@@ -32,6 +32,7 @@ interface AppContainer {
     val portfolioRepository: PortfolioRepository
     val appMetaRepository: AppMetaRepository
     val backupService: BackupService
+    val reminderNotifier: ReminderNotifier
 
     // Lending data (Stage 2 repositories, used by the Stage 3 screens).
     val borrowerRepository: BorrowerRepository

@@ -1,6 +1,7 @@
 package com.daraza.app.domain.repository
 
 import com.daraza.app.domain.model.AppLanguage
+import com.daraza.app.domain.model.NotificationPreferences
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -20,4 +21,9 @@ interface SettingsRepository {
     val appLanguage: Flow<AppLanguage>
 
     suspend fun setAppLanguage(language: AppLanguage)
+
+    /** Emits notification & collection reminder preferences. */
+    val notificationPreferences: Flow<NotificationPreferences>
+
+    suspend fun setNotificationPreferences(prefs: NotificationPreferences)
 }

@@ -29,6 +29,9 @@ object Routes {
     const val AI_PIN = "ai/pin"
     const val BACKUP = "settings/backup"
     const val IMPORT_EXPORT = "settings/import-export"
+    const val NOTIFICATIONS = "settings/notifications"
+    const val REMINDERS = "reminders"
+    const val CALENDAR = "calendar"
 
     fun borrower(id: String) = "borrower/$id"
     fun borrowerEdit(id: String) = "borrower/$id/edit"

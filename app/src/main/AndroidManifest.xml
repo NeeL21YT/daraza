@@ -5,10 +5,14 @@
         Permissions, each with a reason:
           INTERNET      only for the optional AI features (Gemini chat, Sarvam speech) using the user's own keys.
                         All lending records, balances and manual features work with no network at all.
-          RECORD_AUDIO  only while the user is recording a voice message in the assistant (never in the background).
+          RECORD_AUDIO        only while the user is recording a voice message in the assistant (never in the background).
+          POST_NOTIFICATIONS  only for local Collect day, maturity and overdue reminders (no push servers).
+          RECEIVE_BOOT_COMPLETED  re-arms local daily reminder alarms after phone restart.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
@@ -40,6 +44,16 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <receiver
+            android:name=".data.notifications.ReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

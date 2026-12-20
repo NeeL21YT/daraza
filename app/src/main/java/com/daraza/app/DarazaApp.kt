@@ -12,6 +12,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,12 +35,22 @@ import kotlinx.coroutines.launch
 
 /** App shell: bottom navigation, snackbars and the navigation graph. */
 @Composable
-fun DarazaApp(initialLanguage: AppLanguage = AppLanguage.Default) {
+fun DarazaApp(
+    initialLanguage: AppLanguage = AppLanguage.Default,
+    pendingRoute: String? = null,
+    onPendingRouteConsumed: () -> Unit = {},
+) {
     val container = LocalAppContainer.current
     val appLanguage by container.settingsRepository.appLanguage.collectAsStateWithLifecycle(initialValue = initialLanguage)
 
     ProvideAppLanguage(appLanguage) {
         val navController = rememberNavController()
+        LaunchedEffect(pendingRoute) {
+            if (!pendingRoute.isNullOrBlank()) {
+                navController.navigate(pendingRoute) { launchSingleTop = true }
+                onPendingRouteConsumed()
+            }
+        }
         val backStackEntry by navController.currentBackStackEntryAsState()
         val route = backStackEntry?.destination?.route
         val current = DarazaDestination.fromRoute(route)

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dashboard & Reminders entry -->
+    <string name="dashboard_reminders_cd">रिमाइंडर और देय तिथियाँ</string>
+    <string name="dashboard_collect_banner_title">संग्रह दिवस और देय अलर्ट</string>
+    <string name="dashboard_collect_banner_more">सभी देखें (%1$d)</string>
+
+    <!-- Reminders Hub -->
+    <string name="reminders_title">रिमाइंडर और संग्रह दिवस</string>
+    <string name="reminders_section_today">आज ध्यान देने योग्य</string>
+    <string name="reminders_section_upcoming">आगामी संग्रह दिवस और देय तिथियाँ</string>
+    <string name="reminders_stat_overdue">अतिदेय</string>
+    <string name="reminders_stat_today">आज देय / संग्रह</string>
+    <string name="reminders_stat_upcoming">आगामी</string>
+    <string name="reminders_badge_overdue">अतिदेय</string>
+    <string name="reminders_badge_due_today">आज देय</string>
+    <string name="reminders_badge_collect_today">संग्रह दिवस</string>
+    <string name="reminders_badge_due_soon">शीघ्र देय</string>
+    <string name="reminders_badge_upcoming">शीघ्र संग्रह</string>
+    <plurals name="reminders_desc_overdue_days">
+        <item quantity="one">%d दिन से ऊपर</item>
+        <item quantity="other">%d दिन से ऊपर</item>
+    </plurals>
+    <string name="reminders_desc_due_today">आज लोन की देय तिथि है</string>
+    <string name="reminders_desc_collect_today">आज निर्धारित संग्रह दिवस · %1$s ब्याज</string>
+    <plurals name="reminders_desc_due_in">
+        <item quantity="one">%1$d दिन में देय · %2$s</item>
+        <item quantity="other">%1$d दिन में देय · %2$s</item>
+    </plurals>
+    <plurals name="reminders_desc_collect_in">
+        <item quantity="one">%1$d दिन में संग्रह · %2$s</item>
+        <item quantity="other">%1$d दिन में संग्रह · %2$s</item>
+    </plurals>
+    <string name="reminders_action_collect">भुगतान दर्ज करें</string>
+    <string name="reminders_action_open">लोन देखें</string>
+    <string name="reminders_empty_title">कोई संग्रह अलर्ट नहीं</string>
+    <string name="reminders_empty_body">आज देय लोन, मासिक संग्रह दिवस और अतिदेय बकाया अपने आप यहाँ दिखेंगे।</string>
+    <string name="reminders_settings_cd">सूचना सेटिंग्स</string>
+    <string name="reminders_next_collect_label">अगला संग्रह दिवस</string>
+
+    <!-- In-built Collection Calendar -->
+    <string name="calendar_title">कैलेंडर और रिमाइंडर</string>
+    <string name="calendar_cd">संग्रह कैलेंडर खोलें</string>
+    <string name="calendar_tab_alerts">अलर्ट</string>
+    <string name="calendar_tab_calendar">कैलेंडर</string>
+    <string name="calendar_today_btn">आज</string>
+    <string name="calendar_prev_month_cd">पिछला महीना</string>
+    <string name="calendar_next_month_cd">अगला महीना</string>
+    <string name="calendar_legend_collect">संग्रह / देय</string>
+    <string name="calendar_legend_overdue">अतिदेय</string>
+    <string name="calendar_legend_activity">गतिविधि</string>
+    <string name="calendar_events_for_date">%1$s का विवरण</string>
+    <string name="calendar_day_empty">इस तारीख पर कोई देय या दर्ज रिकॉर्ड नहीं है।</string>
+    <string name="calendar_badge_maturity">देय तिथि</string>
+    <string name="calendar_badge_repayment">भुगतान प्राप्त</string>
+    <string name="calendar_badge_loan">लोन दिया गया</string>
+    <string name="calendar_sub_owed">%1$s बकाया</string>
+    <string name="calendar_sub_paid">%1$s प्राप्त</string>
+    <string name="calendar_sub_lent">%1$s दिया गया</string>
+
+    <!-- System Notification Channel & Push Alerts -->
+    <string name="notif_channel_name">संग्रह और देय रिमाइंडर</string>
+    <string name="notif_channel_desc">संग्रह दिवस, देय तिथि और अतिदेय लोन अलर्ट</string>
+    <string name="notif_title_overdue">अतिदेय: %1$s</string>
+    <string name="notif_body_overdue">%1$s बकाया (%2$d दिन से ऊपर)। भुगतान दर्ज करने के लिए टैप करें।</string>
+    <string name="notif_title_due_today">आज देय: %1$s</string>
+    <string name="notif_body_due_today">%1$s बकाया · आज लोन की देय तिथि है।</string>
+    <string name="notif_title_collect_today">आज संग्रह दिवस: %1$s</string>
+    <string name="notif_body_collect_today">आज निर्धारित संग्रह दिवस · कुल %1$s बकाया (%2$s ब्याज)।</string>
+    <string name="notif_title_due_soon">%1$d दिन में देय: %2$s</string>
+    <string name="notif_body_due_soon">देय तिथि %1$s · वर्तमान बकाया %2$s।</string>
+    <string name="notif_title_upcoming_collect">%1$d दिन में संग्रह: %2$s</string>
+    <string name="notif_body_upcoming_collect">अगला संग्रह दिवस %1$s · %2$s बकाया।</string>
+    <string name="notif_summary_title">Daraza संग्रह रिमाइंडर (%1$d)</string>
+    <string name="notif_summary_body">%1$d तुरंत, %2$d आगामी। संग्रह सूची देखने के लिए टैप करें।</string>
+    <string name="notif_test_sample_title">Daraza रिमाइंडर सक्रिय हैं</string>
+    <string name="notif_test_sample_body">आज कोई लोन देय नहीं है — संग्रह दिवस और देय तिथियों पर आपको अपने आप सूचना मिलेगी।</string>
+
+    <!-- Notification Settings -->
+    <string name="settings_notifications_title">सूचनाएँ</string>
+    <string name="settings_notifications_sub_on">संग्रह व देय अलर्ट %1$s पर</string>
+    <string name="settings_notifications_sub_off">रोकी गई</string>
+    <string name="notif_perm_missing_title">फ़ोन सूचनाएँ अनुमति दें</string>
+    <string name="notif_perm_missing_body">स्टेटस बार में संग्रह दिवस और अतिदेय अलर्ट दिखाने के लिए सूचना अनुमति आवश्यक है।</string>
+    <string name="notif_perm_allow">अनुमति दें</string>
+    <string name="notif_perm_open_settings">सिस्टम सेटिंग्स</string>
+    <string name="notif_section_triggers">क्या सूचित करें</string>
+    <string name="notif_master_title">दैनिक रिमाइंडर सूचनाएँ</string>
+    <string name="notif_master_body">निर्धारित समय पर संग्रह और देय तिथि की स्थानीय सूचनाएँ भेजें</string>
+    <string name="notif_collect_title">संग्रह दिवस और देय तिथि अलर्ट</string>
+    <string name="notif_collect_body">मासिक/आवधिक संग्रह तिथियों और निश्चित अवधि देय तिथियों पर सूचित करें</string>
+    <string name="notif_overdue_title">अतिदेय लोन अलर्ट</string>
+    <string name="notif_overdue_body">देय तिथि बीतने के बाद भी बकाया होने पर सूचित करें</string>
+    <string name="notif_section_timing">समय और अग्रिम सूचना</string>
+    <string name="notif_lead_label">देय / संग्रह दिवस से पहले अग्रिम सूचना</string>
+    <string name="notif_lead_off">उसी दिन</string>
+    <string name="notif_lead_1d">1 दिन</string>
+    <string name="notif_lead_3d">3 दिन</string>
+    <string name="notif_lead_7d">7 दिन</string>
+    <string name="notif_time_label">दैनिक जांच समय (IST)</string>
+    <string name="notif_time_8">सुबह 8</string>
+    <string name="notif_time_9">सुबह 9</string>
+    <string name="notif_time_10">सुबह 10</string>
+    <string name="notif_time_18">शाम 6</string>
+    <string name="notif_section_test">पूर्वावलोकन और जांच</string>
+    <string name="notif_send_test_title">अभी सूचना भेजें</string>
+    <string name="notif_send_test_body">वर्तमान लोन जांचें और अभी एक वास्तविक सूचना भेजें</string>
+    <string name="notif_view_all_title">रिमाइंडर सूची खोलें</string>
+    <string name="notif_view_all_body">सभी अतिदेय, आज के संग्रह दिवस और आगामी लोन देखें</string>
+    <string name="notif_test_posted">%1$d रिमाइंडर सूचना भेजी गई।</string>
+    <string name="notif_test_posted_sample">फ़ोन पर परीक्षण सूचना भेजी गई।</string>
+    <string name="notif_test_denied">कृपया पहले सूचना अनुमति दें।</string>
+    <string name="notif_test_disabled">कृपया पहले दैनिक रिमाइंडर चालू करें।</string>
+</resources>

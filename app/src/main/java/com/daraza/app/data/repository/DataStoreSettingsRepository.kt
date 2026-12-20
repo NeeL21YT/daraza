@@ -2,10 +2,13 @@ package com.daraza.app.data.repository
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.daraza.app.domain.model.AppLanguage
+import com.daraza.app.domain.model.NotificationPreferences
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import com.daraza.app.domain.repository.SettingsRepository
@@ -37,6 +40,23 @@ class DataStoreSettingsRepository(
         .map { prefs -> AppLanguage.fromStorageValue(prefs[APP_LANGUAGE_KEY]) }
         .distinctUntilChanged()
 
+    override val notificationPreferences: Flow<NotificationPreferences> = dataStore.data
+        .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
+        .map { prefs ->
+            NotificationPreferences(
+                enabled = prefs[NOTIF_ENABLED_KEY] ?: true,
+                collectDayEnabled = prefs[NOTIF_COLLECT_DAY_KEY] ?: true,
+                overdueEnabled = prefs[NOTIF_OVERDUE_KEY] ?: true,
+                dueSoonDays = NotificationPreferences.normalizeDueSoonDays(
+                    prefs[NOTIF_DUE_SOON_DAYS_KEY] ?: NotificationPreferences.DEFAULT_DUE_SOON_DAYS,
+                ),
+                reminderHour = NotificationPreferences.normalizeReminderHour(
+                    prefs[NOTIF_HOUR_KEY] ?: NotificationPreferences.DEFAULT_REMINDER_HOUR,
+                ),
+            )
+        }
+        .distinctUntilChanged()
+
     override suspend fun setTextSize(size: TextSize) {
         dataStore.edit { prefs -> prefs[TEXT_SIZE_KEY] = size.storageValue }
     }
@@ -49,9 +69,24 @@ class DataStoreSettingsRepository(
         dataStore.edit { prefs -> prefs[APP_LANGUAGE_KEY] = language.storageValue }
     }
 
+    override suspend fun setNotificationPreferences(prefs: NotificationPreferences) {
+        dataStore.edit { store ->
+            store[NOTIF_ENABLED_KEY] = prefs.enabled
+            store[NOTIF_COLLECT_DAY_KEY] = prefs.collectDayEnabled
+            store[NOTIF_OVERDUE_KEY] = prefs.overdueEnabled
+            store[NOTIF_DUE_SOON_DAYS_KEY] = NotificationPreferences.normalizeDueSoonDays(prefs.dueSoonDays)
+            store[NOTIF_HOUR_KEY] = NotificationPreferences.normalizeReminderHour(prefs.reminderHour)
+        }
+    }
+
     private companion object {
         val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
         val TEXT_SIZE_KEY = stringPreferencesKey("text_size")
         val APP_LANGUAGE_KEY = stringPreferencesKey("app_language")
+        val NOTIF_ENABLED_KEY = booleanPreferencesKey("notifications_enabled")
+        val NOTIF_COLLECT_DAY_KEY = booleanPreferencesKey("notif_collect_day")
+        val NOTIF_OVERDUE_KEY = booleanPreferencesKey("notif_overdue")
+        val NOTIF_DUE_SOON_DAYS_KEY = intPreferencesKey("notif_due_soon_days")
+        val NOTIF_HOUR_KEY = intPreferencesKey("notif_reminder_hour")
     }
 }
