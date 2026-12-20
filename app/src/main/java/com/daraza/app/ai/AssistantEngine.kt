@@ -74,13 +74,34 @@ class AssistantEngine(
             is Step.Failed -> EngineResult.Failed(parsed.error)
             // The model answered twice with unusable output. A plain read-only question is still understood from its own words;
             // anything else (above all, anything that would change data) fails honestly instead of being guessed.
-            is Step.Malformed -> KeywordIntent.interpret(latest)
+            is Step.Malformed -> KeywordIntent.interpret(latest, prior)
                 ?.let { resolve(it, latest, prior, priorConversation, pendingProposal) }
                 ?: EngineResult.Failed(AiError.InvalidResponse)
             is Step.Ok -> {
                 var interpretation = parsed.interpretation
-                if (interpretation.intent == IntentType.UNKNOWN_INTENT && pendingProposal == null) {
-                    KeywordIntent.interpret(latest)?.let { interpretation = it }
+                if (pendingProposal == null) {
+                    // "Unknown", or a what-if repayment the user's words give no reason to believe in: understand it from the words.
+                    val unsupportedWhatIf = interpretation.intent == IntentType.SIMULATE_REPAYMENT && !KeywordIntent.mentionsWhatIfOrAmount(latest)
+                    // A model turning a plain question into an action (no amount, no action verb in the user's words) is wrong.
+                    val unsupportedAction = interpretation.intent.changesData && !KeywordIntent.looksLikeAction(latest)
+                    val vague = interpretation.intent == IntentType.GENERAL_QUESTION || interpretation.intent == IntentType.CLARIFICATION_REQUIRED
+                    if (interpretation.intent == IntentType.UNKNOWN_INTENT || unsupportedWhatIf || unsupportedAction) {
+                        KeywordIntent.interpret(latest, prior)?.let { interpretation = it }
+                    } else if (vague || (settings.current().chatProvider == ChatProvider.LOCAL && interpretation.intent.isQuery)) {
+                        // A small on-device model often answers "general question" or picks a neighbouring intent with full
+                        // confidence. When the user's own words clearly name a different read-only question, the words win.
+                        // Gemini is trusted over keywords unless it gave up.
+                        KeywordIntent.interpret(latest, prior)?.let { k ->
+                            if (k.intent != interpretation.intent) {
+                                interpretation = k.copy(entities = interpretation.entities.copy(focus = k.entities.focus))
+                            }
+                        }
+                    }
+                    // Right intent but a missing detail the words state clearly ("who owes me the most", "how many borrowers").
+                    if (interpretation.intent.isQuery && interpretation.entities.focus == null) {
+                        KeywordIntent.interpret(latest, prior)?.takeIf { it.intent == interpretation.intent }?.entities?.focus
+                            ?.let { f -> interpretation = interpretation.copy(entities = interpretation.entities.copy(focus = f)) }
+                    }
                 }
                 resolve(interpretation, latest, prior, priorConversation, pendingProposal)
             }

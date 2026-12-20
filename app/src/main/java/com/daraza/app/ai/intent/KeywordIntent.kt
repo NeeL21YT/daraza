@@ -10,7 +10,7 @@ package com.daraza.app.ai.intent
 object KeywordIntent {
     private fun re(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
-    private val INTEREST = re("""\b(interest|byaaj|vyaj|earn\w*|income|getting|kamai|kama\w*)\b""")
+    private val INTEREST = re("""\b(interest|intrest|interst|intarest|byaaj|byaj|vyaj|biyaj|earn\w*|income|getting|kamai|kama\w*)\b""")
     private val INTEREST_HINDI = listOf("ब्याज", "कमाई", "कमा", "आमदनी")
     private val TOP = re("""\b(who\s+owes\s+(me\s+)?(the\s+)?most|owes\s+(me\s+)?the\s+most|biggest\s+borrower|sabse\s+(zyada|jyada|jada))\b""")
     private val TOP_HINDI = listOf("सबसे ज़्यादा", "सबसे ज्यादा")
@@ -18,10 +18,52 @@ object KeywordIntent {
     private val OVERDUE_HINDI = listOf("अतिदेय", "देर से", "समय सीमा")
     private val TOTAL_LENT = re("""\b(total\s+lent|lent\s+in\s+total|how\s+much\s+(have\s+i|did\s+i)\s+lent?|kul\s+(diya|udhar)|kitna\s+(diya|udhar))\b""")
     private val TOTAL_LENT_HINDI = listOf("कुल दिया", "कुल उधार", "कितना दिया")
-    private val HISTORY = re("""\b(repayment\s+history|payment\s+history|repaid|paid\s+back|payments?|bhugtan)\b""")
+    private val LOAN_DETAILS = re("""\b(when\s+did\s+i\s+(lend|lent|give|gave)|kab\s+(diya|diye|liya)|loan\s+details?|details?\s+of\s+.*loan)\b""")
+    private val LOAN_DETAILS_HINDI = listOf("कब दिया", "कब दिए", "लोन की जानकारी")
+    private val BORROWER_COUNT = re("""\b(how\s+many\s+(borrowers?|people|customers|clients)|kitne\s+(borrowers?|log|logon|customers?))\b""")
+    private val BORROWER_COUNT_HINDI = listOf("कितने उधारकर्ता", "कितने लोग")
+    private val HISTORY = re("""\b(repayment\s+history|payment\s+history|repaid|paid\s+back|payments?|bhugtan|wapas|vapas|lautaya|returned)\b""")
     private val HISTORY_HINDI = listOf("भुगतान", "चुकाया")
-    private val OUTSTANDING = re("""\b(owe|owes|owed|outstanding|balance|pending|baaki|baki|bakaya|dena|due)\b""")
+    private val OUTSTANDING = re("""\b(owe|owes|owed|outstanding|balance|pending|baaki|baki|bakaya|dena|dega|degi|due|bahar)\b""")
     private val OUTSTANDING_HINDI = listOf("बकाया", "बाकी", "देना", "कितना")
+
+    private val FOLLOW_UP = re("""^(what about|how about|and|aur|or|then|uska|iska|unka|unki|uski)\b""")
+    private val NAME_QUESTION = re("""^\S+(\s+\S+)?\s*\?$""")
+    private val UNIT_WORD = re("""\b(per\s*(day|week|month|year)|daily|weekly|monthly|yearly|roz|rozana|har\s*(din|hafte|mahine|saal))\b""")
+    private val UNIT_HINDI = listOf("प्रति दिन", "हर दिन", "रोज", "हर हफ्ते", "हर महीने", "हर साल", "प्रति माह", "सालाना")
+    private val WHAT_IF = re("""\b(what\s*if|if|suppose|agar|partial)\b""")
+    private val WHAT_IF_HINDI = listOf("अगर", "क्या होगा", "मान लो", "यदि")
+
+    /**
+     * True when the user's own words ask a hypothetical or name an amount: the only things that make a "what-if repayment"
+     * a believable reading. A model that says SIMULATE_REPAYMENT for a plain question is wrong.
+     */
+    fun mentionsWhatIfOrAmount(text: String): Boolean =
+        text.any { it.isDigit() } || WHAT_IF.containsMatchIn(text) || WHAT_IF_HINDI.any { text.contains(it) } ||
+            re("""\b(hazaar|hajar|thousand|lakh|lac|sau|hundred)\b""").containsMatchIn(text) || listOf("हज़ार", "हजार", "लाख", "सौ").any { text.contains(it) }
+
+    private val ACTION_VERB = re("""\b(add|create|new\s+(loan|borrower)|edit|change|update|set|record|register|jodo|jodna|badlo|badal|kar\s*do|kardo|banao)\b""")
+    private val ACTION_HINDI = listOf("जोड़ो", "जोड़ें", "बदलो", "बदल दो", "कर दो", "बनाओ", "दर्ज")
+
+    /**
+     * True when the user's own words ask for an action: an amount, a what-if, or an action verb. A plain question
+     * ("how much interest per day from Laxmi") has none of these, so a model's ADD_BORROWER / CREATE_LOAN for it is wrong.
+     */
+    fun looksLikeAction(text: String): Boolean =
+        mentionsWhatIfOrAmount(text) || ACTION_VERB.containsMatchIn(text) || ACTION_HINDI.any { text.contains(it) }
+
+    /**
+     * Understands [text]; a short follow-up ("what about Amit", "per year?") that matches nothing by itself inherits the
+     * question asked just before it ([priorText]).
+     */
+    fun interpret(text: String, priorText: String): Interpretation? {
+        interpret(text)?.let { return it }
+        val t = text.trim()
+        if (t.isEmpty() || priorText.isBlank() || t.split(Regex("\\s+")).size > 6) return null
+        // "Rahul?" right after a question: the same question for someone else.
+        val followUp = FOLLOW_UP.containsMatchIn(t) || UNIT_WORD.containsMatchIn(t) || UNIT_HINDI.any { t.contains(it) } || NAME_QUESTION.containsMatchIn(t)
+        return if (followUp) interpret(priorText) else null
+    }
 
     fun interpret(text: String): Interpretation? {
         val t = text.trim()
@@ -30,7 +72,9 @@ object KeywordIntent {
         return when {
             any(TOP, TOP_HINDI) -> Interpretation(IntentType.GET_OUTSTANDING_BALANCE, Entities(focus = QueryFocus.TOP_BORROWER))
             any(OVERDUE, OVERDUE_HINDI) -> Interpretation(IntentType.GET_OVERDUE_LOANS)
+            any(BORROWER_COUNT, BORROWER_COUNT_HINDI) -> Interpretation(IntentType.GET_BORROWER_DETAILS, Entities(focus = QueryFocus.ACTIVE_BORROWER_COUNT))
             any(TOTAL_LENT, TOTAL_LENT_HINDI) -> Interpretation(IntentType.GET_TOTAL_LENT)
+            any(LOAN_DETAILS, LOAN_DETAILS_HINDI) -> Interpretation(IntentType.GET_LOAN_DETAILS)
             any(INTEREST, INTEREST_HINDI) -> Interpretation(IntentType.GET_INTEREST_SUMMARY)
             any(HISTORY, HISTORY_HINDI) -> Interpretation(IntentType.GET_REPAYMENT_HISTORY)
             any(OUTSTANDING, OUTSTANDING_HINDI) -> Interpretation(IntentType.GET_OUTSTANDING_BALANCE)

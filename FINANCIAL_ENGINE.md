@@ -475,7 +475,7 @@ Decisions made while implementing (change here and in the tests if you disagree)
 
 ## 18. Test coverage
 
-**572 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing when this section was last updated). The 274 below cover the engine, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
+**574 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing when this section was last updated). The 274 below cover the engine, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
 
 | suite | tests | covers |
 |---|---|---|
@@ -489,11 +489,11 @@ Decisions made while implementing (change here and in the tests if you disagree)
 | `MoneyTest` / `SnapshotAndResultTest` / `MetadataCodecTest` | 21 / 8 / 9 | value object, event ordering & result helpers, ledger JSON |
 | `PortfolioCalculatorTest` | 24 | portfolio totals, status counting, borrower summaries, filters and search |
 
-The other 298 JVM tests cover the surrounding app rather than the engine: currency and amount formatting, theme, text-size and language preferences, navigation routes, credentials and PIN, the Gemini and Sarvam clients (against a mock server), intent parsing and validation, the assistant engine, and speech input and output.
+The other 300 JVM tests cover the surrounding app rather than the engine: currency and amount formatting, theme, text-size and language preferences, navigation routes, credentials and PIN, the Gemini and Sarvam clients (against a mock server), intent parsing and validation, the assistant engine, and speech input and output.
 
 The independent reference implementation is included as `tools/financial-oracle/oracle.py` so the expected values can be reproduced. I also mutation-tested the engine: switching `HALF_UP` to `DOWN`, shifting the 30E day count, or drifting the monthly boundary makes 11, 3 and 15 tests fail respectively.
 
-**On-device tests on real SQLite** (`./gradlew :app:connectedDebugAndroidTest`; run it on an emulator, never a phone holding real data, because Gradle uninstalls the app afterwards). The data-layer files alone (`LendingRepositoryTest`, `PortfolioAndWorkflowTest`, `MigrationAndPersistenceTest`) hold 82 test methods; the whole on-device suite defines 282, including ViewModel, assistant, storage, spreadsheet and Compose UI tests. The full suite was last run end to end at the Stage 4.1 milestone (251 tests, passing); it has grown since and has not been re-run in full for this update. The data-layer tests cover: borrower archival; foreign keys (raw SQL);
+**On-device tests on real SQLite** (`./gradlew :app:connectedDebugAndroidTest`; run it on an emulator, never a phone holding real data, because Gradle uninstalls the app afterwards). The data-layer files alone (`LendingRepositoryTest`, `PortfolioAndWorkflowTest`, `MigrationAndPersistenceTest`) hold 82 test methods; the whole on-device suite defines 283, including ViewModel, assistant, storage, spreadsheet and Compose UI tests. The full suite was last run end to end at the Stage 4.1 milestone (251 tests, passing); it has grown since and has not been re-run in full for this update. The data-layer tests cover: borrower archival; foreign keys (raw SQL);
 append-only ledger and repayment immutability triggers; atomic rollback on mid-operation failure; duplicate ids; reversal and replacement;
 settlement; maturity/overdue events written once; rate changes; adjustments; as-known-at reconstruction; compound loans end-to-end;
 migrations 1→2, 2→3 and 3→4 (schema validation, data kept, triggers present, no destructive fallback); idempotent creation; and persistence after closing and reopening a file database.

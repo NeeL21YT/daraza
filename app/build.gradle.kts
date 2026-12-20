@@ -65,6 +65,9 @@ android {
     sourceSets {
         // Exported Room schemas are test assets so MigrationTestHelper can open every historical version.
         getByName("androidTest").assets.directories.add("schemas")
+        // The assistant phrase corpus is shared by the JVM benchmark and the on-device model recorder.
+        getByName("test").kotlin.directories.add("src/sharedTest/java")
+        getByName("androidTest").kotlin.directories.add("src/sharedTest/java")
     }
 
     packaging {

@@ -248,14 +248,13 @@ class IntentValidator(
 
     /**
      * Removes a borrower name the model made up. Kept when the user (or the conversation) said it, or when it is a real borrower
-     * in the ledger. Skipped for Devanagari input, where a Latin spelling cannot be checked against the text. Dropping it only
+     * in the ledger. Cross-script spellings (Devanagari text, Latin name) are compared by sound. Dropping it only
      * makes Daraza ask who is meant; it never guesses.
      */
     private suspend fun dropInventedName(i: Interpretation, userText: String, conversation: List<String>): Interpretation {
         val name = i.entities.borrowerName?.trim()?.takeIf { it.isNotEmpty() } ?: return i
         if (i.resolvedBorrowerId != null || userText.isBlank()) return i
         val heard = (listOf(userText) + conversation).filter { it.isNotBlank() }
-        if (heard.any { t -> t.any { it in '\u0900'..'\u097F' } }) return i
         if (heard.any { nameAppearsIn(it, name) }) return i
         val inLedger = ledger.portfolio().borrowers.any { b ->
             !b.borrower.isArchived && (NameMatcher.normalize(b.borrower.name) == NameMatcher.normalize(name) || NameMatcher.mentionsBorrower(name, b.borrower.name))
@@ -2359,12 +2358,12 @@ class IntentValidator(
         )
         private val LOAN_DETAILS_HINDI = listOf("कब लोन", "लोन कब", "कब दिया", "कब लिया", "कब उधार", "तारीख")
         private val REPAYMENT_HISTORY_CUE = Regex(
-            """\b(repayment history|paid back|repaid|repayments?\b|wapas\s+kiya|wapas\s+kiye|kitna\s+chukaya|kitna\s+wapas)\b""",
+            """\b(repayment history|paid back|repaid|repayments?\b|wapas\s+kiya|wapas\s+kiye|kitna\s+chukaya|kitna\s+wapas|ne\s+kitna\s+(wapas|vapas))\b""",
             RegexOption.IGNORE_CASE,
         )
         private val REPAYMENT_HISTORY_HINDI = listOf("कितना चुकाया", "कितना वापस", "भुगतान इतिहास")
         private val BALANCE_QUERY_CUE = Regex(
-            """\b(owe|owes|owed|outstanding|baaki|baki|balance|kitna\s+dena|kitna\s+milega|kitna\s+lena)\b""",
+            """\b(owe|owes|owed|outstanding|baaki|baki|balance|kitna\s+dena|kitna\s+milega|kitna\s+lena|kitna\s+(dega|degi|dene)|paisa\s+bahar)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val BALANCE_QUERY_HINDI = listOf("बकाया", "कितना देना", "कितना बाकी")
@@ -2375,7 +2374,7 @@ class IntentValidator(
         private val MONTHLY_SUMMARY_HINDI = listOf("मासिक", "इस महीने", "पिछले महीने")
         private val ALL_LOANS_CUE = Regex("""\b(in total|total of|all loans|both loans|all borrowers|both borrowers|both of them|both|everyone|everybody|overall|altogether|combined|sabka|sabhi|dono loan|dono|kul)\b""", RegexOption.IGNORE_CASE)
         private val ALL_LOANS_HINDI = listOf("सबका", "दोनों लोन", "दोनों", "कुल", "सभी लोन")
-        private val INTEREST_QUERY_CUE = Regex("""\b(interest|byaj|byaaj|vyaj|vyaaj)\b""", RegexOption.IGNORE_CASE)
+        private val INTEREST_QUERY_CUE = Regex("""\b(interest|intrest|interst|intarest|intrst|byaj|byaaj|byaaz|vyaj|vyaaj|biyaj)\b""", RegexOption.IGNORE_CASE)
         private val INTEREST_QUERY_HINDI = listOf("ब्याज")
         private val NON_INTEREST_SWITCH_CUE = Regex("""\b(total|principal|owe|owed|repayment|repayments|lent|overdue|monthly summary|transaction history|transactions)\b""", RegexOption.IGNORE_CASE)
         private val FOLLOW_UP_PREFIX_CUE = Regex("""^(what about|how about|and |aur |or |for |till |by |what if|then )""", RegexOption.IGNORE_CASE)

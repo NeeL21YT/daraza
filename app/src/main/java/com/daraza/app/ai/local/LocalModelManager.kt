@@ -43,7 +43,7 @@ enum class LocalModelProfile(
         4,
         "Qwen/Qwen3-0.6B-GGUF",
         "https://huggingface.co/Qwen/Qwen3-0.6B",
-        "about 400 MB",
+        "about 640 MB",
     ),
     QWEN_1_7B(
         "qwen3-1.7b",
@@ -52,7 +52,7 @@ enum class LocalModelProfile(
         6,
         "Qwen/Qwen3-1.7B-GGUF",
         "https://huggingface.co/Qwen/Qwen3-1.7B",
-        "about 1.1 GB",
+        "about 1.8 GB",
     ),
 }
 
@@ -106,7 +106,8 @@ class LocalModelManager(context: Context, private val http: OkHttpClient = OkHtt
                     }
                 }
             }
-            if (artifact.sha256 != null && sha256(part) != artifact.sha256.lowercase()) error("Model checksum verification failed")
+            if (artifact.sha256 == null) error("The model host did not publish a checksum, so the download cannot be verified")
+            if (sha256(part) != artifact.sha256.lowercase()) error("Model checksum verification failed")
             if (part.length() == 0L) error("Downloaded model is empty")
             if (!part.renameTo(target)) error("Could not finalize the downloaded model")
             _states.value = _states.value + (profile to LocalModelState.Installed(target, target.length()))
@@ -130,7 +131,7 @@ class LocalModelManager(context: Context, private val http: OkHttpClient = OkHtt
     }
 
     private fun resolveArtifact(profile: LocalModelProfile): Artifact {
-        val request = Request.Builder().url("https://huggingface.co/api/models/${profile.repository}").build()
+        val request = Request.Builder().url("https://huggingface.co/api/models/${profile.repository}?blobs=true").build()
         http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("Could not read the model file list (${response.code})")
             val json = Json.parseToJsonElement(response.body?.string() ?: error("Empty model file list")).jsonObject

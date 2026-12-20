@@ -158,7 +158,23 @@ The assistant is a thin, **confirmation-first** layer over the same repositories
 
 **Model handling.** The default model is `gemini-3.8-flash`, and the model id is configurable in settings (presets: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`). If the primary model is busy or unavailable, Daraza can fall back through the other presets in order, with short timeouts on the fallback attempts and a per-model cooldown. This is on by default and can be switched off. A key counts as **Connected** only after a real test request succeeds.
 
-**On-device AI (default).** The chat provider defaults to **Local AI**. Models are never bundled: from Settings you download one profile (Gemma 3 270M IT, about 250 MB; Qwen3 0.6B, about 400 MB; or Qwen3 1.7B, about 1.1 GB) from Hugging Face. The download resumes if interrupted and is verified against the published SHA-256 before use. Inference runs through an embedded **llama.cpp** runtime (arm64 and x86_64), and a compact prompt keeps requests inside a small context window. With a local model, answers are shown as Daraza's own verified sentence rather than being reworded by the model. Switch to Gemini any time in Settings.
+**On-device AI (default).** The chat provider defaults to **Local AI**. Models are never bundled: from Settings you download one profile (Gemma 3 270M IT, about 250 MB; Qwen3 0.6B, about 640 MB; or Qwen3 1.7B, about 1.8 GB) from Hugging Face. The download resumes if interrupted and is verified against the published SHA-256 before use. Inference runs through an embedded **llama.cpp** runtime (arm64 and x86_64), and a compact prompt keeps requests inside a small context window. With a local model, answers are shown as Daraza's own verified sentence rather than being reworded by the model. Switch to Gemini any time in Settings.
+
+---
+
+### Assistant benchmark (measured on real on-device models)
+
+The assistant is benchmarked on a corpus of 50 real phrasings in English, Hinglish and Hindi (typos, spoken style, follow-ups such as "what about Amit" and "per year?"). Each phrase must produce the right read-only answer from the ledger. The three downloadable models were run through the app's own llama.cpp runtime on an Android 17 arm64 emulator (8 GB RAM), and their raw replies are stored in `app/src/test/resources/eval/` and replayed through the full pipeline by a JVM test.
+
+| Model | Right intent from the model alone | Answered correctly through Daraza | Average time per phrase |
+|---|---|---|---|
+| Gemma 3 270M IT | 0 / 50 (37 empty replies) | **50 / 50** | 1.8 s |
+| Qwen3 0.6B | 22 / 50 | **49 / 50** | 2.2 s |
+| Qwen3 1.7B | 18 / 50 | **50 / 50** | 6.3 s |
+
+How to read it: the small models are weak interpreters. On their own they get the intent right in at most 44% of cases and sometimes invent a borrower name. Daraza's own layers (a guard against invented names, keyword understanding of plain questions, follow-up handling) carry the result, and a model can never turn a plain question into an action. The one remaining miss is intentional: for "Lakshmi" Daraza asks "Did you mean Laxmi?" instead of guessing. Timings are from an emulator on a Mac, not a phone; the 1.7B model did not fit in a 3 GB emulator, which matches the app's own 6 GB requirement. Simulated failure modes (correct output, "unknown", invented name, wrong intent, broken JSON) score 50 / 50 as well.
+
+To re-record on your own device (never through Gradle's connected-test task, which uninstalls the app and its downloaded models): build and install the app and test APK, then run `adb shell am instrument -w -e class com.daraza.app.ai.LocalModelEvalTest -e models gemma-3-270m-it,qwen3-0.6b,qwen3-1.7b com.daraza.app.test/androidx.test.runner.AndroidJUnitRunner` and copy the `eval-*.json` files from the app's external files directory into `app/src/test/resources/eval/`.
 
 ---
 
@@ -366,8 +382,8 @@ Or open the project in Android Studio and press Run.
 
 | Suite | Count | Covers |
 |---|---|---|
-| **JVM unit tests** | **572** (all passing at the time of this README update) | Engine amounts in exact paise (simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, validation); currency and amount formatting; theme, text-size and language preferences; navigation routes; credentials and PIN; Gemini and Sarvam clients against a mock server; intent parsing and validation; assistant behavior; speech provider selection and session lifecycle. |
-| **On-device tests** | **282** test methods defined | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3 validated against the exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows with scripted Gemini and fake speech, CSV/XLSX round-trips and PNG sharing, and Compose UI tests that drive the real app (loan wizard, repayments, settlement, corrections, dashboard, ledger, AI settings). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
+| **JVM unit tests** | **574** (all passing at the time of this README update) | Engine amounts in exact paise (simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, validation); currency and amount formatting; theme, text-size and language preferences; navigation routes; credentials and PIN; Gemini and Sarvam clients against a mock server; intent parsing and validation; assistant behavior; speech provider selection and session lifecycle. |
+| **On-device tests** | **283** test methods defined | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3 validated against the exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows with scripted Gemini and fake speech, CSV/XLSX round-trips and PNG sharing, and Compose UI tests that drive the real app (loan wizard, repayments, settlement, corrections, dashboard, ledger, AI settings). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
 
 The on-device suite was last run in full at the Stage 4.1 milestone (251 tests at that time, passing). It has grown since and **has not been re-run in full for this README update**, so treat the 266 as a count of tests that exist, not a fresh pass result.
 
@@ -390,7 +406,7 @@ Free-tier keys are rate limited. If the primary Gemini model reports it is busy,
 
 Stated plainly so nobody has to guess:
 
-- **Verified:** the financial engine against an independent oracle; migrations 1→2 and 2→3; the 572 JVM tests (passing now); the 44 assistant end-to-end tests on an emulator; the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
+- **Verified:** the financial engine against an independent oracle; migrations 1→2 and 2→3; the 574 JVM tests (passing now); the 44 assistant end-to-end tests on an emulator; the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
 - **Backup:** manual only. The Stage 6 notes list what still needs tests (corrupted or interrupted files, storage exhaustion, restore rollback, large datasets).
 - **Release build:** unsigned, and no signing keys or secrets are in this repository.
 
