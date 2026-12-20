@@ -54,6 +54,8 @@ import com.daraza.app.ai.provider.ProviderStatus
 import com.daraza.app.ai.local.LocalModelManager
 import com.daraza.app.ai.local.LocalModelProfile
 import com.daraza.app.ai.local.LocalModelState
+import com.daraza.app.ai.local.LocalInferenceEngine
+import com.daraza.app.ai.local.LocalInferenceState
 import com.daraza.app.core.common.LocalAppContainer
 import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
@@ -117,6 +119,7 @@ fun SettingsRoute(
         backupService = container.backupService,
         localModelManager = container.localModelManager,
         localModelStates = localModelStates,
+        localInferenceEngine = container.localInferenceEngine,
     )
 }
 
@@ -142,6 +145,7 @@ fun SettingsScreen(
     backupService: BackupService? = null,
     localModelManager: LocalModelManager? = null,
     localModelStates: Map<LocalModelProfile, LocalModelState> = emptyMap(),
+    localInferenceEngine: LocalInferenceEngine? = null,
 ) {
     val ext = DarazaTheme.colors
     LazyColumn(
@@ -299,7 +303,7 @@ fun SettingsScreen(
                     )
                 }
                 if (localModelManager != null) {
-                    LocalAiDownloadCard(localModelManager, localModelStates)
+                    LocalAiDownloadCard(localModelManager, localModelStates, localInferenceEngine)
                 }
             }
         }
@@ -424,9 +428,12 @@ private fun <T> DropdownPreferenceRow(
 private fun LocalAiDownloadCard(
     manager: LocalModelManager,
     states: Map<LocalModelProfile, LocalModelState>,
+    inferenceEngine: LocalInferenceEngine?,
 ) {
     val scope = rememberCoroutineScope()
     val ext = DarazaTheme.colors
+    val inferenceState by inferenceEngine?.state?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf<LocalInferenceState>(LocalInferenceState.Uninitialized) }
     Column(modifier = Modifier.padding(top = Spacing.sm)) {
         Text("Local AI models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
@@ -445,7 +452,13 @@ private fun LocalAiDownloadCard(
                     when (state) {
                         LocalModelState.NotInstalled -> Button(onClick = { scope.launch { manager.download(profile) } }) { Text("Download") }
                         is LocalModelState.Installed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            Text("Installed (${formatBytes(state.bytes)})", color = ext.incomeText, modifier = Modifier.weight(1f))
+                            val active = inferenceState is LocalInferenceState.Ready && (inferenceState as LocalInferenceState.Ready).model == profile
+                            Text(if (active) "Active (${formatBytes(state.bytes)})" else "Installed (${formatBytes(state.bytes)})", color = if (active) MaterialTheme.colorScheme.primary else ext.incomeText, modifier = Modifier.weight(1f))
+                            if (active) {
+                                Button(onClick = { scope.launch { inferenceEngine?.unload() } }) { Text("Unload") }
+                            } else if (inferenceEngine != null) {
+                                Button(onClick = { manager.installedFile(profile)?.let { file -> scope.launch { inferenceEngine.load(profile, file) } } }) { Text("Use model") }
+                            }
                             Button(onClick = { scope.launch { manager.delete(profile) } }) { Text("Delete") }
                         }
                         is LocalModelState.Downloading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
