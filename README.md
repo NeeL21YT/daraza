@@ -65,7 +65,7 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 
 - **Dashboard**: total outstanding, principal outstanding, total principal lent, repayments received, interest accrued and collected, active and overdue loan counts, recent activity and quick actions.
 - **Analytics**: Overview, Loans and Borrowers tabs (with an export shortcut to Import & Export); nine reporting periods (today, this week, this month, last month, last 3 months, last 6 months, this year, previous year, all time); lent-vs-repaid trend chart; period-over-period change; repayment rate; loan distribution; rankings.
-- **Ask your ledger** (assistant): read-only questions (outstanding balance for one person or everyone, who owes the most, interest earned or accrued, **interest earned per day, month or year**, overdue loans, total lent, repayment history, monthly summaries, projections to a future date, what-if repayments) answered from the same engine.
+- **Ask your ledger** (assistant): read-only questions (outstanding balance for one person or everyone, who owes the most, interest earned or accrued, **interest earned per day, week, month or year**, overdue loans, total lent, repayment history, monthly summaries, projections to a future date, what-if repayments) answered from the same engine.
 
 **Assistant and voice (optional)**
 
@@ -366,7 +366,7 @@ Or open the project in Android Studio and press Run.
 
 | Suite | Count | Covers |
 |---|---|---|
-| **JVM unit tests** | **571** (all passing at the time of this README update) | Engine amounts in exact paise (simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, validation); currency and amount formatting; theme, text-size and language preferences; navigation routes; credentials and PIN; Gemini and Sarvam clients against a mock server; intent parsing and validation; assistant behavior; speech provider selection and session lifecycle. |
+| **JVM unit tests** | **572** (all passing at the time of this README update) | Engine amounts in exact paise (simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, validation); currency and amount formatting; theme, text-size and language preferences; navigation routes; credentials and PIN; Gemini and Sarvam clients against a mock server; intent parsing and validation; assistant behavior; speech provider selection and session lifecycle. |
 | **On-device tests** | **282** test methods defined | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3 validated against the exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows with scripted Gemini and fake speech, CSV/XLSX round-trips and PNG sharing, and Compose UI tests that drive the real app (loan wizard, repayments, settlement, corrections, dashboard, ledger, AI settings). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
 
 The on-device suite was last run in full at the Stage 4.1 milestone (251 tests at that time, passing). It has grown since and **has not been re-run in full for this README update**, so treat the 266 as a count of tests that exist, not a fresh pass result.
@@ -390,7 +390,7 @@ Free-tier keys are rate limited. If the primary Gemini model reports it is busy,
 
 Stated plainly so nobody has to guess:
 
-- **Verified:** the financial engine against an independent oracle; migrations 1→2 and 2→3; the 571 JVM tests (passing now); the 44 assistant end-to-end tests on an emulator; the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
+- **Verified:** the financial engine against an independent oracle; migrations 1→2 and 2→3; the 572 JVM tests (passing now); the 44 assistant end-to-end tests on an emulator; the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
 - **Backup:** manual only. The Stage 6 notes list what still needs tests (corrupted or interrupted files, storage exhaustion, restore rollback, large datasets).
 - **Release build:** unsigned, and no signing keys or secrets are in this repository.
 

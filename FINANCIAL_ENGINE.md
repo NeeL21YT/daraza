@@ -475,7 +475,7 @@ Decisions made while implementing (change here and in the tests if you disagree)
 
 ## 18. Test coverage
 
-**571 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing when this section was last updated). The 274 below cover the engine, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
+**572 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing when this section was last updated). The 274 below cover the engine, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
 
 | suite | tests | covers |
 |---|---|---|
@@ -489,7 +489,7 @@ Decisions made while implementing (change here and in the tests if you disagree)
 | `MoneyTest` / `SnapshotAndResultTest` / `MetadataCodecTest` | 21 / 8 / 9 | value object, event ordering & result helpers, ledger JSON |
 | `PortfolioCalculatorTest` | 24 | portfolio totals, status counting, borrower summaries, filters and search |
 
-The other 297 JVM tests cover the surrounding app rather than the engine: currency and amount formatting, theme, text-size and language preferences, navigation routes, credentials and PIN, the Gemini and Sarvam clients (against a mock server), intent parsing and validation, the assistant engine, and speech input and output.
+The other 298 JVM tests cover the surrounding app rather than the engine: currency and amount formatting, theme, text-size and language preferences, navigation routes, credentials and PIN, the Gemini and Sarvam clients (against a mock server), intent parsing and validation, the assistant engine, and speech input and output.
 
 The independent reference implementation is included as `tools/financial-oracle/oracle.py` so the expected values can be reproduced. I also mutation-tested the engine: switching `HALF_UP` to `DOWN`, shifting the 30E day count, or drifting the monthly boundary makes 11, 3 and 15 tests fail respectively.
 

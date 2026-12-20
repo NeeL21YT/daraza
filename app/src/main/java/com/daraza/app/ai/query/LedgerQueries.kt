@@ -45,7 +45,7 @@ sealed interface LedgerQuery {
 }
 
 /** The time unit of a run-rate question. */
-enum class InterestUnit { DAY, MONTH, YEAR }
+enum class InterestUnit { DAY, WEEK, MONTH, YEAR }
 
 data class AnswerLine(val label: String, val value: String)
 
@@ -513,7 +513,7 @@ class LedgerQueryService(
     }
 
     /**
-     * Interest the open loans earn per day, month and year starting today, assuming nothing is repaid. Every figure is the engine's
+     * Interest the open loans earn per day, week, month and year starting today, assuming nothing is repaid. Every figure is the engine's
      * own difference between two balances (today and one unit later), so it follows each loan's real rate, day count and compounding.
      */
     private suspend fun interestRate(
@@ -541,21 +541,22 @@ class LedgerQueryService(
             return answer(title, none, Builder())
         }
         val today = ledger.today
-        var day = Money.ZERO; var month = Money.ZERO; var year = Money.ZERO
+        var day = Money.ZERO; var week = Money.ZERO; var month = Money.ZERO; var year = Money.ZERO
         for (l in loans) {
             val start = (ledger.balanceOn(l.loan.id, today) as? DomainResult.Success)?.value ?: continue
             suspend fun earnedBy(date: LocalDate): Money =
                 (ledger.balanceOn(l.loan.id, date) as? DomainResult.Success)?.value?.let { (it.totalInterest + it.interestPaid) - (start.totalInterest + start.interestPaid) } ?: Money.ZERO
-            day += earnedBy(today.plusDays(1)); month += earnedBy(today.plusMonths(1)); year += earnedBy(today.plusYears(1))
+            day += earnedBy(today.plusDays(1)); week += earnedBy(today.plusWeeks(1)); month += earnedBy(today.plusMonths(1)); year += earnedBy(today.plusYears(1))
         }
         val b = Builder()
         b.money(AiStrings.tr(hi, "Per day", "प्रति दिन"), day)
+        b.money(AiStrings.tr(hi, "Per week", "प्रति सप्ताह"), week)
         b.money(AiStrings.tr(hi, "Per month", "प्रति माह"), month)
         b.money(AiStrings.tr(hi, "Per year", "प्रति वर्ष"), year)
         b.text(AiStrings.tr(hi, "Open loans counted", "गिने गए सक्रिय लोन"), loans.size.toString())
-        val asked = when (unit) { InterestUnit.DAY -> day; InterestUnit.MONTH -> month; InterestUnit.YEAR -> year }
-        val unitEn = when (unit) { InterestUnit.DAY -> "per day"; InterestUnit.MONTH -> "per month"; InterestUnit.YEAR -> "per year" }
-        val unitHi = when (unit) { InterestUnit.DAY -> "प्रति दिन"; InterestUnit.MONTH -> "प्रति माह"; InterestUnit.YEAR -> "प्रति वर्ष" }
+        val asked = when (unit) { InterestUnit.DAY -> day; InterestUnit.WEEK -> week; InterestUnit.MONTH -> month; InterestUnit.YEAR -> year }
+        val unitEn = when (unit) { InterestUnit.DAY -> "per day"; InterestUnit.WEEK -> "per week"; InterestUnit.MONTH -> "per month"; InterestUnit.YEAR -> "per year" }
+        val unitHi = when (unit) { InterestUnit.DAY -> "प्रति दिन"; InterestUnit.WEEK -> "प्रति सप्ताह"; InterestUnit.MONTH -> "प्रति माह"; InterestUnit.YEAR -> "प्रति वर्ष" }
         val from = whoName?.let { " from $it" }.orEmpty()
         val fromHi = whoName?.let { " $it से" }.orEmpty()
         val summary = AiStrings.tr(

@@ -2943,6 +2943,8 @@ class IntentValidator(
         }
 
         private val RATE_DAY = Regex("""\b(per\s*day|a\s*day|each\s*day|every\s*day|daily|per\s*din|har\s*din|din\s*(ka|ki|me|mein)|roz|rozana|rojana|prati\s*din)\b""", RegexOption.IGNORE_CASE)
+        private val RATE_WEEK = Regex("""\b(per\s*week|a\s*week|each\s*week|every\s*week|weekly|har\s*(hafte|hafta|saptah)|(hafte|hafta)\s*(ka|ki)|prati\s*saptah)\b""", RegexOption.IGNORE_CASE)
+        private val RATE_WEEK_HINDI = listOf("प्रति सप्ताह", "हर हफ्ते", "हर सप्ताह", "साप्ताहिक", "हफ्ते का", "हफ्ते की", "सप्ताह का")
         private val RATE_MONTH = Regex("""\b(per\s*month|a\s*month|each\s*month|every\s*month|monthly|har\s*(mahine|mahina|maheene|mahin)|(mahine|mahina|maheene)\s*(ka|ki)|prati\s*maah?)\b""", RegexOption.IGNORE_CASE)
         private val RATE_YEAR = Regex("""\b(per\s*year|a\s*year|each\s*year|every\s*year|yearly|annual|annually|per\s*annum|har\s*(saal|sal|varsh)|(saal|sal)\s*(ka|ki)|saalana|salana)\b""", RegexOption.IGNORE_CASE)
         private val RATE_DAY_HINDI = listOf("प्रति दिन", "प्रतिदिन", "हर दिन", "रोज़", "रोजाना", "रोज", "दैनिक", "दिन का", "दिन की")
@@ -2958,9 +2960,11 @@ class IntentValidator(
             if (text.isBlank()) return null
             val hits = buildList {
                 RATE_DAY.find(text)?.let { add(it.range.first to InterestUnit.DAY) }
+                RATE_WEEK.find(text)?.let { add(it.range.first to InterestUnit.WEEK) }
                 RATE_MONTH.find(text)?.let { add(it.range.first to InterestUnit.MONTH) }
                 RATE_YEAR.find(text)?.let { add(it.range.first to InterestUnit.YEAR) }
                 RATE_DAY_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.DAY) }
+                RATE_WEEK_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.WEEK) }
                 RATE_MONTH_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.MONTH) }
                 RATE_YEAR_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.YEAR) }
             }

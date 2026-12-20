@@ -97,6 +97,18 @@ class AssistantRobustnessTest {
         assertTrue("$r", !(r is EngineResult.Answer && r.lines.any { it.label == "Per day" }))
     }
 
+    @Test fun `per week is a supported unit and a short follow-up keeps the borrower`() = runTest {
+        // The model read "what about per week from amit" as a what-if repayment.
+        val provider = ScriptedProvider(text("""{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Amit"}}"""))
+        val history = listOf(user("what about amit per day interest"), bot("About ₹x per day."), user("what about per week from Amit"))
+        val r = engine(provider).handle(history).answer()
+        val perWeek = com.daraza.app.util.CurrencyFormatter.formatInr(earned("l-am", ledger.today.plusWeeks(1)).paise)
+        assertEquals(perWeek, r.line("Per week"))
+        assertTrue(r.text.contains("Amit")); assertTrue(r.text.contains("per week"))
+        val hindi = engine(ScriptedProvider(text("""{"intent":"UNKNOWN_INTENT","entities":{}}"""))).handle(listOf(user("Amit से हर हफ्ते कितना ब्याज मिलेगा"))).answer()
+        assertTrue(hindi.text.contains("per week"))
+    }
+
     @Test fun `a model that returns no name at all works the same`() = runTest {
         val provider = ScriptedProvider(text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":null}}"""))
         val history = listOf(user("interest per day from Laxmi"), bot("About ₹10.00 per day."), user("per year?"))
