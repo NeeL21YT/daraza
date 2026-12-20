@@ -1,6 +1,8 @@
 package com.daraza.app.ui
 
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.daraza.app.ai.provider.AiError
+import com.daraza.app.ai.provider.ChatProvider
 import com.daraza.app.ai.provider.ConnectionResult
 import com.daraza.app.ai.provider.ProviderId
 import com.daraza.app.ai.provider.ProviderStatus
@@ -169,7 +172,7 @@ class AiUiTest : UiTestBase() {
     }
 
     private fun loanJson(name: String = "Priya", amount: Int = 5000) =
-        """{"intent":"CREATE_LOAN","entities":{"borrower_name":"$name","principal":$amount,"interest_rate":2,"interest_period":"MONTHLY"}}"""
+        """{"intent":"CREATE_LOAN","entities":{"borrower_name":"$name","principal":$amount,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}"""
 
     @Test fun withoutAKeyTheAssistantExplainsHowToStartAndManualFeaturesRemain() {
         launchApp(); openTab("Assistant")
@@ -212,6 +215,8 @@ class AiUiTest : UiTestBase() {
         val b = addBorrower("Rahul"); val l = addLoan(b, 10_000, lending = "2027-11-01", rate = "2"); addKey()
         ai.gemini.reply("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Rahul","amount":2000}}""")
         launchApp(); openTab("Assistant"); askAssistant("Rahul paid me 2000")
+        waitForText("Remaining balance (")
+        tapContaining("Remaining balance (")
         waitForText("Record this repayment?"); assertShown("Goes to interest"); assertShown("Goes to principal"); assertShown("Still owed afterwards")
         assertEquals(0, count("repayments"))
         tap("Confirm"); waitForText("Repayment recorded."); assertEquals(1, count("repayments"))
@@ -275,7 +280,26 @@ class AiUiTest : UiTestBase() {
         launchApp(); openTab("Assistant")
         tapMic()
         waitForText("Listening. Speak now."); assertShown("Using your phone's speech service")
-        assertEquals(1, ai.voice.requests.size); assertEquals("hinglish", ai.voice.requests.single().language)
+        assertEquals(1, ai.voice.requests.size)
+        assertEquals("hi-en", ai.voice.requests.first().language)
+        assertEquals("en-IN", ai.voice.requests.first().preferredScriptTag)
+
+        rule.onNodeWithTag("cancel_recording").performClick()
+        waitForText("Voice input cancelled. Nothing was kept.")
+
+        // 1-tap EN / हिन्दी chip switches the active speech script without leaving Assistant
+        rule.onNodeWithTag("voice_script_hi").performClick()
+        tapMic()
+        waitForText("Listening. Speak now."); assertShown("हिन्दी")
+        assertEquals("hi-IN", ai.voice.requests.last().preferredScriptTag)
+
+        rule.onNodeWithTag("cancel_recording").performClick()
+        waitForText("Voice input cancelled. Nothing was kept.")
+
+        rule.onNodeWithTag("voice_script_en").performClick()
+        tapMic()
+        waitForText("Listening. Speak now."); assertShown("EN")
+        assertEquals("en-IN", ai.voice.requests.last().preferredScriptTag)
     }
 
     @Test fun partialWordsAppearLiveAndTheFinalTextIsEditableAndNotSent() {
@@ -295,7 +319,7 @@ class AiUiTest : UiTestBase() {
 
     @Test fun spokenHinglishIsInterpretedButStillNeedsConfirmation() {
         addBorrower("Suresh"); addKey()
-        ai.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Suresh","principal":3000,"interest_rate":2,"interest_period":"MONTHLY"}}""")
+        ai.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Suresh","principal":3000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}""")
         launchApp(); openTab("Assistant"); tapMic(); waitForText("Listening. Speak now.")
         ai.voice.finalText("Maine Suresh ko teen hazaar rupaye udhaar diye 2 percent monthly")
         waitForText("Here is what I heard.")
@@ -357,12 +381,14 @@ class AiUiTest : UiTestBase() {
         ai.voice.caps = ai.voice.caps.copy(sarvamConfigured = true, onDeviceAvailable = false)
         launchApp(); openTab("Settings"); tapContaining("Voice and language")
         waitForText("How speech becomes text"); assertShown("Automatic"); assertShown("Prefer on-device"); assertShown("Not available on this phone.")
-        assertShown("Sarvam Saaras v4"); assertShown("Your recording is sent to Sarvam"); assertShown("Hindi + English (Hinglish)")
+        assertShown("Sarvam Saaras v4"); assertShown("Your recording is sent to Sarvam"); assertShown("Hindi + English", substring = false); assertShown("Hindi + English (Hinglish)", substring = false)
         assertShown("Use Sarvam when my phone cannot do it")
         tap("Sarvam Saaras v4")
         assertEquals(com.daraza.app.ai.speech.RecognitionPreference.SARVAM, runBlocking { container.ai.settings.current() }.voice.recognition)
         tap("Hindi + English (Hinglish)")
         assertEquals("hinglish", runBlocking { container.ai.settings.current() }.voice.speechLanguage)
+        tap("Hindi + English")
+        assertEquals("hi-en", runBlocking { container.ai.settings.current() }.voice.speechLanguage)
     }
 
     // ---------------------------------------------------------------- history
@@ -395,10 +421,67 @@ class AiUiTest : UiTestBase() {
         waitForText("सेटिंग्स")
         openTab("सहायक")
         askAssistant("राहुल ने मुझे ₹2000 लौटा दिए")
+        waitForText("बकाया मूलधन पर (")
+        tapContaining("बकाया मूलधन पर (")
         waitForText("यह भुगतान दर्ज करें?")
         assertShown("उधारकर्ता"); assertShown("प्राप्त भुगतान"); assertShown("ब्याज में जाएगा"); assertShown("मूलधन में जाएगा")
         tap("पुष्टि करें")
         waitForText("भुगतान दर्ज हुआ।")
         assertEquals(1, count("repayments"))
+    }
+
+    @Test fun settingsChatProviderDefaultsToGeminiDisablesUnloadedLocalAndExcludesSarvam() {
+        launchApp()
+        openTab("Settings")
+        waitForText("Download and load a model below to enable Local AI.")
+        rule.onNodeWithTag("chat_provider_gemini").assertIsEnabled()
+        rule.onNodeWithTag("chat_provider_local").assertIsNotEnabled()
+        assertEquals(ChatProvider.GEMINI, sync { container.ai.settings.current() }.chatProvider)
+        rule.onNodeWithTag("chat_provider_gemini").performClick()
+        assertEquals(ChatProvider.GEMINI, sync { container.ai.settings.current() }.chatProvider)
+    }
+
+    @Test fun localChatProviderWithoutLoadedModelShowsLocalSetupAndCanSwitchToGemini() {
+        sync { container.ai.settings.setChatProvider(ChatProvider.LOCAL) }
+        launchApp()
+        openTab("Assistant")
+        rule.onNodeWithTag("assistant_provider_badge").assertTextEquals("Local AI")
+        assertShown("Load a local model")
+        assertShown("Load a local model in Settings to chat offline")
+        assertNotShown("Add Gemini key")
+
+        askAssistant("hello")
+        waitForText("Local AI has no loaded model")
+        assertEquals(ProviderStatus.NOT_CONFIGURED, sync { container.ai.settings.current() }.gemini.status)
+
+        tap("Use Gemini")
+        waitForText("needs your Gemini key")
+        rule.onNodeWithTag("assistant_provider_badge").assertTextEquals("Gemini")
+        assertEquals(ChatProvider.GEMINI, sync { container.ai.settings.current() }.chatProvider)
+    }
+
+    @Test fun createLoanAsksOpenOrFixedAndPendingQuestionSwitchesCardCleanly() {
+        addKey()
+        ai.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Sakshi","principal":20000,"interest_rate":3,"interest_period":"MONTHLY"}}""")
+        launchApp(); openTab("Assistant")
+        askAssistant("I lent Sakshi 20000 rupees on 3% interest per month")
+        waitForText("open-ended or a fixed-term loan")
+        tapContaining("Open-ended")
+        waitForText("Create this loan?")
+        assertShown("Open-ended")
+
+        ai.gemini.reply("""{"intent":"CLARIFICATION_REQUIRED","clarification_question":"Is this loan open-ended or a fixed loan?"}""")
+        askAssistant("is this loan open ended or a fixed loan")
+        waitForText("currently Open-ended")
+        tapContaining("Make Fixed-term — 6 months")
+        waitForText("30 Jun 2028")
+        assertShown("Fixed-term")
+        assertEquals(0, count("loans"))
+
+        // Tapping "Copy previous" copies the last user message into the editable input box
+        rule.onNodeWithTag("copy_previous_button").performClick()
+        rule.waitUntil(5_000) {
+            runCatching { rule.onNodeWithTag("assistant_input").assertTextEquals("is this loan open ended or a fixed loan"); true }.getOrDefault(false)
+        }
     }
 }

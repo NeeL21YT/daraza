@@ -56,8 +56,9 @@ class IntentParserTest {
     }
 
     @Test fun `dates periods currency and enums are validated`() {
-        val e = parse("""{"intent":"CREATE_LOAN","entities":{"date":"yesterday","maturity_date":"2027-06-30","interest_period":"fortnightly","currency":"USD","time_period":"LAST_MONTH","month":"2027-13"}}""").entities
+        val e = parse("""{"intent":"CREATE_LOAN","entities":{"date":"yesterday","maturity_date":"2027-06-30","loan_type":"FIXED_TERM","interest_period":"fortnightly","currency":"USD","time_period":"LAST_MONTH","month":"2027-13"}}""").entities
         assertNull(e.date); assertEquals("2027-06-30", e.maturityDate); assertNull(e.ratePeriod)
+        assertEquals(com.daraza.app.domain.model.LoanType.FIXED_TERM, e.loanType)
         assertEquals(TimePeriod.LAST_MONTH, e.timePeriod); assertNull(e.month)
         assertTrue(listOf("date", "interest_period", "currency", "month").all { it in e.invalidFields })
     }
@@ -76,10 +77,11 @@ class IntentParserTest {
     }
 
     @Test fun `every wire intent in the spec exists`() {
-        for (n in listOf("ADD_BORROWER", "CREATE_LOAN", "RECORD_REPAYMENT", "GET_BORROWER_DETAILS", "GET_LOAN_DETAILS", "GET_OUTSTANDING_BALANCE", "GET_INTEREST_SUMMARY", "GET_OVERDUE_LOANS", "GET_TOTAL_LENT", "GET_REPAYMENT_HISTORY", "GET_MONTHLY_SUMMARY", "EXPLAIN_INTEREST", "GENERAL_QUESTION", "CLARIFICATION_REQUIRED", "UNKNOWN_INTENT")) {
+        for (n in listOf("ADD_BORROWER", "CREATE_LOAN", "RECORD_REPAYMENT", "SIMULATE_REPAYMENT", "GET_BORROWER_DETAILS", "GET_LOAN_DETAILS", "GET_OUTSTANDING_BALANCE", "GET_INTEREST_SUMMARY", "GET_OVERDUE_LOANS", "GET_TOTAL_LENT", "GET_REPAYMENT_HISTORY", "GET_MONTHLY_SUMMARY", "EXPLAIN_INTEREST", "GENERAL_QUESTION", "CLARIFICATION_REQUIRED", "UNKNOWN_INTENT")) {
             assertEquals(n, IntentType.fromWire(n).name)
         }
         assertTrue(IntentType.CREATE_LOAN.changesData); assertFalse(IntentType.GET_TOTAL_LENT.changesData); assertTrue(IntentType.GET_TOTAL_LENT.isQuery)
+        assertFalse(IntentType.SIMULATE_REPAYMENT.changesData); assertTrue(IntentType.SIMULATE_REPAYMENT.isQuery)
     }
 
     @Test fun `oversized free text is truncated`() {
@@ -97,6 +99,83 @@ class IntentParserTest {
         assertEquals(listOf("2"), NameMatcher.find("Rahul V", people).ids)
         assertEquals(listOf("3"), NameMatcher.find("Priya", people).ids)
         NameMatcher.find("Priyaa", people).also { assertEquals(NameMatcher.Quality.FUZZY, it.quality); assertEquals(listOf("3"), it.ids) }
+        NameMatcher.find("Lakshmi", people + listOf("5" to "Laxmi")).also {
+            assertEquals(NameMatcher.Quality.FUZZY, it.quality)
+            assertEquals(listOf("5"), it.ids)
+        }
+        val indianNames = people + listOf(
+            "5" to "Laxmi",
+            "6" to "Shubham",
+            "7" to "Karthik",
+            "8" to "Saurabh",
+            "9" to "Gaurav",
+            "10" to "Abhishek",
+            "11" to "Sanjay",
+            "12" to "Meera",
+            "13" to "Puja",
+            "14" to "Riya",
+            "15" to "Deepak",
+            "16" to "Vikas",
+            "17" to "Siddharth",
+            "18" to "Rizwan",
+            "19" to "Geeta",
+        )
+        for ((spoken, expectedId) in listOf(
+            "Lakshmi" to "5",
+            "Subham" to "6",
+            "Kartik" to "7",
+            "Cartic" to "7",
+            "Karthick" to "7",
+            "Sorab" to "8",
+            "Sourav" to "8",
+            "Gorav" to "9",
+            "Gourav" to "9",
+            "Abisek" to "10",
+            "Sanjai" to "11",
+            "Mira" to "12",
+            "Pooja" to "13",
+            "Ria" to "14",
+            "Dipak" to "15",
+            "Vikash" to "16",
+            "Sidharth" to "17",
+            "Rijwan" to "18",
+            "Gita" to "19",
+        )) {
+            NameMatcher.find(spoken, indianNames).also {
+                assertEquals("Expected FUZZY for $spoken", NameMatcher.Quality.FUZZY, it.quality)
+                assertEquals("Expected $expectedId for $spoken", listOf(expectedId), it.ids)
+            }
+        }
+        // Reverse direction: spoken "Puja" when ledger has "Pooja"
+        NameMatcher.find("Puja", listOf("20" to "Pooja")).also {
+            assertEquals(NameMatcher.Quality.FUZZY, it.quality)
+            assertEquals(listOf("20"), it.ids)
+        }
+        // Speech N-best alternative selection: prefers exact active borrower spelling when phonetically matching primary
+        assertEquals(
+            "Laxmi se kitna interest milega",
+            NameMatcher.pickSpeechAlternative(
+                "Lakshmi se kitna byaj milega",
+                listOf("Laxmi se kitna interest milega"),
+                listOf("Rahul Sharma", "Laxmi"),
+            ),
+        )
+        assertEquals(
+            "Sita se 500 liye",
+            NameMatcher.pickSpeechAlternative(
+                "Sita se 500 liye",
+                listOf("Gita se 500 liye"),
+                listOf("Gita"),
+            ),
+        )
+        assertEquals(
+            "Pooja ko 5000 diye",
+            NameMatcher.pickSpeechAlternative(
+                "Pooja ko 5000 diye",
+                listOf("Puja ko 5000 diye"),
+                listOf("Pooja", "Puja"),
+            ),
+        )
         assertEquals(NameMatcher.Quality.NONE, NameMatcher.find("Zubin", people).quality)
         assertEquals(NameMatcher.Quality.NONE, NameMatcher.find("   ", people).quality)
     }

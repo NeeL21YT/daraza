@@ -143,7 +143,7 @@ class SpeechInputManager(
         session = active
         _state.value = SpeechInputState(phase = SpeechPhase.INITIALIZING, provider = provider)
         try {
-            native.start(RecognizerIntentSpec.build(request.language, provider == SpeechProvider.ANDROID_ON_DEVICE, sdk, packageName))
+            native.start(RecognizerIntentSpec.build(request.language, provider == SpeechProvider.ANDROID_ON_DEVICE, sdk, packageName, request.replyLanguage, request.borrowerHints, request.preferredScriptTag))
         } catch (_: Exception) {
             endSession(silently = true)
             return StartResult.Unavailable(SpeechError.ServiceUnavailable)
@@ -288,9 +288,11 @@ class SpeechInputManager(
 
 /** How a Daraza language choice maps onto Sarvam's `language_code` and `mode`. */
 object SarvamMapping {
-    /** Automatic and Hinglish both let Sarvam detect the language. */
-    fun language(choice: String): String = if (choice == SpeechLanguageChoice.AUTO || choice == SpeechLanguageChoice.HINGLISH) AiLanguages.AUTO_DETECT else choice
+    /** Automatic, Hindi+English, and Hinglish let Sarvam auto-detect Hindi vs English across the utterance. */
+    fun language(choice: String): String =
+        if (choice == SpeechLanguageChoice.AUTO || choice == SpeechLanguageChoice.HINDI_ENGLISH || choice == SpeechLanguageChoice.HINGLISH) AiLanguages.AUTO_DETECT else choice
 
-    /** Saaras's `codemix` mode keeps English words in Latin script and Hindi words in Devanagari: exactly Hinglish. */
-    fun mode(choice: String): String? = if (choice == SpeechLanguageChoice.HINGLISH) "codemix" else null
+    /** Saaras's `codemix` mode keeps English words in Latin script and Hindi words in Devanagari. */
+    fun mode(choice: String): String? =
+        if (choice == SpeechLanguageChoice.HINDI_ENGLISH || choice == SpeechLanguageChoice.HINGLISH) "codemix" else null
 }

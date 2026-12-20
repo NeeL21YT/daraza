@@ -10,6 +10,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -45,8 +47,10 @@ abstract class ViewModelTestBase : LendingTestBase() {
     protected fun <T : ViewModel> track(viewModel: T): T = viewModel.also { created += it }
 
     @After override fun tearDown() {
-        collectorScope.cancel()
-        created.forEach { it.viewModelScope.cancel() }
+        runBlocking {
+            collectorScope.coroutineContext[Job]?.cancelAndJoin()
+            created.forEach { it.viewModelScope.coroutineContext[Job]?.cancelAndJoin() }
+        }
         created.clear()
         super.tearDown()
         Dispatchers.resetMain()

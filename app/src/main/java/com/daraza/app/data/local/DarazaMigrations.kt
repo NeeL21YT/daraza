@@ -37,7 +37,17 @@ object DarazaMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /**
+     * 3 -> 4: adds `interest_basis` (`REMAINING_PRINCIPAL` default vs `FULL_PRINCIPAL`) to `interest_configurations`.
+     * Existing rows default to `REMAINING_PRINCIPAL` without modifying any stored balances or history.
+     */
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `interest_configurations` ADD COLUMN `interest_basis` TEXT NOT NULL DEFAULT 'REMAINING_PRINCIPAL'")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 
     private val MIGRATION_2_3_STATEMENTS: List<String> = listOf(
         "CREATE TABLE IF NOT EXISTS `conversations` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",

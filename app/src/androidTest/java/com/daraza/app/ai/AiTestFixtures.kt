@@ -6,6 +6,8 @@ import com.daraza.app.ai.action.FinancialActionCoordinator
 import com.daraza.app.ai.action.IntentValidator
 import com.daraza.app.ai.action.RepositoryLedgerGateway
 import com.daraza.app.ai.conversation.RoomConversationRepository
+import com.daraza.app.ai.local.LocalConversationProvider
+import com.daraza.app.ai.local.LocalInferenceEngine
 import com.daraza.app.ai.provider.AiChatMessage
 import com.daraza.app.ai.provider.AiError
 import com.daraza.app.ai.provider.AiResult
@@ -184,19 +186,22 @@ object TestAiFactory {
         clock: Clock,
         today: LocalDate,
         isHindi: suspend () -> Boolean = { false },
+        localInferenceEngine: LocalInferenceEngine? = null,
+        localProvider: ConversationProvider? = localInferenceEngine?.let(::LocalConversationProvider),
     ): TestAi {
         val gemini = ScriptedGemini(); val stt = FakeStt(); val tts = FakeTts(); val keys = MemoryKeys()
         val speechInput = FakeSpeechInput(); val auth = FakeDeviceAuth(); val player = FakeAudioPlayer(); val device = FakeDeviceSpeaker()
         val credentials = SecureCredentialManager(AesGcmCipher(keys), InMemoryCredentialBlobStore())
         val pin = PinManager(InMemoryPinStore(), FastPinHasher())
         val settings = InMemoryAiProviderSettings()
-        val ledger = RepositoryLedgerGateway(RoomPortfolioRepository(db), lending.loans, lending.repayments) { today }
-        val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = isHindi), LedgerQueryService(ledger, isHindi = isHindi), settings) { today }
+        val ledger = RepositoryLedgerGateway(RoomPortfolioRepository(db), lending.loans, lending.repayments, { today }, lending.borrowers)
+        val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = isHindi), LedgerQueryService(ledger, isHindi = isHindi), settings, { today }, localProvider)
         val coordinator = FinancialActionCoordinator(lending.borrowers, lending.loans, lending.repayments, ledger, clock, isHindi = isHindi)
         val speech = SpeechOutput(tts, player, device, sarvamConfigured = { true }, speakerFor = { null })
         val services = AiServices(
             credentials, pin, CredentialRevealService(credentials, pin), auth, settings, gemini, stt, tts, ledger, engine, coordinator,
             RoomConversationRepository(db.conversationDao(), clock), speechInput, AndroidSpeechEngine(context), speech, clock, isHindi,
+            localInferenceEngine = localInferenceEngine,
         )
         return TestAi(services, gemini, stt, tts, speechInput, auth, player, device, keys)
     }

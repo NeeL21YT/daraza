@@ -5,12 +5,17 @@ import com.daraza.app.domain.error.DomainResult
 import com.daraza.app.domain.error.asFailure
 import com.daraza.app.domain.error.asSuccess
 import com.daraza.app.domain.error.flatMap
+import com.daraza.app.domain.error.getOrNull
 import com.daraza.app.domain.model.InterestAdjustment
+import com.daraza.app.domain.model.InterestPrincipalBasis
 import com.daraza.app.domain.model.LoanBalance
 import com.daraza.app.domain.model.LoanStatus
 import com.daraza.app.domain.model.Money
 import com.daraza.app.domain.model.NewRepayment
+import com.daraza.app.domain.model.PaymentMethod
 import com.daraza.app.domain.model.Repayment
+import com.daraza.app.domain.model.RepaymentPreview
+import com.daraza.app.domain.model.RepaymentSimulation
 import java.time.Instant
 import java.time.LocalDate
 
@@ -159,6 +164,69 @@ object LoanOperations {
         return InterestAccrualEngine.accrue(input).flatMap { result ->
             val eventResult = result.eventResults.last { it.eventId == entryId }
             LoanBalanceCalculator.calculate(snapshot, date).flatMap { balance -> (balance to eventResult).asSuccess() }
+        }
+    }
+
+    /**
+     * Read-only simulation of a hypothetical repayment on [repaymentDate] (today or a future date).
+     * Never writes to storage; uses [prepareRepayment] + [LoanBalanceCalculator].
+     */
+    fun simulateRepayment(
+        snapshot: LoanSnapshot,
+        amount: Money,
+        repaymentDate: LocalDate,
+        today: LocalDate,
+        recordedAt: Instant = Instant.EPOCH,
+        principalBasis: InterestPrincipalBasis = InterestPrincipalBasis.REMAINING_PRINCIPAL,
+    ): DomainResult<RepaymentSimulation> {
+        val simToday = maxOf(today, repaymentDate)
+        val req = NewRepayment(snapshot.loan.id, amount, repaymentDate, PaymentMethod.CASH)
+        return prepareRepayment(snapshot, req, "whatif-preview", recordedAt, simToday).flatMap { prepared ->
+            val curCfg = snapshot.configurations().last { !it.effectiveDate.isAfter(repaymentDate) }
+            val afterConfigs = if (!prepared.settlesLoan && curCfg.principalBasis != principalBasis) {
+                if (repaymentDate.isAfter(curCfg.effectiveDate)) {
+                    snapshot.configurations + curCfg.copy(id = "whatif-cfg", principalBasis = principalBasis, effectiveDate = repaymentDate)
+                } else {
+                    snapshot.configurations.map { if (it.id == curCfg.id) it.copy(principalBasis = principalBasis) else it }
+                }
+            } else {
+                snapshot.configurations
+            }
+            val afterSnapshot = snapshot.copy(configurations = afterConfigs, repayments = snapshot.repayments + prepared.repayment)
+            val afterOneMonth = if (!prepared.settlesLoan) {
+                LoanBalanceCalculator.calculate(afterSnapshot, repaymentDate.plusMonths(1)).getOrNull()
+            } else {
+                null
+            }
+            val baselineOneMonth = if (!prepared.settlesLoan) {
+                LoanBalanceCalculator.calculate(snapshot, repaymentDate.plusMonths(1)).getOrNull()
+            } else {
+                null
+            }
+            val atMaturity = snapshot.loan.maturityDate?.takeIf {
+                !prepared.settlesLoan && it.isAfter(repaymentDate)
+            }?.let { maturity ->
+                LoanBalanceCalculator.calculate(afterSnapshot, maturity).getOrNull()
+            }
+            val policy = curCfg.repaymentAllocation
+            RepaymentSimulation(
+                preview = RepaymentPreview(
+                    repaymentDate = repaymentDate,
+                    amount = amount,
+                    allocationPolicy = policy,
+                    outstandingPrincipalBefore = prepared.balanceBefore.outstandingPrincipal,
+                    outstandingInterestBefore = prepared.balanceBefore.totalInterest,
+                    toInterest = prepared.repayment.allocationToInterest,
+                    toPrincipal = prepared.repayment.allocationToPrincipal,
+                    remainingPrincipal = prepared.balanceAfter.outstandingPrincipal,
+                    remainingInterest = prepared.balanceAfter.totalInterest,
+                    remainingTotal = prepared.balanceAfter.totalOutstanding,
+                    settlesLoan = prepared.settlesLoan,
+                ),
+                balanceAfterOneMonth = afterOneMonth,
+                baselineAfterOneMonth = baselineOneMonth,
+                balanceAtMaturity = atMaturity,
+            ).asSuccess()
         }
     }
 }

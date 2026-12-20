@@ -38,6 +38,9 @@ enum class DayCountConvention {
 
 enum class RepaymentAllocation { INTEREST_FIRST, PRINCIPAL_FIRST, PROPORTIONAL }
 
+/** Whether ongoing interest after a partial repayment is calculated on remaining principal or full original loan principal. */
+enum class InterestPrincipalBasis { REMAINING_PRINCIPAL, FULL_PRINCIPAL }
+
 /**
  * The immutable interest terms of a loan, taking effect on [effectiveDate].
  *
@@ -65,6 +68,7 @@ data class InterestConfiguration(
     val overdueRate: BigDecimal? = null,
     val effectiveDate: LocalDate,
     val createdAt: Instant,
+    val principalBasis: InterestPrincipalBasis = InterestPrincipalBasis.REMAINING_PRINCIPAL,
 ) {
     companion object {
         /**

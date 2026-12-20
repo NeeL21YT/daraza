@@ -8,6 +8,7 @@ import com.daraza.app.domain.model.CompoundingFrequency
 import com.daraza.app.domain.model.EffectiveRate
 import com.daraza.app.domain.model.InterestCalculationType
 import com.daraza.app.domain.model.InterestConfiguration
+import com.daraza.app.domain.model.InterestPrincipalBasis
 import com.daraza.app.domain.model.LoanType
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -169,13 +170,18 @@ object InterestAccrualEngine {
                 val cfg = configAt(configs, cursor)
                 val overdue = isOverdueRate(cfg, fixedMaturity, cursor)
                 val ratePercent = if (overdue) cfg.overdueRate!! else cfg.rate
+                val basePrincipal = if (cfg.principalBasis == InterestPrincipalBasis.FULL_PRINCIPAL && principal > 0L) {
+                    input.principalInPaise
+                } else {
+                    principal
+                }
                 val index = boundaryIndex[b]
                 val full = index != null && (if (index == 0) lending else boundaries[index - 1]) == cursor
                 val segment = InterestCalculator.forType(cfg.calculationType).accrue(
                     SegmentInput(
                         start = cursor,
                         end = b,
-                        principal = BigDecimal.valueOf(principal),
+                        principal = BigDecimal.valueOf(basePrincipal),
                         capitalized = capitalized,
                         configuration = cfg,
                         ratePercent = ratePercent,

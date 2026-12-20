@@ -20,3 +20,14 @@ data class RepaymentPreview(
     /** True when this repayment leaves nothing owed, i.e. it settles the loan. */
     val settlesLoan: Boolean,
 )
+
+/**
+ * What-if projection of a hypothetical repayment on [LoanOperations.simulateRepayment].
+ * Computed from [LoanOperations.prepareRepayment] and [com.daraza.app.domain.finance.LoanBalanceCalculator]; nothing is saved.
+ */
+data class RepaymentSimulation(
+    val preview: RepaymentPreview,
+    val balanceAfterOneMonth: LoanBalance? = null,
+    val baselineAfterOneMonth: LoanBalance? = null,
+    val balanceAtMaturity: LoanBalance? = null,
+)

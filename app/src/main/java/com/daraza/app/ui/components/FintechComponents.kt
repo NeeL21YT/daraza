@@ -274,7 +274,7 @@ fun StatusBadgePill(
         color = containerColor,
         contentColor = contentColor,
         shape = RoundedCornerShape(50),
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) {},
     ) {
         Text(
             text = text,

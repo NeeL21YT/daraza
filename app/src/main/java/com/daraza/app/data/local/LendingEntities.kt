@@ -46,6 +46,7 @@ data class InterestConfigurationEntity(
     @ColumnInfo(name = "overdue_rate") val overdueRate: String?,
     @ColumnInfo(name = "effective_date") val effectiveDate: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "interest_basis", defaultValue = "REMAINING_PRINCIPAL") val interestBasis: String = "REMAINING_PRINCIPAL",
 )
 
 @Entity(

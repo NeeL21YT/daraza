@@ -3,6 +3,7 @@ package com.daraza.app.ai.local
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,19 +74,21 @@ class LocalInferenceEngine(context: Context) : AutoCloseable {
     }
 
     suspend fun generate(systemPrompt: String, userPrompt: String, maxTokens: Int = 256): Result<String> = withContext(Dispatchers.Default) {
-        if (loaded == null) return@withContext Result.failure(IllegalStateException("No local model is loaded"))
+        val profile = loaded ?: return@withContext Result.failure(IllegalStateException("No local model is loaded"))
+        val path = loadedFile ?: File("")
         _state.value = LocalInferenceState.Generating
         try {
             val text = NativeLlama.nativeGenerate(systemPrompt, userPrompt, maxTokens)
                 ?: error("Local generation failed or was cancelled")
-            _state.value = loaded?.let { LocalInferenceState.Ready(it, loadedFile ?: File("")) } ?: LocalInferenceState.Uninitialized
+            _state.value = loaded?.let { LocalInferenceState.Ready(it, loadedFile ?: path) } ?: LocalInferenceState.Uninitialized
             Result.success(text)
         } catch (e: CancellationException) {
             NativeLlama.nativeCancel()
-            _state.value = loaded?.let { LocalInferenceState.Ready(it, loadedFile ?: File("")) } ?: LocalInferenceState.Uninitialized
+            _state.value = loaded?.let { LocalInferenceState.Ready(it, loadedFile ?: path) } ?: LocalInferenceState.Uninitialized
             throw e
         } catch (e: Exception) {
-            _state.value = LocalInferenceState.Failed(e.message ?: "Local generation failed")
+            Log.e("LocalInferenceEngine", "Local generation failed for ${profile.id}", e)
+            _state.value = loaded?.let { LocalInferenceState.Ready(it, loadedFile ?: path) } ?: LocalInferenceState.Uninitialized
             Result.failure(e)
         }
     }
@@ -122,5 +125,5 @@ class LocalInferenceEngine(context: Context) : AutoCloseable {
     }
 
     private fun threadCount(): Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-    private companion object { const val CONTEXT_TOKENS = 1536 }
+    private companion object { const val CONTEXT_TOKENS = 2048 }
 }

@@ -116,6 +116,12 @@ fun VoiceSettingsRoute(onBack: () -> Unit) {
                     DarazaCard(Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
                         Column(Modifier.selectableGroup()) {
                             val pick: (String) -> Unit = { code -> scope.launch { ai.settings.setVoice { v -> v.copy(speechLanguage = code) } } }
+                            val hiEnDesc = if (provider == SpeechProvider.SARVAM || (caps?.sdkInt ?: 0) >= 34) {
+                                R.string.ai_voice_hindi_english_auto_desc
+                            } else {
+                                R.string.ai_voice_hindi_english_desc
+                            }
+                            LanguageRow(stringResource(R.string.ai_voice_hindi_english), null, stringResource(hiEnDesc), voice.speechLanguage == SpeechLanguageChoice.HINDI_ENGLISH) { pick(SpeechLanguageChoice.HINDI_ENGLISH) }
                             LanguageRow(stringResource(R.string.ai_voice_hinglish), null, stringResource(R.string.ai_voice_hinglish_desc), voice.speechLanguage == SpeechLanguageChoice.HINGLISH) { pick(SpeechLanguageChoice.HINGLISH) }
                             LanguageRow(stringResource(R.string.ai_voice_auto), null, stringResource(if (provider == SpeechProvider.SARVAM) R.string.ai_voice_auto_desc else R.string.ai_voice_auto_desc_native), voice.speechLanguage == AiLanguages.AUTO_DETECT) { pick(AiLanguages.AUTO_DETECT) }
                             AiLanguages.settingsSpeechInputLanguages.forEach { l ->

@@ -29,6 +29,12 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
+        externalNativeBuild {
+            cmake {
+                // Keep llama.cpp/ggml optimized (-O3) even in debug APKs so on-device CPU inference stays interactive.
+                arguments("-DCMAKE_BUILD_TYPE=Release")
+            }
+        }
     }
 
     buildTypes {

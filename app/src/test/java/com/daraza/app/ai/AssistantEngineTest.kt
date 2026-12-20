@@ -14,7 +14,10 @@ import com.daraza.app.ai.provider.InMemoryAiProviderSettings
 import com.daraza.app.ai.query.AmountGuard
 import com.daraza.app.ai.query.LedgerQuery
 import com.daraza.app.ai.query.LedgerQueryService
+import com.daraza.app.ai.intent.IntentSchema
 import com.daraza.app.ai.intent.TimePeriod
+import com.daraza.app.ai.provider.ChatProvider
+import java.time.LocalDate
 import com.daraza.app.domain.model.Money
 import com.daraza.app.finance.Fx
 import kotlinx.coroutines.test.runTest
@@ -50,8 +53,8 @@ class AssistantEngineTest {
         ledger.loan("l-am", "b-am", 2_000, lending = "2027-02-10")
     }
 
-    private fun engine(provider: ConversationProvider) =
-        AssistantEngine(provider, IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings) { ledger.today }
+    private fun engine(provider: ConversationProvider, localProvider: ConversationProvider? = null) =
+        AssistantEngine(provider, IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, localProvider)
 
     private fun user(t: String) = listOf(AiChatMessage(ChatRole.USER, t))
 
@@ -89,7 +92,7 @@ class AssistantEngineTest {
     }
 
     @Test fun `a financial request produces a proposal and no write happens inside the engine`() = runTest {
-        val provider = ScriptedProvider(text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Priya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY"}}"""))
+        val provider = ScriptedProvider(text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Priya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}"""))
         val r = engine(provider).handle(user("Give Priya ₹5,000 at 2% monthly interest.")) as EngineResult.Proposal
         assertEquals("Create this loan?", r.action.card.title)
         assertEquals(1, provider.requests.size) // no reword call for proposals
@@ -266,5 +269,195 @@ class AssistantEngineTest {
             earn.lines.first { it.label == "If fixed loan(s) paid on due date" }.value,
         )
         assertTrue(earn.facts.contains("Projected through 30 Jun 2027"))
+    }
+
+    @Test fun `chat provider defaults to gemini excludes sarvam and routes local when selected`() = runTest {
+        assertEquals(ChatProvider.GEMINI, settings.current().chatProvider)
+        assertEquals(listOf(ChatProvider.GEMINI, ChatProvider.LOCAL), ChatProvider.entries.toList())
+
+        val gemini = ScriptedProvider(text("""{"intent":"GENERAL_QUESTION","reply":"From Gemini"}"""))
+        val local = ScriptedProvider(
+            text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Priya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}"""),
+            text("""{"intent":"GET_OUTSTANDING_BALANCE","entities":{"borrower_name":"Rahul"}}"""),
+        )
+        val eng = AssistantEngine(gemini, IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+
+        val geminiReply = eng.handle(user("hello")) as EngineResult.Reply
+        assertEquals("From Gemini", geminiReply.text)
+        assertEquals(1, gemini.requests.size)
+        assertEquals(0, local.requests.size)
+
+        settings.setChatProvider(ChatProvider.LOCAL)
+
+        val localProposal = eng.handle(user("Give Priya 5000 at 2% monthly")) as EngineResult.Proposal
+        assertEquals("Create this loan?", localProposal.action.card.title)
+        assertEquals(1, gemini.requests.size)
+        assertEquals(1, local.requests.size)
+
+        val guardedAnswer = eng.handle(user("How much does Rahul owe me?")) as EngineResult.Answer
+        assertFalse(guardedAnswer.reworded)
+        assertTrue(guardedAnswer.text.contains("Rahul Sharma currently owes you"))
+        assertEquals(1, gemini.requests.size)
+        assertEquals(2, local.requests.size)
+    }
+
+    @Test fun `local misclassified loan details on interest projection still calculates future interest`() = runTest {
+        settings.setChatProvider(ChatProvider.LOCAL)
+        val local = ScriptedProvider(
+            text("""{"intent":"GET_LOAN_DETAILS","entities":{"borrower_name":"Rahul"}}"""),
+        )
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+        val answer = eng.handle(user("Rahul Se Mujhe March 2027 Tak Kitna interest Milega")) as EngineResult.Answer
+        assertFalse(answer.reworded)
+        assertTrue(answer.lines.any { it.label.contains("31 Mar 2027") })
+        assertEquals(1, local.requests.size)
+    }
+
+    @Test fun `pending loan question never echoes user and lent with return date parses cleanly`() = runTest {
+        settings.setChatProvider(ChatProvider.LOCAL)
+        val local = ScriptedProvider(
+            text("""{"intent":"CLARIFICATION_REQUIRED","clarification_question":"Is this loan open-ended or a fixed loan?"}"""),
+            text("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Sakshi","amount":20000,"date":"2027-06-01"}}"""),
+        )
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+        val pendingLoan = com.daraza.app.ai.action.CreateLoanAction(
+            id = "p-1",
+            borrowerId = null,
+            newBorrowerName = "Sakshi",
+            borrowerName = "Sakshi",
+            principalPaise = 2_000_000L,
+            lendingDate = "2027-03-01",
+            rate = "3",
+            ratePeriod = com.daraza.app.domain.model.InterestRatePeriod.MONTHLY,
+            loanType = com.daraza.app.domain.model.LoanType.OPEN_ENDED,
+            card = com.daraza.app.ai.action.ConfirmationCard("Create this loan?", emptyList()),
+        )
+
+        val clarify = eng.handle(user("is this loan open ended or a fixed loan"), pendingLoan) as EngineResult.Clarification
+        assertTrue(clarify.question.contains("Open-ended") && clarify.question.contains("Sakshi"))
+        assertTrue(clarify.choices.size >= 4)
+
+        val switched = eng.resolve(clarify.choices[2].interpretation, "Make Fixed-term — 6 months", pendingProposal = pendingLoan) as EngineResult.Proposal
+        val updatedLoan = switched.action as com.daraza.app.ai.action.CreateLoanAction
+        assertEquals(com.daraza.app.domain.model.LoanType.FIXED_TERM, updatedLoan.loanType)
+        assertEquals("2027-09-01", updatedLoan.maturityDate)
+
+        // Misclassified "i lent Sakshi 20000 rupees 3% interest and she will return it to me in first June 2027" with pending Sakshi asks update vs new
+        val updateOrNew = eng.handle(
+            user("i lent Sakshi 20000 rupees 3% interest and she will return it to me in first June 2027"),
+            pendingLoan,
+        ) as EngineResult.Clarification
+        assertTrue(updateOrNew.question.contains("unconfirmed loan proposal"))
+        assertTrue(updateOrNew.choices.any { it.label.contains("Update pending") })
+        assertTrue(updateOrNew.choices.any { it.label.contains("separate new loan") })
+    }
+
+    @Test fun `local short month follow up keeps borrower interest topic and year from prior turn`() = runTest {
+        settings.setChatProvider(ChatProvider.LOCAL)
+        val local = ScriptedProvider(
+            text("""{"intent":"GET_MONTHLY_SUMMARY","entities":{"month":"2027-04"}}"""),
+        )
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+        val history = listOf(
+            AiChatMessage(ChatRole.USER, "how much interest I will gain from Priya in May 2027"),
+            AiChatMessage(ChatRole.MODEL, "By 31 May 2027, you will earn ₹400.00 in interest from Priya Das."),
+            AiChatMessage(ChatRole.USER, "what about April then"),
+        )
+        val answer = eng.handle(history) as EngineResult.Answer
+        assertTrue(answer.text.contains("Priya Das"))
+        assertTrue(answer.text.contains("30 Apr 2027"))
+    }
+
+    @Test fun `local when did borrower take loan misclassified as monthly summary still shows loan date`() = runTest {
+        ledger.borrower("b-lx", "Laxmi")
+        ledger.loan("l-lx", "b-lx", 5_000, lending = "2026-12-17", rate = "6")
+        settings.setChatProvider(ChatProvider.LOCAL)
+        val local = ScriptedProvider(
+            text("""{"intent":"GET_MONTHLY_SUMMARY","entities":{"month":"2026-12"}}"""),
+        )
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+        val answer = eng.handle(user("When did Laxmi took loan from me?")) as EngineResult.Answer
+        assertTrue("Expected lending date in headline: ${answer.text}", answer.text.contains("17 Dec 2026"))
+        assertTrue(answer.text.contains("Laxmi"))
+    }
+
+    @Test fun `local multi turn what if partial repayment asks when returned then simulates on chosen date`() = runTest {
+        ledger.borrower("b-lx", "Laxmi")
+        ledger.loan("l-lx", "b-lx", 5_000, lending = "2027-02-01", rate = "6")
+        settings.setChatProvider(ChatProvider.LOCAL)
+        val local = ScriptedProvider(
+            text("""{"intent":"GET_LOAN_DETAILS","entities":{"borrower_name":"Laxmi"}}"""),
+            text("""{"intent":"GET_MONTHLY_SUMMARY","entities":{}}"""),
+        )
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+
+        val askWhen = eng.handle(
+            listOf(
+                AiChatMessage(ChatRole.USER, "लक्ष्मी ने कब लोन लिया था"),
+                AiChatMessage(ChatRole.MODEL, "Laxmi took 1 loan of ₹5,000.00 on 1 Feb 2027 (active). ₹5,280.00 is owed now."),
+                AiChatMessage(ChatRole.USER, "क्या अगर वह मुझे ₹2000 आगे ही लौटा दिया तो"),
+            ),
+        ) as EngineResult.Clarification
+        assertTrue(askWhen.question.contains("Laxmi") && askWhen.question.contains("₹2,000.00"))
+        assertTrue(askWhen.choices.isNotEmpty())
+
+        val askBasis = eng.handle(
+            listOf(
+                AiChatMessage(ChatRole.USER, "लक्ष्मी ने कब लोन लिया था"),
+                AiChatMessage(ChatRole.MODEL, "Laxmi took 1 loan of ₹5,000.00 on 1 Feb 2027 (active). ₹5,280.00 is owed now."),
+                AiChatMessage(ChatRole.USER, "क्या अगर वह मुझे ₹2000 आगे ही लौटा दिया तो"),
+                AiChatMessage(ChatRole.MODEL, askWhen.question),
+                AiChatMessage(ChatRole.USER, "15 Apr 2027"),
+            ),
+        ) as EngineResult.Clarification
+        assertTrue(askBasis.question.contains("15 Apr 2027"))
+        val answer = eng.resolve(askBasis.choices[0].interpretation) as EngineResult.Answer
+        assertTrue("Expected simulation summary: ${answer.text}", answer.text.contains("What-if preview") && answer.text.contains("15 Apr 2027"))
+        assertTrue(answer.lines.any { it.label.contains("Goes to principal") })
+    }
+
+    @Test fun `two named borrowers combined query sums only those two borrowers`() = runTest {
+        settings.setChatProvider(ChatProvider.LOCAL)
+        val local = ScriptedProvider(
+            text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Priya","month":"2027-05"}}"""),
+        )
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+        val answer = eng.handle(user("what about Priya and Amit interest in May Combined")) as EngineResult.Answer
+        assertTrue(answer.text.contains("Priya Das and Amit Roy"))
+        assertTrue(answer.lines.any { it.label.startsWith("Priya Das") })
+        assertTrue(answer.lines.any { it.label.startsWith("Amit Roy") })
+        assertFalse(answer.lines.any { it.label.startsWith("Rahul") })
+    }
+
+    @Test fun `engine returns not configured when local chat provider is selected without local provider`() = runTest {
+        val gemini = ScriptedProvider(text("""{"intent":"GENERAL_QUESTION","reply":"From Gemini"}"""))
+        val eng = AssistantEngine(gemini, IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, localProvider = null)
+        settings.setChatProvider(ChatProvider.LOCAL)
+
+        val failed = eng.handle(user("hello")) as EngineResult.Failed
+        assertEquals(AiError.NotConfigured, failed.error)
+        assertTrue(gemini.requests.isEmpty())
+    }
+
+    @Test fun `compact local prompt stays short and covers intent schema rules`() {
+        val prompt = IntentSchema.compactLocalPrompt(LocalDate.of(2027, 12, 31), "Hindi")
+        assertTrue("Expected compact prompt <= 1800 chars, was ${prompt.length}", prompt.length <= 1800)
+        assertTrue(prompt.contains("2027-12-31"))
+        assertTrue(prompt.contains("Hindi"))
+        assertTrue(prompt.contains("CREATE_LOAN"))
+        assertTrue(prompt.contains("GET_INTEREST_SUMMARY"))
+        assertTrue(prompt.contains("CLARIFICATION_REQUIRED"))
+        assertTrue(prompt.contains("borrower_name"))
+    }
+
+    @Test fun `intent parser extracts valid intent json even with surrounding prose or multiple braces`() {
+        val messy = """Here is my answer: {"note":"ignore"} followed by {"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Rahul","month":"2027-03","date":"2027-03-31"}} and some trailing prose."""
+        val outcome = com.daraza.app.ai.intent.IntentParser.parse(messy)
+        assertTrue(outcome is com.daraza.app.ai.intent.ParseOutcome.Parsed)
+        val parsed = (outcome as com.daraza.app.ai.intent.ParseOutcome.Parsed).interpretation
+        assertEquals(com.daraza.app.ai.intent.IntentType.GET_INTEREST_SUMMARY, parsed.intent)
+        assertEquals("Rahul", parsed.entities.borrowerName)
+        assertEquals("2027-03", parsed.entities.month)
+        assertEquals("2027-03-31", parsed.entities.date)
     }
 }

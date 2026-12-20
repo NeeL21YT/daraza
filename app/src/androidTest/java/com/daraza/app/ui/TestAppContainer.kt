@@ -2,6 +2,8 @@ package com.daraza.app.ui
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.daraza.app.ai.local.LocalInferenceEngine
+import com.daraza.app.ai.local.LocalModelManager
 import com.daraza.app.core.common.AppContainer
 import com.daraza.app.core.common.NotificationDispatchResult
 import com.daraza.app.core.common.ReminderNotifier
@@ -74,11 +76,18 @@ class TestAppContainer : AppContainer {
     }
 
     /** Stage 4 services over the SAME database, with scripted providers, a fake microphone and an in-memory vault. */
+    override val localModelManager: LocalModelManager = LocalModelManager(ApplicationProvider.getApplicationContext())
+    override val localInferenceEngine: LocalInferenceEngine = LocalInferenceEngine(ApplicationProvider.getApplicationContext())
+
     val testAi: com.daraza.app.ai.TestAi = com.daraza.app.ai.TestAiFactory.build(
         ApplicationProvider.getApplicationContext(), db, lending, clock, java.time.LocalDate.now(clock),
         isHindi = { settingsRepository.appLanguage.first() == AppLanguage.HINDI },
+        localInferenceEngine = localInferenceEngine,
     )
     override val ai: com.daraza.app.ai.AiServices = testAi.services
 
-    fun close() = db.close()
+    fun close() {
+        localInferenceEngine.close()
+        db.close()
+    }
 }

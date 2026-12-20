@@ -5,10 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +60,7 @@ import com.daraza.app.ai.local.LocalModelProfile
 import com.daraza.app.ai.local.LocalModelState
 import com.daraza.app.ai.local.LocalInferenceEngine
 import com.daraza.app.ai.local.LocalInferenceState
+import com.daraza.app.ai.provider.ChatProvider
 import com.daraza.app.core.common.LocalAppContainer
 import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
@@ -75,6 +80,7 @@ import com.daraza.app.ui.components.TintedCircleIcon
 import com.daraza.app.ui.components.ValueRow
 import com.daraza.app.ui.theme.DarazaTheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun SettingsRoute(
@@ -97,6 +103,8 @@ fun SettingsRoute(
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val notificationPrefs by viewModel.notificationPreferences.collectAsStateWithLifecycle()
     val localModelStates by container.localModelManager.states.collectAsStateWithLifecycle()
+    val chatProvider by container.ai.settings.settings.map { it.chatProvider }.collectAsStateWithLifecycle(initialValue = ChatProvider.GEMINI)
+    val settingsScope = rememberCoroutineScope()
     val appInfo = remember { AppInfo.current() }
     SettingsScreen(
         themeMode = themeMode,
@@ -120,6 +128,9 @@ fun SettingsRoute(
         localModelManager = container.localModelManager,
         localModelStates = localModelStates,
         localInferenceEngine = container.localInferenceEngine,
+        chatProvider = chatProvider,
+        geminiReady = aiStatuses[ProviderId.GEMINI] in setOf(ProviderStatus.CONFIGURED, ProviderStatus.CONNECTED),
+        onChatProviderSelected = { provider -> settingsScope.launch { container.ai.settings.setChatProvider(provider) } },
     )
 }
 
@@ -146,6 +157,9 @@ fun SettingsScreen(
     localModelManager: LocalModelManager? = null,
     localModelStates: Map<LocalModelProfile, LocalModelState> = emptyMap(),
     localInferenceEngine: LocalInferenceEngine? = null,
+    chatProvider: ChatProvider = ChatProvider.GEMINI,
+    geminiReady: Boolean = false,
+    onChatProviderSelected: (ChatProvider) -> Unit = {},
 ) {
     val ext = DarazaTheme.colors
     LazyColumn(
@@ -303,7 +317,7 @@ fun SettingsScreen(
                     )
                 }
                 if (localModelManager != null) {
-                    LocalAiDownloadCard(localModelManager, localModelStates, localInferenceEngine)
+                    LocalAiDownloadCard(localModelManager, localModelStates, localInferenceEngine, chatProvider, geminiReady, onChatProviderSelected)
                 }
             }
         }
@@ -429,50 +443,194 @@ private fun LocalAiDownloadCard(
     manager: LocalModelManager,
     states: Map<LocalModelProfile, LocalModelState>,
     inferenceEngine: LocalInferenceEngine?,
+    chatProvider: ChatProvider,
+    @Suppress("UNUSED_PARAMETER") geminiReady: Boolean,
+    onChatProviderSelected: (ChatProvider) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val ext = DarazaTheme.colors
     val inferenceState by inferenceEngine?.state?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<LocalInferenceState>(LocalInferenceState.Uninitialized) }
+    val localReady = inferenceState is LocalInferenceState.Ready
+    val modelBusy = inferenceState is LocalInferenceState.Loading || inferenceState is LocalInferenceState.Unloading || inferenceState is LocalInferenceState.Generating
+
     Column(modifier = Modifier.padding(top = Spacing.sm)) {
-        Text("Local AI models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.ai_local_models_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Optional GGUF models are downloaded only when you choose them and stored in Daraza's private app storage. They are not included in the APK.",
+            stringResource(R.string.ai_local_models_desc),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = Spacing.xs),
         )
+        Text(stringResource(R.string.ai_chat_provider_title), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = Spacing.xs),
+        ) {
+            ChatProviderChoiceButton(
+                label = stringResource(R.string.asst_provider_gemini),
+                selected = chatProvider == ChatProvider.GEMINI,
+                enabled = true,
+                tag = "chat_provider_gemini",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = { onChatProviderSelected(ChatProvider.GEMINI) },
+            )
+            ChatProviderChoiceButton(
+                label = stringResource(R.string.asst_provider_local),
+                selected = chatProvider == ChatProvider.LOCAL,
+                enabled = localReady,
+                tag = "chat_provider_local",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = { onChatProviderSelected(ChatProvider.LOCAL) },
+            )
+        }
+        val hintRes = when {
+            chatProvider == ChatProvider.LOCAL && localReady -> R.string.ai_chat_provider_local_hint
+            !localReady -> R.string.ai_chat_provider_local_need_model
+            else -> R.string.ai_chat_provider_gemini_hint
+        }
+        Text(
+            stringResource(hintRes),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = Spacing.xs),
+        )
+        if (inferenceState is LocalInferenceState.Loading) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                modifier = Modifier.padding(bottom = Spacing.xs),
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.ai_local_loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        } else if (inferenceState is LocalInferenceState.Failed) {
+            val message = (inferenceState as LocalInferenceState.Failed).message
+            Text(
+                message.ifBlank { stringResource(R.string.ai_local_load_failed) },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(bottom = Spacing.xs),
+            )
+        }
         DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
             LocalModelProfile.entries.forEachIndexed { index, profile ->
                 if (index > 0) HorizontalDivider(color = ext.hairlineBorder)
                 val state = states[profile] ?: LocalModelState.NotInstalled
                 Column(modifier = Modifier.fillMaxWidth().padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(profile.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                    Text("${profile.tier} • ${profile.minRamGb}GB+ RAM target • ${profile.approximateSize}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.ai_local_model_spec, profile.tier, profile.minRamGb, profile.approximateSize),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     when (state) {
-                        LocalModelState.NotInstalled -> Button(onClick = { scope.launch { manager.download(profile) } }) { Text("Download") }
-                        is LocalModelState.Installed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            val active = inferenceState is LocalInferenceState.Ready && (inferenceState as LocalInferenceState.Ready).model == profile
-                            Text(if (active) "Active (${formatBytes(state.bytes)})" else "Installed (${formatBytes(state.bytes)})", color = if (active) MaterialTheme.colorScheme.primary else ext.incomeText, modifier = Modifier.weight(1f))
-                            if (active) {
-                                Button(onClick = { scope.launch { inferenceEngine?.unload() } }) { Text("Unload") }
-                            } else if (inferenceEngine != null) {
-                                Button(onClick = { manager.installedFile(profile)?.let { file -> scope.launch { inferenceEngine.load(profile, file) } } }) { Text("Use model") }
+                        LocalModelState.NotInstalled -> Button(
+                            onClick = { scope.launch { manager.download(profile) } },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+                        ) { Text(stringResource(R.string.ai_local_download)) }
+                        is LocalModelState.Installed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            val active = (inferenceState as? LocalInferenceState.Ready)?.model == profile
+                            val sizeLabel = formatBytes(state.bytes)
+                            Text(
+                                stringResource(if (active) R.string.ai_local_active else R.string.ai_local_installed, sizeLabel),
+                                color = if (active) MaterialTheme.colorScheme.primary else ext.incomeText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            ) {
+                                if (active) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch {
+                                                inferenceEngine?.unload()
+                                                if (chatProvider == ChatProvider.LOCAL) onChatProviderSelected(ChatProvider.GEMINI)
+                                            }
+                                        },
+                                        enabled = !modelBusy,
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget),
+                                    ) { Text(stringResource(R.string.ai_local_unload)) }
+                                } else if (inferenceEngine != null) {
+                                    Button(
+                                        onClick = {
+                                            manager.installedFile(profile)?.let { file ->
+                                                scope.launch {
+                                                    if (inferenceEngine.load(profile, file).isSuccess) {
+                                                        onChatProviderSelected(ChatProvider.LOCAL)
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        enabled = !modelBusy,
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget),
+                                    ) { Text(stringResource(R.string.ai_local_use_model)) }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            if (active) {
+                                                inferenceEngine?.unload()
+                                                if (chatProvider == ChatProvider.LOCAL) onChatProviderSelected(ChatProvider.GEMINI)
+                                            }
+                                            manager.delete(profile)
+                                        }
+                                    },
+                                    enabled = !modelBusy,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget),
+                                ) { Text(stringResource(R.string.ai_local_delete)) }
                             }
-                            Button(onClick = { scope.launch { manager.delete(profile) } }) { Text("Delete") }
                         }
                         is LocalModelState.Downloading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text(state.total?.let { "Downloading ${state.received * 100 / it}%" } ?: "Downloading…", modifier = Modifier.weight(1f))
-                            Button(onClick = manager::cancel) { Text("Cancel") }
+                            val label = state.total?.let {
+                                stringResource(R.string.ai_local_downloading_pct, (state.received * 100 / it).toInt())
+                            } ?: stringResource(R.string.ai_local_downloading)
+                            Text(label, modifier = Modifier.weight(1f))
+                            OutlinedButton(
+                                onClick = manager::cancel,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+                            ) { Text(stringResource(R.string.ai_local_cancel)) }
                         }
                         is LocalModelState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                             Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                            Button(onClick = { scope.launch { manager.download(profile) } }) { Text("Retry") }
+                            Button(
+                                onClick = { scope.launch { manager.download(profile) } },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+                            ) { Text(stringResource(R.string.ai_local_retry)) }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ChatProviderChoiceButton(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val buttonModifier = modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag(tag)
+    if (selected) {
+        Button(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(50), modifier = buttonModifier) {
+            Text(label, maxLines = 1)
+        }
+    } else {
+        OutlinedButton(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(50), modifier = buttonModifier) {
+            Text(label, maxLines = 1)
         }
     }
 }

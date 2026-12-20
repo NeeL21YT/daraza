@@ -5,6 +5,8 @@ import com.daraza.app.ai.action.FinancialActionCoordinator
 import com.daraza.app.ai.action.IntentValidator
 import com.daraza.app.ai.action.LedgerGateway
 import com.daraza.app.ai.action.RepositoryLedgerGateway
+import com.daraza.app.ai.local.LocalConversationProvider
+import com.daraza.app.ai.local.LocalInferenceEngine
 import com.daraza.app.ai.conversation.ConversationRepository
 import com.daraza.app.ai.conversation.RoomConversationRepository
 import com.daraza.app.ai.gemini.GeminiConversationProvider
@@ -88,6 +90,7 @@ class AiServices(
     val speech: SpeechOutput,
     private val clock: Clock,
     val isHindi: suspend () -> Boolean = { false },
+    val localInferenceEngine: LocalInferenceEngine? = null,
 ) {
     /**
      * What to show for a provider right now. Saving a key makes it CONFIGURED, never CONNECTED: only a successful live test
@@ -137,6 +140,7 @@ class AiServices(
             clock: Clock,
             today: () -> LocalDate,
             isHindi: suspend () -> Boolean = { false },
+            localInferenceEngine: LocalInferenceEngine? = null,
         ): AiServices {
             val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val http: OkHttpClient = AiHttp.newClient()
@@ -159,8 +163,9 @@ class AiServices(
                 RecorderSarvamVoice(VoiceRecordingManager(context, appScope), stt) { credentials.load(ProviderId.SARVAM) is CredentialLoad.Present },
                 android.os.Build.VERSION.SDK_INT, context.packageName, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             )
-            val ledger = RepositoryLedgerGateway(portfolio, loans, repayments, today)
-            val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = isHindi), LedgerQueryService(ledger, isHindi = isHindi), settings, today)
+            val ledger = RepositoryLedgerGateway(portfolio, loans, repayments, today, borrowers)
+            val localProvider = localInferenceEngine?.let { LocalConversationProvider(it) }
+            val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = isHindi), LedgerQueryService(ledger, isHindi = isHindi), settings, today, localProvider)
             val coordinator = FinancialActionCoordinator(borrowers, loans, repayments, ledger, clock, isHindi = isHindi)
             val speech = SpeechOutput(
                 tts, MediaAudioPlayer(context), AndroidDeviceSpeaker(context),
@@ -169,7 +174,7 @@ class AiServices(
             )
             return AiServices(
                 credentials, pin, CredentialRevealService(credentials, pin), AndroidBiometricAuthenticator(context), settings, gemini, stt, tts,
-                ledger, engine, coordinator, RoomConversationRepository(conversationDao, clock), speechInput, nativeSpeech, speech, clock, isHindi,
+                ledger, engine, coordinator, RoomConversationRepository(conversationDao, clock), speechInput, nativeSpeech, speech, clock, isHindi, localInferenceEngine,
             )
         }
     }

@@ -97,12 +97,16 @@ sealed interface StartResult {
 }
 
 data class SpeechRequest(
-    /** `unknown` (automatic), `hinglish`, or a language tag such as `hi-IN`. */
+    /** `unknown` (automatic), `hi-en`, `hinglish`, or a language tag such as `hi-IN`. */
     val language: String,
     val preference: RecognitionPreference,
     val allowSarvamFallback: Boolean,
-    /** The assistant's reply language tag; only used to pick a base language for automatic mode. */
+    /** The assistant's reply language tag; used to pick the starting script for bilingual modes. */
     val replyLanguage: String = "en-IN",
+    /** Ledger borrower names passed as API 33+ biasing hints so recognisers prefer e.g. "Laxmi" over "Lakshmi". */
+    val borrowerHints: List<String> = emptyList(),
+    /** Optional 1-tap `en-IN` / `hi-IN` script override chosen from the Assistant bar when `hi-en` is active. */
+    val preferredScriptTag: String? = null,
 )
 
 /** What the assistant needs from speech input. Faked in UI tests; implemented by [SpeechInputManager]. */

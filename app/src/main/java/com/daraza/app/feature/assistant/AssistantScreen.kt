@@ -30,10 +30,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
@@ -69,15 +72,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -92,6 +100,7 @@ import com.daraza.app.ai.action.ProposedAction
 import com.daraza.app.ai.conversation.ConversationSummary
 import com.daraza.app.ai.conversation.MessageKind
 import com.daraza.app.ai.provider.AiError
+import com.daraza.app.ai.provider.ChatProvider
 import com.daraza.app.ai.provider.ProviderId
 import com.daraza.app.ai.speech.RecognitionPreference
 import com.daraza.app.ai.speech.SpeechError
@@ -112,6 +121,7 @@ data class AssistantNav(
     val onOpenLoan: (String) -> Unit,
     val onOpenBorrower: (String) -> Unit,
     val onOpenAiSettings: (ProviderId) -> Unit,
+    val onOpenSettings: () -> Unit = {},
     val onOpenAnalytics: () -> Unit = {},
 )
 
@@ -161,6 +171,9 @@ fun AssistantRoute(nav: AssistantNav) {
             onStopSpeaking = vm::stopSpeaking, onCancelThinking = vm::cancelThinking, onRetryTranscription = vm::retryVoice, onTryEngine = vm::startVoice, onUseHeard = vm::useHeardText, onDismissInfo = vm::dismissVoiceInfo,
             onDismissNotice = vm::dismissRecordingNotice, onDismissSpeechNote = vm::dismissSpeechNote, onDismissHint = vm::dismissTranscriptHint,
             onLoadOlder = vm::loadOlder, onNew = vm::newConversation, onHistory = { showHistory = true },
+            onUseGemini = vm::switchToGemini,
+            onSelectSpeechScript = vm::selectSpeechScript,
+            onCopyPrevious = vm::copyPreviousToInput,
         ),
     )
 
@@ -221,6 +234,9 @@ data class AssistantActions(
     val onToggleSpeak: (String, String) -> Unit = { _, _ -> }, val onStopSpeaking: () -> Unit = {}, val onCancelThinking: () -> Unit = {},
     val onRetryTranscription: () -> Unit = {}, val onTryEngine: (RecognitionPreference) -> Unit = {}, val onUseHeard: () -> Unit = {}, val onDismissInfo: () -> Unit = {}, val onDismissNotice: () -> Unit = {}, val onDismissSpeechNote: () -> Unit = {},
     val onDismissHint: () -> Unit = {}, val onLoadOlder: () -> Unit = {}, val onNew: () -> Unit = {}, val onHistory: () -> Unit = {},
+    val onUseGemini: () -> Unit = {},
+    val onSelectSpeechScript: (String) -> Unit = {},
+    val onCopyPrevious: () -> Unit = {},
 )
 
 @Composable
@@ -242,7 +258,7 @@ fun AssistantScreen(state: AssistantUiState, nav: AssistantNav, actions: Assista
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             if (state.hasOlder) item(key = "older") { TextButton(onClick = actions.onLoadOlder) { Text(stringResource(R.string.asst_load_older)) } }
-            if (state.messages.isEmpty()) item(key = "welcome") { Welcome(state, nav, actions.onPrompt) }
+            if (state.messages.isEmpty()) item(key = "welcome") { Welcome(state, nav, actions) }
             items(items = state.messages, key = { it.id }) { m ->
                 MessageItem(m, state, nav, actions, isLast = m.id == lastId)
             }
@@ -264,27 +280,42 @@ private fun Header(state: AssistantUiState, actions: AssistantActions) {
             painter = painterResource(R.drawable.daraza_dashboard_logo),
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.size(30.dp),
         )
         Text(
             stringResource(R.string.assistant_name),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
         )
-        StatusBadgePill("AI", ext.mintTile, ext.onMintTile)
+        StatusBadgePill(
+            text = stringResource(if (state.chatProvider == ChatProvider.LOCAL) R.string.asst_provider_local else R.string.asst_provider_gemini),
+            containerColor = ext.mintTile,
+            contentColor = ext.onMintTile,
+            modifier = Modifier.testTag("assistant_provider_badge"),
+        )
         Box(Modifier.weight(1f))
-        TextButton(onClick = actions.onHistory, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) {
-            Text(stringResource(R.string.asst_history))
+        TextButton(
+            onClick = actions.onHistory,
+            contentPadding = PaddingValues(horizontal = Spacing.xs),
+            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+        ) {
+            Text(stringResource(R.string.asst_history), maxLines = 1, softWrap = false)
         }
-        TextButton(onClick = actions.onNew, enabled = state.hasConversation, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) {
-            Text(stringResource(R.string.asst_new))
+        TextButton(
+            onClick = actions.onNew,
+            enabled = state.hasConversation,
+            contentPadding = PaddingValues(horizontal = Spacing.xs),
+            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+        ) {
+            Text(stringResource(R.string.asst_new), maxLines = 1, softWrap = false)
         }
     }
 }
 
 @Composable
-private fun Welcome(state: AssistantUiState, nav: AssistantNav, onPrompt: (String) -> Unit) {
+private fun Welcome(state: AssistantUiState, nav: AssistantNav, actions: AssistantActions) {
     val ext = DarazaTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         Column(
@@ -305,8 +336,12 @@ private fun Welcome(state: AssistantUiState, nav: AssistantNav, onPrompt: (Strin
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            val subtitleRes = when (state.chatProvider) {
+                ChatProvider.GEMINI -> if (state.geminiReady) R.string.asst_subtitle_ready else R.string.asst_subtitle_setup
+                ChatProvider.LOCAL -> if (state.localReady) R.string.asst_subtitle_local_ready else R.string.asst_subtitle_local_setup
+            }
             Text(
-                stringResource(if (state.geminiReady) R.string.asst_subtitle_ready else R.string.asst_subtitle_setup),
+                stringResource(subtitleRes),
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -343,19 +378,41 @@ private fun Welcome(state: AssistantUiState, nav: AssistantNav, onPrompt: (Strin
             )
         }
 
-        if (!state.geminiReady) {
-            DarazaCard(Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.asst_setup_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.asst_setup_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xxs))
-                Button(
-                    onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) },
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.padding(top = Spacing.sm).defaultMinSize(minHeight = Size.minTouchTarget),
-                ) { Text(stringResource(R.string.asst_setup_button)) }
+        if (!state.assistantReady) {
+            if (state.chatProvider == ChatProvider.GEMINI) {
+                DarazaCard(Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.asst_setup_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.asst_setup_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xxs))
+                    Button(
+                        onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.padding(top = Spacing.sm).defaultMinSize(minHeight = Size.minTouchTarget),
+                    ) { Text(stringResource(R.string.asst_setup_button)) }
+                }
+            } else {
+                DarazaCard(Modifier.fillMaxWidth().testTag("local_setup_card")) {
+                    Text(stringResource(R.string.asst_local_setup_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.asst_local_setup_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xxs))
+                    Row(
+                        modifier = Modifier.padding(top = Spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        Button(
+                            onClick = nav.onOpenSettings,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+                        ) { Text(stringResource(R.string.asst_local_open_settings)) }
+                        OutlinedButton(
+                            onClick = actions.onUseGemini,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+                        ) { Text(stringResource(R.string.asst_local_use_gemini)) }
+                    }
+                }
             }
         }
 
-        SuggestedPrompts(onPrompt)
+        SuggestedPrompts(actions.onPrompt)
     }
 }
 
@@ -389,12 +446,22 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
     val ext = DarazaTheme.colors
     when (m.kind) {
         MessageKind.USER -> Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
-            Bubble(m.text, user = true, time = time, speakerLabel = stringResource(R.string.assistant_from_you))
-            m.heard?.let { Text(stringResource(R.string.asst_you_said, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Spacing.xs)) }
+            Bubble(m.text, user = true, time = time, speakerLabel = stringResource(R.string.assistant_from_you), showCopy = true)
+            m.heard?.let {
+                Text(
+                    stringResource(R.string.asst_you_said, it),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = Spacing.xs, end = 34.dp, top = 2.dp),
+                )
+            }
         }
         MessageKind.ASSISTANT -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Bubble(m.text, user = false, time = time, speakerLabel = stringResource(R.string.assistant_from_daraza))
-            ListenButton(m, state, actions)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ListenButton(m, state, actions)
+                CopyMessageTextButton(m.text)
+            }
         }
         MessageKind.ANSWER -> {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -438,6 +505,7 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         ListenButton(m, state, actions)
+                        CopyMessageTextButton(m.text)
                         m.loanId?.let { id ->
                             OutlinedButton(
                                 onClick = { nav.onOpenLoan(id) },
@@ -467,9 +535,10 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                     OutlinedButton(
                         onClick = { actions.onChoice(m.id, i) },
                         enabled = !state.isBusy,
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget),
-                    ) { Text(label, modifier = Modifier.fillMaxWidth()) }
+                    ) { Text(label, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth()) }
                 }
             } else m.status?.removePrefix(AssistantViewModel.STATUS_CHOSE)?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.asst_you_chose, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -484,7 +553,7 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                 m.borrowerId?.let { id -> TextButton(onClick = { nav.onOpenBorrower(id) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_borrower)) } }
             }
         }
-        MessageKind.ERROR -> ErrorCard(m, isLast, state.geminiReady, nav, actions)
+        MessageKind.ERROR -> ErrorCard(m, isLast, state, nav, actions)
     }
 }
 
@@ -499,8 +568,47 @@ private fun ListenButton(m: UiMessage, state: AssistantUiState, actions: Assista
 }
 
 @Composable
-private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: String) {
+private fun CopyIcon(copied: Boolean, contentDescription: String?, tint: Color = Color.Unspecified, modifier: Modifier = Modifier) {
+    if (copied) {
+        Icon(Icons.Filled.Check, contentDescription = contentDescription, tint = tint, modifier = modifier)
+    } else {
+        Icon(painterResource(R.drawable.ic_copy), contentDescription = contentDescription, tint = tint, modifier = modifier)
+    }
+}
+
+@Composable
+private fun CopyMessageTextButton(text: String) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(text) { mutableStateOf(false) }
+    TextButton(
+        onClick = {
+            clipboard.setText(AnnotatedString(text))
+            copied = true
+        },
+        contentPadding = PaddingValues(horizontal = Spacing.xs),
+        modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+    ) {
+        CopyIcon(
+            copied = copied,
+            contentDescription = stringResource(R.string.asst_copy_message_cd),
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            stringResource(if (copied) R.string.asst_copied else R.string.asst_copy_message),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: String, showCopy: Boolean = false) {
     val ext = DarazaTheme.colors
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(text) { mutableStateOf(false) }
     val shape = RoundedCornerShape(
         topStart = 20.dp,
         topEnd = 20.dp,
@@ -538,13 +646,40 @@ private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: Str
                         .semantics { contentDescription = "$speakerLabel: $text" },
                 )
             }
-            if (time != null) {
-                Text(
-                    time,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (time != null || showCopy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     modifier = Modifier.padding(horizontal = Spacing.xs, vertical = 2.dp),
-                )
+                ) {
+                    if (showCopy) {
+                        TextButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(text))
+                                copied = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 24.dp),
+                        ) {
+                            CopyIcon(
+                                copied = copied,
+                                contentDescription = stringResource(R.string.asst_copy_message_cd),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                stringResource(if (copied) R.string.asst_copied else R.string.asst_copy_message),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(start = 3.dp),
+                            )
+                        }
+                    }
+                    if (time != null) {
+                        Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
         if (user) {
@@ -636,12 +771,15 @@ private fun ProposalCard(m: UiMessage, action: ProposedAction, state: AssistantU
 }
 
 @Composable
-private fun ErrorCard(m: UiMessage, isLast: Boolean, geminiReady: Boolean, nav: AssistantNav, actions: AssistantActions) {
+private fun ErrorCard(m: UiMessage, isLast: Boolean, state: AssistantUiState, nav: AssistantNav, actions: AssistantActions) {
     val err = m.error
-    val needsSettings = err == AiError.NotConfigured || err == AiError.InvalidApiKey || err == AiError.KeyUnrecoverable
-    val keyNowReady = needsSettings && geminiReady
+    val isLocal = state.chatProvider == ChatProvider.LOCAL
+    val needsSettings = if (isLocal) err == AiError.NotConfigured else err == AiError.NotConfigured || err == AiError.InvalidApiKey || err == AiError.KeyUnrecoverable
+    val keyNowReady = needsSettings && state.assistantReady
     val text = when {
+        keyNowReady && isLocal -> stringResource(R.string.asst_err_local_now_ready)
         keyNowReady -> stringResource(R.string.asst_err_key_now_ready)
+        err == AiError.NotConfigured && isLocal -> stringResource(R.string.asst_err_local_not_configured)
         err == AiError.NotConfigured -> stringResource(R.string.asst_err_not_configured)
         err != null -> err.message()
         else -> m.text
@@ -655,10 +793,17 @@ private fun ErrorCard(m: UiMessage, isLast: Boolean, geminiReady: Boolean, nav: 
         Text(text, style = MaterialTheme.typography.bodyLarge, color = contentColor)
         if (err != null && isLast && m.status == null) {
             Row(Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                if (keyNowReady) OutlinedButton(onClick = { actions.onRetry(m.id) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("retry")) { Text(stringResource(R.string.asst_retry)) }
-                else if (needsSettings) Button(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_settings)) }
-                else if (err.retryable || err is AiError.RateLimited || err == AiError.InvalidResponse || err == AiError.ModelUnavailable || err == AiError.QuotaExceeded) OutlinedButton(onClick = { actions.onRetry(m.id) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("retry")) { Text(stringResource(R.string.asst_retry)) }
-                if (err == AiError.ModelUnavailable) TextButton(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_settings)) }
+                if (keyNowReady) {
+                    OutlinedButton(onClick = { actions.onRetry(m.id) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("retry")) { Text(stringResource(R.string.asst_retry)) }
+                } else if (needsSettings && isLocal) {
+                    Button(onClick = nav.onOpenSettings, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_local_open_settings)) }
+                    OutlinedButton(onClick = actions.onUseGemini, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_local_use_gemini)) }
+                } else if (needsSettings) {
+                    Button(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_settings)) }
+                } else if (err.retryable || err is AiError.RateLimited || err == AiError.InvalidResponse || err == AiError.ModelUnavailable || err == AiError.QuotaExceeded) {
+                    OutlinedButton(onClick = { actions.onRetry(m.id) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("retry")) { Text(stringResource(R.string.asst_retry)) }
+                }
+                if (err == AiError.ModelUnavailable && !isLocal) TextButton(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_settings)) }
             }
         }
         if (err != null && err != AiError.NotConfigured && !keyNowReady) Text(stringResource(R.string.asst_manual_still_works), style = MaterialTheme.typography.bodySmall, color = contentColor, modifier = Modifier.padding(top = Spacing.xs))
@@ -684,32 +829,37 @@ private fun StatusStrip(state: AssistantUiState, actions: AssistantActions) {
     val notice = state.recordingNotice
     val note = state.speechNote
     if (label == null && notice == null && note == null && state.voiceInfo == null) return
-    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xxs).semantics { liveRegion = LiveRegionMode.Polite }) {
-        if (label != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = if (state.phase == Phase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("phase_label"))
-            if (state.phase == Phase.THINKING) TextButton(onClick = actions.onCancelThinking) { Text(stringResource(R.string.action_cancel)) }
-            if (state.phase == Phase.SPEAKING) TextButton(onClick = actions.onStopSpeaking) { Text(stringResource(R.string.asst_stop_listening)) }
-        }
-        state.voiceInfo?.let { info ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(voiceInfoText(info)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).testTag("voice_info"))
-                TextButton(onClick = actions.onDismissInfo) { Text(stringResource(R.string.asst_dismiss)) }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column {
+            HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
+            Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs).semantics { liveRegion = LiveRegionMode.Polite }) {
+                if (label != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = if (state.phase == Phase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("phase_label"))
+                    if (state.phase == Phase.THINKING) TextButton(onClick = actions.onCancelThinking, contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 2.dp), modifier = Modifier.defaultMinSize(minHeight = 32.dp)) { Text(stringResource(R.string.action_cancel)) }
+                    if (state.phase == Phase.SPEAKING) TextButton(onClick = actions.onStopSpeaking, contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 2.dp), modifier = Modifier.defaultMinSize(minHeight = 32.dp)) { Text(stringResource(R.string.asst_stop_listening)) }
+                }
+                state.voiceInfo?.let { info ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(voiceInfoText(info)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).testTag("voice_info"))
+                        TextButton(onClick = actions.onDismissInfo, contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 2.dp), modifier = Modifier.defaultMinSize(minHeight = 32.dp)) { Text(stringResource(R.string.asst_dismiss)) }
+                    }
+                }
+                if (notice != null) {
+                    Text(voiceErrorText(notice.error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("voice_error"))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        if (notice.canRetry) OutlinedButton(onClick = actions.onRetryTranscription, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_retry_transcription)) }
+                        if (notice.error is SpeechError.Network && notice.onDeviceAvailable && notice.provider != SpeechProvider.ANDROID_ON_DEVICE)
+                            OutlinedButton(onClick = { actions.onTryEngine(RecognitionPreference.PREFER_ON_DEVICE) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_try_on_device)) }
+                        if (notice.sarvamAvailable && notice.provider != SpeechProvider.SARVAM && notice.error !is SpeechError.NoMatch && notice.error !is SpeechError.SpeechTimeout)
+                            OutlinedButton(onClick = { actions.onTryEngine(RecognitionPreference.SARVAM) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_try_sarvam)) }
+                        TextButton(onClick = actions.onDismissNotice, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_type_instead)) }
+                    }
+                }
+                if (note != null && note != SpeechNote.STOPPED) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(if (note == SpeechNote.NO_VOICE) R.string.asst_speech_no_voice else R.string.asst_speech_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    TextButton(onClick = actions.onDismissSpeechNote, contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 2.dp), modifier = Modifier.defaultMinSize(minHeight = 32.dp)) { Text(stringResource(R.string.asst_dismiss)) }
+                }
             }
-        }
-        if (notice != null) {
-            Text(voiceErrorText(notice.error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("voice_error"))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                if (notice.canRetry) OutlinedButton(onClick = actions.onRetryTranscription, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_retry_transcription)) }
-                if (notice.error is SpeechError.Network && notice.onDeviceAvailable && notice.provider != SpeechProvider.ANDROID_ON_DEVICE)
-                    OutlinedButton(onClick = { actions.onTryEngine(RecognitionPreference.PREFER_ON_DEVICE) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_try_on_device)) }
-                if (notice.sarvamAvailable && notice.provider != SpeechProvider.SARVAM && notice.error !is SpeechError.NoMatch && notice.error !is SpeechError.SpeechTimeout)
-                    OutlinedButton(onClick = { actions.onTryEngine(RecognitionPreference.SARVAM) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_try_sarvam)) }
-                TextButton(onClick = actions.onDismissNotice, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_type_instead)) }
-            }
-        }
-        if (note != null && note != SpeechNote.STOPPED) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(if (note == SpeechNote.NO_VOICE) R.string.asst_speech_no_voice else R.string.asst_speech_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            TextButton(onClick = actions.onDismissSpeechNote) { Text(stringResource(R.string.asst_dismiss)) }
         }
     }
 }
@@ -745,18 +895,198 @@ private fun SuggestedPrompts(onPrompt: (String) -> Unit) {
 
 @Composable
 private fun InputArea(state: AssistantUiState, actions: AssistantActions) {
+    val ext = DarazaTheme.colors
     Column {
-        HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
+        HorizontalDivider(color = ext.hairlineBorder)
         if (state.checkingTranscript && state.phase != Phase.LISTENING && state.phase != Phase.INITIALIZING && state.phase != Phase.PROCESSING_AUDIO) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.asst_check_heard), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f).testTag("check_heard"))
-                if (state.canEditHeard) TextButton(onClick = actions.onUseHeard, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("use_heard")) { Text(stringResource(R.string.asst_use_heard)) }
-                TextButton(onClick = actions.onDismissHint) { Text(stringResource(R.string.asst_dismiss)) }
+            Surface(color = ext.mintTile.copy(alpha = 0.35f)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    Text(
+                        stringResource(R.string.asst_check_heard),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f).testTag("check_heard"),
+                    )
+                    if (state.canEditHeard) {
+                        TextButton(
+                            onClick = actions.onUseHeard,
+                            contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 2.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 36.dp).testTag("use_heard"),
+                        ) { Text(stringResource(R.string.asst_use_heard), maxLines = 1, softWrap = false) }
+                    }
+                    TextButton(
+                        onClick = actions.onDismissHint,
+                        contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 2.dp),
+                        modifier = Modifier.defaultMinSize(minHeight = 36.dp),
+                    ) { Text(stringResource(R.string.asst_dismiss), maxLines = 1, softWrap = false) }
+                }
             }
+            HorizontalDivider(color = ext.hairlineBorder)
         }
         when (state.phase) {
             Phase.INITIALIZING, Phase.LISTENING, Phase.PROCESSING_AUDIO -> ListeningBar(state, actions)
-            else -> TypingBar(state, actions)
+            else -> Column {
+                QuickComposerBar(state, actions)
+                TypingBar(state, actions)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickComposerBar(state: AssistantUiState, actions: AssistantActions) {
+    val prevText = state.lastUserMessage?.trim()?.takeIf { it.isNotEmpty() }
+    if (!state.showSpeechLanguageToggle && prevText == null) return
+    val ext = DarazaTheme.colors
+    val clipboard = LocalClipboardManager.current
+    val compactLabelStyle = MaterialTheme.typography.labelLarge.copy(
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.sm)
+            .padding(top = Spacing.xs, bottom = Spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        if (state.showSpeechLanguageToggle) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text(
+                    stringResource(R.string.asst_voice_lang_label),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, ext.hairlineBorder),
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(3.dp)
+                            .selectableGroup(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        SpeechScriptSegment(
+                            label = stringResource(R.string.asst_voice_lang_en),
+                            cd = stringResource(R.string.asst_voice_lang_en_cd),
+                            selected = state.activeSpeechScriptTag == "en-IN",
+                            enabled = !state.isBusy,
+                            textStyle = compactLabelStyle,
+                            tag = "voice_script_en",
+                            onClick = { actions.onSelectSpeechScript("en-IN") },
+                        )
+                        SpeechScriptSegment(
+                            label = stringResource(R.string.asst_voice_lang_hi),
+                            cd = stringResource(R.string.asst_voice_lang_hi_cd),
+                            selected = state.activeSpeechScriptTag == "hi-IN",
+                            enabled = !state.isBusy,
+                            textStyle = compactLabelStyle,
+                            tag = "voice_script_hi",
+                            onClick = { actions.onSelectSpeechScript("hi-IN") },
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if (prevText != null) {
+            val cd = stringResource(R.string.asst_copy_previous_cd)
+            Surface(
+                onClick = {
+                    clipboard.setText(AnnotatedString(prevText))
+                    actions.onCopyPrevious()
+                },
+                enabled = !state.isBusy,
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, ext.hairlineBorder),
+                modifier = Modifier
+                    .height(36.dp)
+                    .semantics { contentDescription = cd }
+                    .testTag("copy_previous_button"),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(horizontal = Spacing.sm),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_copy),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            stringResource(R.string.asst_copy_previous),
+                            style = compactLabelStyle,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeechScriptSegment(
+    label: String,
+    cd: String,
+    selected: Boolean,
+    enabled: Boolean,
+    textStyle: TextStyle,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        modifier = Modifier
+            .fillMaxHeight()
+            .defaultMinSize(minWidth = 48.dp)
+            .clip(RoundedCornerShape(50))
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = cd }
+            .testTag(tag),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = Spacing.sm),
+        ) {
+            Text(
+                text = label,
+                style = textStyle,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
@@ -785,7 +1115,16 @@ private fun ListeningBar(state: AssistantUiState, actions: AssistantActions) {
                     Phase.INITIALIZING -> Text(stringResource(R.string.asst_phase_initializing), style = MaterialTheme.typography.titleMedium)
                     else -> Text(stringResource(R.string.asst_phase_processing), style = MaterialTheme.typography.titleMedium)
                 }
-                state.voiceProvider?.let { Text(stringResource(providerLabel(it)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("voice_provider")) }
+                state.voiceProvider?.let { p ->
+                    val base = stringResource(providerLabel(p))
+                    val label = if (state.showSpeechLanguageToggle && p != SpeechProvider.SARVAM) {
+                        val langLabel = stringResource(if (state.activeSpeechScriptTag == "hi-IN") R.string.asst_voice_lang_hi else R.string.asst_voice_lang_en)
+                        "$base · $langLabel"
+                    } else {
+                        base
+                    }
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("voice_provider"))
+                }
                 state.detectedLanguage?.let { Text(stringResource(R.string.asst_detected_language, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             TextButton(onClick = actions.onCancelRecording, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("cancel_recording")) { Text(stringResource(R.string.action_cancel)) }
@@ -830,8 +1169,8 @@ private fun voiceErrorText(e: SpeechError): String = when (e) {
 private fun TypingBar(state: AssistantUiState, actions: AssistantActions) {
     val ext = DarazaTheme.colors
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.sm, vertical = Spacing.xs).padding(bottom = Spacing.xxs),
+        verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         if (state.voiceInputEnabled) {
@@ -839,7 +1178,7 @@ private fun TypingBar(state: AssistantUiState, actions: AssistantActions) {
                 onClick = actions.onMic,
                 enabled = !state.isBusy,
                 border = BorderStroke(1.dp, ext.hairlineBorder),
-                modifier = Modifier.size(Size.minTouchTarget).testTag("mic_button"),
+                modifier = Modifier.padding(bottom = 4.dp).size(Size.minTouchTarget).testTag("mic_button"),
             ) {
                 Icon(
                     painterResource(R.drawable.ic_mic),
@@ -854,7 +1193,7 @@ private fun TypingBar(state: AssistantUiState, actions: AssistantActions) {
             modifier = Modifier.weight(1f).testTag("assistant_input"),
             placeholder = { Text(stringResource(R.string.assistant_input_placeholder)) },
             maxLines = 4,
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(24.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -866,7 +1205,7 @@ private fun TypingBar(state: AssistantUiState, actions: AssistantActions) {
         FilledIconButton(
             onClick = actions.onSend,
             enabled = state.canSend,
-            modifier = Modifier.size(Size.minTouchTarget).testTag("send_button"),
+            modifier = Modifier.padding(bottom = 4.dp).size(Size.minTouchTarget).testTag("send_button"),
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,

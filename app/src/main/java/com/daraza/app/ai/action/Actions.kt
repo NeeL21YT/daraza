@@ -2,6 +2,7 @@ package com.daraza.app.ai.action
 
 import com.daraza.app.domain.model.CompoundingFrequency
 import com.daraza.app.domain.model.InterestCalculationType
+import com.daraza.app.domain.model.InterestPrincipalBasis
 import com.daraza.app.domain.model.InterestRatePeriod
 import com.daraza.app.domain.model.LoanType
 import kotlinx.serialization.Serializable
@@ -61,6 +62,7 @@ data class RecordRepaymentAction(
     val amountPaise: Long,
     val date: String,
     override val card: ConfirmationCard,
+    val principalBasis: InterestPrincipalBasis? = null,
 ) : ProposedAction
 
 @Serializable @SerialName("edit_loan")
@@ -85,6 +87,7 @@ data class EditLoanAction(
     val newCustomPeriodDays: Int? = null,
     val rateEffectiveDate: String? = null,
     override val card: ConfirmationCard,
+    val clearMaturityDate: Boolean = false,
 ) : ProposedAction
 
 enum class ActionStatus { PENDING, EXECUTED, CANCELLED, FAILED, SUPERSEDED }

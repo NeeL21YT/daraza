@@ -15,6 +15,7 @@ import com.daraza.app.ai.provider.AiProviderSettings
 import com.daraza.app.ai.provider.AiResult
 import com.daraza.app.ai.provider.ChatOptions
 import com.daraza.app.ai.provider.ChatRole
+import com.daraza.app.ai.provider.ChatProvider
 import com.daraza.app.ai.provider.ConversationProvider
 import com.daraza.app.ai.query.AmountGuard
 import com.daraza.app.ai.query.AnswerLine
@@ -44,9 +45,13 @@ class AssistantEngine(
     private val queries: LedgerQueryService,
     private val settings: AiProviderSettings,
     private val today: () -> LocalDate,
+    private val localProvider: ConversationProvider? = null,
 ) {
     /** [history] ends with the user's latest message. Only the last few turns are sent. */
-    suspend fun handle(history: List<AiChatMessage>): EngineResult {
+    suspend fun handle(
+        history: List<AiChatMessage>,
+        pendingProposal: ProposedAction? = null,
+    ): EngineResult {
         val reply = settings.current().voice.replyLanguage.let { AiLanguages.byCode(it) ?: AiLanguages.default }
         val system = IntentSchema.systemPrompt(today(), reply.englishName)
         val recent = history.takeLast(MAX_CONTEXT_TURNS)
@@ -62,12 +67,26 @@ class AssistantEngine(
         return when (parsed) {
             is Step.Failed -> EngineResult.Failed(parsed.error)
             is Step.Malformed -> EngineResult.Failed(AiError.InvalidResponse)
-            is Step.Ok -> resolve(parsed.interpretation, recent.lastOrNull { it.role == ChatRole.USER }?.text.orEmpty())
+            is Step.Ok -> {
+                val userTurns = recent.filter { it.role == ChatRole.USER }
+                val latest = userTurns.lastOrNull()?.text.orEmpty()
+                val prior = userTurns.dropLast(1).lastOrNull()?.text.orEmpty()
+                val priorConversation = recent.dropLast(1).asReversed().map { it.text }
+                resolve(parsed.interpretation, latest, prior, priorConversation, pendingProposal)
+            }
         }
     }
 
     /** Continues after the user picked an option (a borrower or a loan): purely local, no model call for the decision. */
-    suspend fun resolve(interpretation: Interpretation, question: String = ""): EngineResult = when (val u = validator.validate(interpretation, question)) {
+    suspend fun resolve(
+        interpretation: Interpretation,
+        question: String = "",
+        priorQuestion: String = "",
+        priorConversation: List<String> = emptyList(),
+        pendingProposal: ProposedAction? = null,
+        fromChoice: Boolean = false,
+    ): EngineResult =
+        when (val u = validator.validate(interpretation, question, priorQuestion, priorConversation, pendingProposal, fromChoice)) {
         is Understanding.Propose -> EngineResult.Proposal(u.action)
         is Understanding.Clarify -> EngineResult.Clarification(u.question, u.choices)
         is Understanding.Reply -> EngineResult.Reply(u.text)
@@ -76,9 +95,14 @@ class AssistantEngine(
     }
 
     private suspend fun answer(a: com.daraza.app.ai.query.QueryAnswer, question: String): EngineResult {
-        val reply = settings.current().voice.replyLanguage.let { AiLanguages.byCode(it) ?: AiLanguages.default }
+        val current = settings.current()
+        // Local models stay faster and avoid mislabeling ledger figures when we present Daraza's verified summary directly.
+        if (current.chatProvider == ChatProvider.LOCAL) {
+            return EngineResult.Answer(a.summary, a.lines, a.loanId, reworded = false)
+        }
+        val reply = current.voice.replyLanguage.let { AiLanguages.byCode(it) ?: AiLanguages.default }
         val prompt = "User's question: ${question.take(500)}\n\nFACTS (calculated by Daraza):\n${a.facts}"
-        val result = provider.sendMessage(
+        val result = (selectedProvider() ?: return EngineResult.Failed(AiError.NotConfigured)).sendMessage(
             listOf(AiChatMessage(ChatRole.USER, prompt)),
             ChatOptions(systemInstruction = IntentSchema.explainPrompt(reply.englishName), maxOutputTokens = 1024),
         )
@@ -97,13 +121,18 @@ class AssistantEngine(
     }
 
     private suspend fun interpret(messages: List<AiChatMessage>, options: ChatOptions): Step =
-        when (val r = provider.sendMessage(messages, options)) {
+        when (val r = (selectedProvider()?.sendMessage(messages, options) ?: AiResult.Failure(AiError.NotConfigured))) {
             is AiResult.Failure -> Step.Failed(r.error)
             is AiResult.Success -> when (val p = IntentParser.parse(r.value.text)) {
                 is ParseOutcome.Parsed -> Step.Ok(p.interpretation)
                 is ParseOutcome.Malformed -> Step.Malformed(r.value.text)
             }
         }
+
+    private suspend fun selectedProvider(): ConversationProvider? = when (settings.current().chatProvider) {
+        ChatProvider.GEMINI -> provider
+        ChatProvider.LOCAL -> localProvider
+    }
 
     companion object {
         const val MAX_CONTEXT_TURNS = 8

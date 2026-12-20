@@ -69,6 +69,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             appContext, database.conversationDao(), portfolioRepository, borrowerRepository, loanRepository, repaymentRepository,
             financialClock, today = { todayTicker.today.value },
             isHindi = { settingsRepository.appLanguage.first() == AppLanguage.HINDI },
+            localInferenceEngine = localInferenceEngine,
         )
     }
 }

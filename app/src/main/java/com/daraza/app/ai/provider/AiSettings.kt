@@ -32,8 +32,8 @@ object GeminiModels {
 data class VoicePreferences(
     /** The language the assistant replies in. */
     val replyLanguage: String = AiLanguages.default.code,
-    /** `unknown` (automatic), `hinglish` (Hindi with English words), or a language tag such as `hi-IN`. Hinglish is the default for India. */
-    val speechLanguage: String = SpeechLanguageChoice.HINGLISH,
+    /** `unknown` (automatic), `hi-en` (real हिन्दी + English), `hinglish` (Romanized Hindi + English), or a language tag such as `hi-IN`. */
+    val speechLanguage: String = SpeechLanguageChoice.HINDI_ENGLISH,
     /** Who turns speech into text. */
     val recognition: RecognitionPreference = RecognitionPreference.AUTOMATIC,
     /** Off by default. When on, Sarvam may be used if this phone's own recognition cannot do the job, which uploads the recording to Sarvam. */
@@ -47,6 +47,7 @@ data class VoicePreferences(
 data class ProviderState(val status: ProviderStatus = ProviderStatus.NOT_CONFIGURED, val testedAtMillis: Long? = null)
 
 data class AiSettings(
+    val chatProvider: ChatProvider = ChatProvider.GEMINI,
     val geminiModel: String = GeminiModels.DEFAULT,
     val geminiFallbackEnabled: Boolean = true,
     val voice: VoicePreferences = VoicePreferences(),
@@ -61,6 +62,7 @@ data class AiSettings(
 interface AiProviderSettings {
     val settings: Flow<AiSettings>
     suspend fun current(): AiSettings
+    suspend fun setChatProvider(provider: ChatProvider)
     suspend fun setGeminiModel(model: String)
     suspend fun setGeminiFallbackEnabled(enabled: Boolean)
     suspend fun setVoice(transform: (VoicePreferences) -> VoicePreferences)
@@ -73,9 +75,11 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
     constructor(context: Context) : this(context.applicationContext.aiSettingsStore)
 
     private val model = stringPreferencesKey("gemini_model")
+    private val chatProvider = stringPreferencesKey("chat_provider")
     private val fallbackEnabled = booleanPreferencesKey("gemini_fallback_enabled")
     private val replyLang = stringPreferencesKey("reply_language")
     private val speechLang = stringPreferencesKey("speech_language")
+    private val migratedHiEnDefault = booleanPreferencesKey("migrated_hi_en_default")
     private val voiceIn = booleanPreferencesKey("voice_input")
     private val spoken = booleanPreferencesKey("spoken_responses")
     private val speaker = stringPreferencesKey("speaker")
@@ -91,11 +95,19 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
         )
         val defaults = VoicePreferences()
         AiSettings(
+            chatProvider = p[chatProvider]?.let { value -> ChatProvider.entries.firstOrNull { it.name == value } } ?: ChatProvider.GEMINI,
             geminiModel = p[model]?.takeIf(GeminiModels::isValidId) ?: GeminiModels.DEFAULT,
             geminiFallbackEnabled = p[fallbackEnabled] ?: true,
             voice = VoicePreferences(
                 replyLanguage = p[replyLang]?.takeIf { AiLanguages.byCode(it) != null } ?: defaults.replyLanguage,
-                speechLanguage = p[speechLang]?.takeIf(SpeechLanguageChoice::isValid) ?: defaults.speechLanguage,
+                speechLanguage = run {
+                    val saved = p[speechLang]?.takeIf(SpeechLanguageChoice::isValid)
+                    when {
+                        saved == null -> defaults.speechLanguage
+                        saved == SpeechLanguageChoice.HINGLISH && p[migratedHiEnDefault] != true -> defaults.speechLanguage
+                        else -> saved
+                    }
+                },
                 recognition = p[recognition]?.let { r -> RecognitionPreference.entries.firstOrNull { it.name == r } } ?: defaults.recognition,
                 allowSarvamFallback = p[sarvamFallback] ?: defaults.allowSarvamFallback,
                 voiceInputEnabled = p[voiceIn] ?: defaults.voiceInputEnabled,
@@ -108,6 +120,10 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
     }
 
     override suspend fun current(): AiSettings = settings.first()
+
+    override suspend fun setChatProvider(provider: ChatProvider) {
+        store.edit { it[chatProvider] = provider.name }
+    }
 
     override suspend fun setGeminiModel(model: String) {
         require(GeminiModels.isValidId(model)) { "Invalid model id" }
@@ -123,6 +139,7 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
         store.edit {
             it[replyLang] = v.replyLanguage
             it[speechLang] = v.speechLanguage
+            it[migratedHiEnDefault] = true
             it[recognition] = v.recognition.name
             it[sarvamFallback] = v.allowSarvamFallback
             it[voiceIn] = v.voiceInputEnabled
@@ -143,6 +160,7 @@ class InMemoryAiProviderSettings(initial: AiSettings = AiSettings()) : AiProvide
     private val state = MutableStateFlow(initial)
     override val settings: Flow<AiSettings> = state
     override suspend fun current() = state.value
+    override suspend fun setChatProvider(provider: ChatProvider) { state.value = state.value.copy(chatProvider = provider) }
     override suspend fun setGeminiModel(model: String) { state.value = state.value.copy(geminiModel = model) }
     override suspend fun setGeminiFallbackEnabled(enabled: Boolean) { state.value = state.value.copy(geminiFallbackEnabled = enabled) }
     override suspend fun setVoice(transform: (VoicePreferences) -> VoicePreferences) {

@@ -184,6 +184,21 @@ class FinancialActionCoordinator(
             is DomainResult.Success -> r.value
             is DomainResult.Failure -> return ExecutionResult.Failed(AiStrings.domainError(r.error, hi))
         }
+        if (a.principalBasis != null) {
+            val detail = ledger.loanDetail(a.loanId)
+            val cur = detail?.currentConfiguration
+            if (detail != null && cur != null && !detail.loan.status.name.equals("SETTLED") && cur.principalBasis != a.principalBasis) {
+                val repDate = LocalDate.parse(a.date)
+                val effDate = if (repDate.isAfter(cur.effectiveDate)) repDate else cur.effectiveDate.plusDays(1)
+                val basisConfig = cur.copy(
+                    id = "basis-${a.id}",
+                    principalBasis = a.principalBasis,
+                    effectiveDate = effDate,
+                    createdAt = Instant.now(clock),
+                )
+                loans.changeInterestConfiguration(a.loanId, basisConfig)
+            }
+        }
         val remaining = (ledger.balanceOn(a.loanId, ledger.today) as? DomainResult.Success)?.value?.totalOutstanding ?: Money.ZERO
         return ExecutionResult.RepaymentRecorded(a.loanId, saved.id, a.borrowerName, saved.amount, saved.allocationToInterest, saved.allocationToPrincipal, remaining, already != null, hi)
     }
@@ -192,6 +207,7 @@ class FinancialActionCoordinator(
         val detail = ledger.loanDetail(a.loanId) ?: return ExecutionResult.Failed(AiStrings.tr(hi, "That loan could not be found.", "वह लोन नहीं मिल सका।"))
         val loan = detail.loan
         val wantTermsChange = (a.newPrincipalPaise != null && a.newPrincipalPaise != a.currentPrincipalPaise) ||
+            a.clearMaturityDate ||
             (a.newMaturityDate != null && a.newMaturityDate != a.currentMaturityDate)
         val wantRateChange = a.newRate != null && (
             a.newRate != a.currentRate ||
@@ -200,13 +216,14 @@ class FinancialActionCoordinator(
             )
 
         val targetPrincipal = a.newPrincipalPaise ?: loan.principal.amountInPaise
-        val targetMaturity = a.newMaturityDate?.let(LocalDate::parse) ?: loan.maturityDate
-        val targetType = if (targetMaturity != null) LoanType.FIXED_TERM else a.currentLoanType
+        val targetMaturity = if (a.clearMaturityDate) null else a.newMaturityDate?.let(LocalDate::parse) ?: loan.maturityDate
+        val targetType = if (a.clearMaturityDate) LoanType.OPEN_ENDED else if (targetMaturity != null) LoanType.FIXED_TERM else a.currentLoanType
 
         val termsAlreadyApplied = !wantTermsChange || (
             loan.version > a.expectedVersion &&
                 loan.principal.amountInPaise == targetPrincipal &&
-                loan.maturityDate == targetMaturity
+                loan.maturityDate == targetMaturity &&
+                loan.loanType == targetType
             )
 
         val cfgId = rateConfigIdFor(a.id)
@@ -270,7 +287,9 @@ class FinancialActionCoordinator(
                 add(AiStrings.tr(hi, "interest changed to $label$eff", "ब्याज दर बदलकर $label$eff हो गई"))
             }
         }
-        a.newMaturityDate?.takeIf { it != a.currentMaturityDate }?.let {
+        if (a.clearMaturityDate && a.currentMaturityDate != null) {
+            add(AiStrings.tr(hi, "switched to open-ended (no fixed due date)", "ओपन-एंडेड कर दिया गया (कोई तय तिथि नहीं)"))
+        } else a.newMaturityDate?.takeIf { it != a.currentMaturityDate }?.let {
             val dFmt = DateFormatter.format(LocalDate.parse(it), hi)
             add(AiStrings.tr(hi, "due date changed to $dFmt", "अंतिम तिथि बदलकर $dFmt हो गई"))
         }

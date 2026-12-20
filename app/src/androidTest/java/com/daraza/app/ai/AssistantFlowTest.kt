@@ -43,7 +43,7 @@ class AssistantFlowTest : ViewModelTestBase() {
     private fun AssistantViewModel.await(cond: (AssistantUiState) -> Boolean) = state.awaitState(cond)
 
     private fun createLoanJson(name: String = "Priya", principal: Int = 5000, rate: Int = 2) =
-        """{"intent":"CREATE_LOAN","entities":{"borrower_name":"$name","principal":$principal,"interest_rate":$rate,"interest_period":"MONTHLY"}}"""
+        """{"intent":"CREATE_LOAN","entities":{"borrower_name":"$name","principal":$principal,"interest_rate":$rate,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}"""
 
     private fun repayJson(name: String, amount: Int) = """{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"$name","amount":$amount}}"""
 
@@ -175,11 +175,56 @@ class AssistantFlowTest : ViewModelTestBase() {
         val c = s.messages.single { it.kind == MessageKind.CHOICES }
         assertEquals(2, c.choices.size); assertEquals(0, count("repayments"))
         vm.onChoice(c.id, 1)
+        val basisAsk = vm.await { s2 -> s2.messages.count { it.kind == MessageKind.CHOICES } == 2 }.messages.last { it.kind == MessageKind.CHOICES }
+        assertEquals(2, basisAsk.choices.size)
+        vm.onChoice(basisAsk.id, 0)
         val p = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }.messages.single { it.kind == MessageKind.PROPOSAL }
         vm.onConfirm(p.id)
         vm.await { it.messages.any { m -> m.kind == MessageKind.RESULT } }
         assertEquals(0, run { repos.repayments.getRepayments(l1.id).getOrThrow() }.size)
         assertEquals(1, run { repos.repayments.getRepayments(l2.id).getOrThrow() }.size)
+    }
+
+    @Test fun whatIfRepaymentAsksWhenThenSimulatesWithoutWriting() {
+        val b = borrower("Laxmi")
+        loan(5_000, "2027-12-01", rate = "6", borrowerId = b.id)
+        t.gemini.reply("""{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Laxmi","amount":2000}}""")
+        val vm = vm()
+        vm.onPromptSelected("What if Laxmi returns ₹2000?")
+        val ask = vm.await { it.messages.any { m -> m.kind == MessageKind.CHOICES } }.messages.single { it.kind == MessageKind.CHOICES }
+        assertTrue(ask.choices.any { it.contains("In 1 month") })
+        assertEquals(0, count("repayments"))
+
+        // Tapping "In 1 month" -> asks remaining vs full original amount -> tapping Remaining simulates on real LendingService with zero DB writes
+        vm.onChoice(ask.id, 1)
+        val askBasis = vm.await { it.messages.count { m -> m.kind == MessageKind.CHOICES } == 2 }.messages.last { it.kind == MessageKind.CHOICES }
+        assertTrue(askBasis.choices[0].contains("Remaining") && askBasis.choices[1].contains("Full"))
+        vm.onChoice(askBasis.id, 0)
+        val ans = vm.await { it.messages.any { m -> m.kind == MessageKind.ANSWER } }.messages.single { it.kind == MessageKind.ANSWER }
+        assertTrue(ans.lines.any { it.label.contains("Goes to principal") })
+        assertTrue(ans.lines.any { it.label.contains("Owed 1 month later") })
+        assertEquals(0, count("repayments"))
+    }
+
+    @Test fun partialRepaymentChoosingFullOriginalPrincipalAppliesFullPrincipalBasisGoingForward() {
+        val b = borrower("Laxmi")
+        val l = loan(5_000, "2027-12-01", rate = "6", borrowerId = b.id)
+        t.gemini.reply("""{"intent":"GET_MONTHLY_SUMMARY","entities":{"time_period":"THIS_MONTH"}}""")
+        val vm = vm()
+        vm.onPromptSelected("Laxmi Ne Mujhe ₹2000 Diye Hain ISI mahine ko")
+        val askDate = vm.await { it.messages.any { m -> m.kind == MessageKind.CHOICES } }.messages.single { it.kind == MessageKind.CHOICES }
+        vm.onChoice(askDate.id, 0) // Today (2027-12-31 -> 29/30 mo in 30E/360 = ₹290 interest accrued, ₹1,710 principal paid, ₹3,290 remaining principal)
+        val askBasis = vm.await { it.messages.count { m -> m.kind == MessageKind.CHOICES } == 2 }.messages.last { it.kind == MessageKind.CHOICES }
+        vm.onChoice(askBasis.id, 1) // Full original amount (₹5,000)
+        val p = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }.messages.single { it.kind == MessageKind.PROPOSAL }
+        vm.onConfirm(p.id)
+        vm.await { it.messages.any { m -> m.kind == MessageKind.RESULT } }
+
+        // 1 month after 2027-12-31 (30/30 in 30E/360): remaining principal is ₹3,290, and 6% interest accrues on full ₹5,000 = ₹300 (total ₹3,590)
+        val oneMonthAfter = balance(l.id, "2028-01-31")
+        assertEquals(rs(3_290), oneMonthAfter.outstandingPrincipal.paise)
+        assertEquals(rs(300), oneMonthAfter.totalInterest.paise)
+        assertEquals(rs(3_590), oneMonthAfter.totalOutstanding.paise)
     }
 
     // ---------------------------------------------------------------- repayments and consistency
@@ -191,7 +236,10 @@ class AssistantFlowTest : ViewModelTestBase() {
         for (amount in listOf(1_500, 2_000)) {
             t.gemini.reply(repayJson("Rahul", amount))
             vm.onPromptSelected("Rahul paid $amount")
+            val prevChoices = vm.state.value.messages.count { it.kind == MessageKind.CHOICES }
+            val askBasis = vm.await { s -> s.messages.count { it.kind == MessageKind.CHOICES } == prevChoices + 1 }.messages.last { it.kind == MessageKind.CHOICES }
             val before = vm.state.value.messages.count { it.kind == MessageKind.PROPOSAL }
+            vm.onChoice(askBasis.id, 0) // Remaining balance
             val p = vm.await { s -> s.messages.count { it.kind == MessageKind.PROPOSAL } == before + 1 }.messages.last { it.kind == MessageKind.PROPOSAL }
             val preview = run { repos.repayments.previewRepayment(com.daraza.app.domain.model.NewRepayment(l.id, com.daraza.app.domain.model.Money(rs(amount.toLong())), today)).getOrThrow() }
             assertEquals(CurrencyFormatter.formatInr(preview.toInterest.paise), p.action!!.card.rows.first { it.label == "Goes to interest" }.value)
@@ -212,6 +260,8 @@ class AssistantFlowTest : ViewModelTestBase() {
         t.gemini.reply(repayJson("Rahul", 600))
         val vm = vm()
         vm.onPromptSelected("Rahul paid 600")
+        val askBasis = vm.await { it.messages.any { m -> m.kind == MessageKind.CHOICES } }.messages.single { it.kind == MessageKind.CHOICES }
+        vm.onChoice(askBasis.id, 0)
         val p = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }.messages.single { it.kind == MessageKind.PROPOSAL }
         repay(l.id, 900, "2027-12-31") // the situation changes before the user confirms
         vm.onConfirm(p.id)
@@ -458,7 +508,7 @@ class AssistantFlowTest : ViewModelTestBase() {
         val vm = vm(); vm.listen()
         val spoken = "Rahul ko पाँच हज़ार rupaye udhaar diye, 2 percent monthly"
         t.voice.finalText(spoken); vm.await { it.input == spoken }
-        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":5000,"interest_rate":2,"interest_period":"MONTHLY"}}""")
+        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}""")
         vm.onSend()
         val s = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }
         assertEquals(spoken, t.gemini.requests.first().single().text) // mixed script reaches Gemini exactly as recognised: no translation, no transliteration
@@ -599,7 +649,7 @@ class AssistantFlowTest : ViewModelTestBase() {
         val existing = loan(30_000, lendingDate, rate = "4", borrowerId = b.id)
 
         // Gemini interprets follow-up "इंटरेस्ट को 5% कर दो" as CREATE_LOAN with the same principal and date
-        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":30000,"interest_rate":5,"interest_period":"MONTHLY","date":"$lendingDate"}}""")
+        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":30000,"interest_rate":5,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED","date":"$lendingDate"}}""")
         val vm = vm()
         vm.onPromptSelected("इंटरेस्ट को 5% कर दो")
 
@@ -637,7 +687,7 @@ class AssistantFlowTest : ViewModelTestBase() {
         val lendingDate = today.minusDays(2).toString()
         loan(30_000, lendingDate, rate = "4", borrowerId = b.id)
 
-        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":30000,"interest_rate":5,"interest_period":"MONTHLY","date":"$lendingDate"}}""")
+        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":30000,"interest_rate":5,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED","date":"$lendingDate"}}""")
         val vm = vm()
         vm.onPromptSelected("इंटरेस्ट को 5% कर दो")
 
@@ -649,6 +699,35 @@ class AssistantFlowTest : ViewModelTestBase() {
         vm.onConfirm(propMsg.id)
         vm.await { it.messages.any { m -> m.kind == MessageKind.RESULT } }
         assertEquals(2, count("loans"))
+    }
+
+    @Test fun loanTypeQuestionWhilePendingNeverEchoesAndLentWithFirstJune2027SupersedesProposal() {
+        val vm = vm()
+        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Sakshi","principal":20000,"interest_rate":3,"interest_period":"MONTHLY"}}""")
+        vm.onPromptSelected("I lent Sakshi 20000 rupees on 3% interest per month")
+        val askType = vm.await { it.messages.any { m -> m.kind == MessageKind.CHOICES } }.messages.single { it.kind == MessageKind.CHOICES }
+        assertTrue(askType.text.contains("open-ended or a fixed-term loan"))
+        vm.onChoice(askType.id, 0)
+        val firstProp = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }.messages.single { it.kind == MessageKind.PROPOSAL }
+        assertEquals(Phase.WAITING_CONFIRMATION, vm.state.value.phase)
+
+        t.gemini.reply("""{"intent":"CLARIFICATION_REQUIRED","clarification_question":"Is this loan open-ended or a fixed loan?"}""")
+        vm.onPromptSelected("is this loan open ended or a fixed loan")
+        val pendingChoices = vm.await { s -> s.messages.count { it.kind == MessageKind.CHOICES } == 2 }.messages.last { it.kind == MessageKind.CHOICES }
+        assertTrue(pendingChoices.text.contains("currently Open-ended"))
+        assertTrue(pendingChoices.choices.any { it.contains("Fixed-term — 6 months") })
+
+        t.gemini.reply("""{"intent":"GET_OUTSTANDING_BALANCE","entities":{"borrower_name":"Sakshi","date":"2028-06-01"}}""")
+        vm.onPromptSelected("i lent Sakshi 20000 rupees 3% interest and she will return it to me in first June 2028")
+        val updateOrNew = vm.await { s -> s.messages.count { it.kind == MessageKind.CHOICES } == 3 }.messages.last { it.kind == MessageKind.CHOICES }
+        assertTrue(updateOrNew.text.contains("unconfirmed loan proposal"))
+        vm.onChoice(updateOrNew.id, 0)
+        val updatedProp = vm.await { s -> s.messages.count { it.kind == MessageKind.PROPOSAL } == 2 }.messages.last { it.kind == MessageKind.PROPOSAL }
+        assertEquals(ActionStatus.SUPERSEDED.name, vm.state.value.messages.first { it.id == firstProp.id }.status)
+        val rows = updatedProp.action!!.card.rows.associate { it.label to it.value }
+        assertEquals("Fixed-term", rows["Loan type"])
+        assertEquals("1 Jun 2028", rows["Repayment due"])
+        assertEquals(0, count("loans"))
     }
 
     @Test fun futurePortfolioQueriesIncludeBothLoansAndProjectToTargetDate() {
@@ -687,7 +766,7 @@ class AssistantFlowTest : ViewModelTestBase() {
         val s2 = vm.await { it.messages.count { m -> m.kind == MessageKind.ANSWER } == 2 }
         val ans2 = s2.messages.last { it.kind == MessageKind.ANSWER }
         val expectedInt = balance(l1.id, targetDate.toString()).totalInterest + balance(l2.id, targetDate.toString()).totalInterest
-        assertTrue(ans2.text.contains(CurrencyFormatter.formatInr(expectedInt.paise)))
+        assertTrue("Expected ${CurrencyFormatter.formatInr(expectedInt.paise)} in ${ans2.text}", ans2.text.contains(CurrencyFormatter.formatInr(expectedInt.paise)))
         assertTrue(ans2.lines.any { it.value == CurrencyFormatter.formatInr(expectedInt.paise) })
     }
 

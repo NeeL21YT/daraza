@@ -18,6 +18,35 @@ object NameMatcher {
         return latinTokens.any { latinText.contains(it) }
     }
 
+    fun phoneticKey(s: String): String = phoneticFold(toLatinSearchForm(s))
+
+    /**
+     * When the speech recognizer returns N-best hypotheses (e.g. ["Lakshmi ...", "Laxmi ..."]), picks an alternative
+     * only if [primary] lacks any exact active borrower word while the alternative contains one that is phonetically
+     * equivalent to a word actually present in [primary].
+     */
+    fun pickSpeechAlternative(primary: String, alternatives: List<String>, activeNames: List<String>): String {
+        if (alternatives.isEmpty() || primary.isBlank() || activeNames.isEmpty()) return primary
+        val activeTokens = activeNames
+            .asSequence()
+            .flatMap { normalize(it).split(' ').asSequence() }
+            .filter { it.length >= 3 }
+            .toSet()
+        if (activeTokens.isEmpty()) return primary
+        val primaryWords = normalize(primary).split(' ').filter { it.isNotEmpty() }.toSet()
+        if (activeTokens.any { it in primaryWords }) return primary
+        val primaryPhoneticWords = primaryWords
+            .asSequence()
+            .filter { it.length >= 3 }
+            .map(::phoneticKey)
+            .toSet()
+        return alternatives.firstOrNull { alt ->
+            if (alt.isBlank()) return@firstOrNull false
+            val matchedTokens = normalize(alt).split(' ').filter { it.length >= 3 && it in activeTokens }
+            matchedTokens.isNotEmpty() && matchedTokens.all { tok -> phoneticKey(tok) in primaryPhoneticWords }
+        } ?: primary
+    }
+
     fun find(query: String, candidates: List<Pair<String, String>>): Match {
         val q = normalize(query)
         if (q.isEmpty()) return Match(Quality.NONE, emptyList())
@@ -27,24 +56,27 @@ object NameMatcher {
         }
         matchNormalized(q, normalized)?.let { return it }
 
-        // Fall back to Devanagari <-> Latin transliteration only when direct matching found nothing.
-        if (!hasDevanagari(q) && candidates.none { hasDevanagari(it.second) }) {
-            return Match(Quality.NONE, emptyList())
-        }
+        // Fall back to Devanagari <-> Latin transliteration and phonetic folding (e.g. "Lakshmi" <-> "Laxmi").
+        val hasDevanagariInput = hasDevanagari(q) || candidates.any { hasDevanagari(it.second) }
         val qLatin = toLatinSearchForm(q)
         if (qLatin.isEmpty()) return Match(Quality.NONE, emptyList())
         val latinCandidates = candidates.map { (id, name) ->
             val l = toLatinSearchForm(name)
             Triple(id, l, l.split(' '))
         }
-        matchNormalized(qLatin, latinCandidates)?.let { return Match(it.quality, it.ids, crossScript = true) }
+        if (hasDevanagariInput) {
+            matchNormalized(qLatin, latinCandidates)?.let { return Match(it.quality, it.ids, crossScript = true) }
+        }
 
         val qPhonetic = phoneticFold(qLatin)
         val phoneticCandidates = latinCandidates.map { (id, l, tokens) ->
             Triple(id, phoneticFold(l), tokens.map(::phoneticFold))
         }
         return matchNormalized(qPhonetic, phoneticCandidates)
-            ?.let { Match(it.quality, it.ids, crossScript = true) }
+            ?.let { m ->
+                val quality = if (hasDevanagariInput) m.quality else Quality.FUZZY
+                Match(quality, m.ids, crossScript = hasDevanagariInput)
+            }
             ?: Match(Quality.NONE, emptyList())
     }
 
@@ -61,6 +93,14 @@ object NameMatcher {
 
         val fuzzy = candidates.filter { (_, full, tokens) ->
             close(q, full) || (qTokens.size == 1 && tokens.any { close(q, it) })
+        }.let { hits ->
+            if (hits.size > 1 && q.isNotEmpty()) {
+                hits.filter { (_, full, tokens) ->
+                    full.firstOrNull() == q[0] || (qTokens.size == 1 && tokens.any { it.firstOrNull() == q[0] })
+                }.ifEmpty { hits }
+            } else {
+                hits
+            }
         }
         return if (fuzzy.isEmpty()) null else Match(Quality.FUZZY, fuzzy.map { it.first })
     }
@@ -143,15 +183,42 @@ object NameMatcher {
     private fun phoneticFold(s: String): String = s
         .replace("ksh", "x")
         .replace("ks", "x")
+        .replace("chh", "ch")
+        .replace("sh", "s")
         .replace("ph", "f")
+        .replace("bh", "b")
+        .replace("dh", "d")
+        .replace("gh", "g")
+        .replace("kh", "k")
+        .replace("th", "t")
+        .replace("jh", "j")
+        .replace("ck", "k")
+        .replace("bh", "b")
+        .replace("dh", "d")
+        .replace("gh", "g")
+        .replace("kh", "k")
+        .replace("th", "t")
+        .replace("jh", "j")
+        .replace("ck", "k")
         .replace("aa", "a")
         .replace("ee", "i")
         .replace("oo", "u")
+        .replace("au", "o")
+        .replace("ou", "o")
+        .replace("ay", "ai")
+        .replace("iy", "i")
+        .replace("au", "o")
+        .replace("ay", "ai")
+        .replace("iy", "i")
         .replace('w', 'v')
         .replace('z', 'j')
         .replace('q', 'k')
+        .replace(SOFT_C, "s")
+        .replace(HARD_C, "k")
         .replace(COLLAPSE_REPEAT, "$1")
 
+    private val SOFT_C = Regex("c(?=[eiy])")
+    private val HARD_C = Regex("c(?![heiy])")
     private val COLLAPSE_REPEAT = Regex("([a-z])\\1+")
     private val LABIAL_CONSONANTS = setOf('प', 'फ', 'ब', 'भ', 'म')
 

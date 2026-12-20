@@ -454,6 +454,16 @@ internal class LendingService(
         ).asSuccess()
     }
 
+    /** Read-only what-if simulation supporting today or future repayment dates; never writes anything. */
+    suspend fun simulateRepayment(
+        request: NewRepayment,
+        principalBasis: com.daraza.app.domain.model.InterestPrincipalBasis = com.daraza.app.domain.model.InterestPrincipalBasis.REMAINING_PRINCIPAL,
+    ): DomainResult<com.daraza.app.domain.model.RepaymentSimulation> = atomic {
+        val snapshot = load(request.loanId).let { if (it is DomainResult.Failure) return@atomic it else (it as DomainResult.Success).value }
+        val at = nextRecordedAt(request.loanId)
+        LoanOperations.simulateRepayment(snapshot, request.amount, request.repaymentDate, today(), at.plusMillis(1), principalBasis)
+    }
+
     private suspend fun reverseInside(repaymentId: String, reason: String): DomainResult<Repayment> {
         val entity = repayments.get(repaymentId) ?: return DomainError.RepaymentNotFound(repaymentId).asFailure()
         if (entity.reversedAt != null) return DomainError.RepaymentAlreadyReversed(repaymentId).asFailure()

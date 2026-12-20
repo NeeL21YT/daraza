@@ -4,6 +4,11 @@ project(daraza_llama LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Debug APKs would otherwise build llama.cpp at -O0, making on-device inference ~30-50x slower.
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_compile_options(-O3)
+endif()
+
 # Android builds must be portable across devices; do not tune to the host.
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)

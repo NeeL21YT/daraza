@@ -72,6 +72,8 @@ private class RoomBorrowerRepository(
     override fun observeBorrowers(includeArchived: Boolean): Flow<List<Borrower>> =
         (if (includeArchived) dao.observeAll() else dao.observeActive()).map { list -> list.map { it.toDomain() } }
 
+    override suspend fun listActiveNames(): List<String> = dao.listActiveNames()
+
     override suspend fun updateBorrower(id: String, input: NewBorrower): DomainResult<Borrower> = service.atomic {
         val v = BorrowerValidator.validate(input)
         val clean = v.getOrNull() ?: return@atomic v.errorOrNull()!!.asFailure()
@@ -188,6 +190,8 @@ private class RoomRepaymentRepository(
         }
 
     override suspend fun previewRepayment(input: NewRepayment, replacingRepaymentId: String?) = service.previewRepayment(input, replacingRepaymentId)
+    override suspend fun simulateRepayment(input: NewRepayment, principalBasis: com.daraza.app.domain.model.InterestPrincipalBasis) =
+        service.simulateRepayment(input, principalBasis)
     override suspend fun reverseRepayment(repaymentId: String, reason: String) = service.reverseRepayment(repaymentId, reason)
     override suspend fun replaceRepayment(repaymentId: String, replacement: NewRepayment, reason: String) =
         service.replaceRepayment(repaymentId, replacement, reason)

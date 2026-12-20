@@ -11,6 +11,7 @@ import com.daraza.app.domain.finance.LoanSnapshot
 import com.daraza.app.domain.finance.PortfolioCalculator
 import com.daraza.app.domain.model.Borrower
 import com.daraza.app.domain.model.CompoundingFrequency
+import com.daraza.app.domain.model.InterestPrincipalBasis
 import com.daraza.app.domain.model.InterestRatePeriod
 import com.daraza.app.domain.model.LoanBalance
 import com.daraza.app.domain.model.LoanDetailView
@@ -20,6 +21,7 @@ import com.daraza.app.domain.model.NewRepayment
 import com.daraza.app.domain.model.PortfolioView
 import com.daraza.app.domain.model.Repayment
 import com.daraza.app.domain.model.RepaymentPreview
+import com.daraza.app.domain.model.RepaymentSimulation
 import com.daraza.app.finance.Fx
 import java.time.LocalDate
 
@@ -66,6 +68,10 @@ class FakeLedger(override val today: LocalDate = LocalDate.parse("2027-03-01")) 
                 ).asSuccess()
             }
         }
+    }
+    override suspend fun simulateRepayment(input: NewRepayment, principalBasis: InterestPrincipalBasis): DomainResult<RepaymentSimulation> {
+        val s = snapshots.firstOrNull { it.loan.id == input.loanId } ?: return com.daraza.app.domain.error.DomainError.LoanNotFound(input.loanId).asFailure()
+        return LoanOperations.simulateRepayment(s, input.amount, input.repaymentDate, today, Fx.T0, principalBasis)
     }
 }
 

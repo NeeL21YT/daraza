@@ -126,15 +126,34 @@ class MigrationAndPersistenceTest {
 
     @Test fun aV1DatabaseUpgradesThroughEveryStepToTheCurrentVersion() {
         helper.createDatabase(name, 1).apply { execSQL("INSERT INTO app_meta (name, value) VALUES ('keep', 'me')"); close() }
-        helper.runMigrationsAndValidate(name, 3, true, *DarazaMigrations.ALL).close()
+        helper.runMigrationsAndValidate(name, 4, true, *DarazaMigrations.ALL).close()
         val db = open(name)
         assertEquals("me", runBlocking { db.appMetaDao().get("keep") })
         db.close()
     }
 
+    @Test fun migration3To4KeepsAllRowsAndAddsInterestBasis() {
+        helper.createDatabase(name, 3).apply {
+            execSQL("INSERT INTO borrowers (id, name, created_at, updated_at, is_archived) VALUES ('b1', 'Laxmi', 1, 1, 0)")
+            execSQL("INSERT INTO interest_configurations (id, calculation_type, rate, rate_period, day_count_convention, compounding_frequency, repayment_allocation, overdue_rate_enabled, effective_date, created_at) VALUES ('c1', 'SIMPLE', '6', 'MONTHLY', 'THIRTY_360', 'NONE', 'INTEREST_FIRST', 0, '2027-01-01', 1)")
+            execSQL("INSERT INTO loans (id, borrower_id, principal_paise, currency_code, lending_date, loan_type, interest_configuration_id, status, created_at, updated_at, version) VALUES ('l1', 'b1', 500000, 'INR', '2027-01-01', 'OPEN_ENDED', 'c1', 'ACTIVE', 1, 1, 0)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 4, true, DarazaMigrations.MIGRATION_3_4)
+        db.query("SELECT interest_basis FROM interest_configurations WHERE id='c1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("REMAINING_PRINCIPAL", it.getString(0))
+        }
+        db.query("SELECT principal_paise FROM loans WHERE id='l1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(500_000L, it.getLong(0))
+        }
+        db.close()
+    }
+
     @Test fun aMigrationExistsForEverySchemaVersionStep() {
         val steps = DarazaMigrations.ALL.map { it.startVersion to it.endVersion }
-        assertEquals(listOf(1 to 2, 2 to 3), steps)
+        assertEquals(listOf(1 to 2, 2 to 3, 3 to 4), steps)
     }
 
     @Test fun theDatabaseNeverFallsBackToDestructiveMigration() {

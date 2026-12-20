@@ -85,7 +85,22 @@ class ProviderSelectionTest {
 }
 
 class RecognizerIntentSpecTest {
-    private fun spec(lang: String, sdk: Int, onDevice: Boolean = false) = RecognizerIntentSpec.build(lang, onDevice, sdk, "com.daraza.app")
+    private fun spec(
+        lang: String,
+        sdk: Int,
+        onDevice: Boolean = false,
+        replyLanguage: String = "en-IN",
+        borrowerHints: List<String> = emptyList(),
+        preferredScriptTag: String? = null,
+    ) = RecognizerIntentSpec.build(lang, onDevice, sdk, "com.daraza.app", replyLanguage, borrowerHints, preferredScriptTag)
+
+    @Test fun borrowerHintsAreAddedToApi33BiasingStrings() {
+        @Suppress("UNCHECKED_CAST")
+        val hints = spec("hinglish", 33, borrowerHints = listOf("Laxmi", "Puja", "Laxmi")).get(RecognizerIntent.EXTRA_BIASING_STRINGS) as List<String>
+        assertTrue("Laxmi" in hints)
+        assertTrue("Puja" in hints)
+        assertTrue("rupaye" in hints)
+    }
 
     @Test fun everyRequestAsksForPartialResultsAndFreeFormSpeech() {
         for (sdk in listOf(26, 31, 33, 34, 35)) {
@@ -109,9 +124,17 @@ class RecognizerIntentSpecTest {
         }
     }
 
-    @Test fun hinglishIsHindiPlusEnglishAndAutomaticLeavesTheLanguageToTheService() {
-        val h = spec("hinglish", 34)
-        assertEquals("hi-IN", h[RecognizerIntent.EXTRA_LANGUAGE]); assertEquals(arrayListOf("hi-IN", "en-IN"), h[RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES])
+    @Test fun hinglishFollowsReplyLanguageScriptAndAutomaticLeavesTheLanguageToTheService() {
+        val hiEnEnglish = spec("hi-en", 34, replyLanguage = "en-IN")
+        assertEquals("en-IN", hiEnEnglish[RecognizerIntent.EXTRA_LANGUAGE]); assertEquals(arrayListOf("en-IN", "hi-IN"), hiEnEnglish[RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES])
+        val hiEnEnglishToggled = spec("hi-en", 33, replyLanguage = "en-IN", preferredScriptTag = "hi-IN")
+        assertEquals("hi-IN", hiEnEnglishToggled[RecognizerIntent.EXTRA_LANGUAGE])
+        val hiEnHindi = spec("hi-en", 34, replyLanguage = "hi-IN")
+        assertEquals("hi-IN", hiEnHindi[RecognizerIntent.EXTRA_LANGUAGE]); assertEquals(arrayListOf("hi-IN", "en-IN"), hiEnHindi[RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES])
+        val hEn = spec("hinglish", 34, replyLanguage = "en-IN")
+        assertEquals("en-IN", hEn[RecognizerIntent.EXTRA_LANGUAGE]); assertEquals(arrayListOf("en-IN", "hi-IN"), hEn[RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES])
+        val hHi = spec("hinglish", 34, replyLanguage = "hi-IN")
+        assertEquals("hi-IN", hHi[RecognizerIntent.EXTRA_LANGUAGE]); assertEquals(arrayListOf("hi-IN", "en-IN"), hHi[RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES])
         val a = spec("unknown", 34)
         assertFalse(a.has(RecognizerIntent.EXTRA_LANGUAGE)); assertEquals(arrayListOf("hi-IN", "en-IN", "bn-IN", "as-IN"), a[RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES])
     }
@@ -129,7 +152,7 @@ class RecognizerIntentSpecTest {
     }
 
     @Test fun languageChoicesAreValidated() {
-        assertTrue(listOf("unknown", "hinglish", "hi-IN", "en-IN", "bn-IN", "as-IN").all(SpeechLanguageChoice::isValid)); assertFalse(SpeechLanguageChoice.isValid("fr-FR"))
+        assertTrue(listOf("unknown", "hi-en", "hinglish", "hi-IN", "en-IN", "bn-IN", "as-IN").all(SpeechLanguageChoice::isValid)); assertFalse(SpeechLanguageChoice.isValid("fr-FR"))
     }
 }
 
@@ -234,9 +257,11 @@ class SpeechInputManagerTest {
     }
 
     @Test fun theRecognizerGetsTheLanguageExtrasForTheRunningAndroidVersion() = runTest {
-        val r = rig(sdk = 34); r.mgr.start(request.copy(language = "hinglish"))
+        val r = rig(sdk = 34); r.mgr.start(request.copy(language = "hinglish", replyLanguage = "en-IN"))
         val spec = r.engine.current.started!!
-        assertEquals("hi-IN", spec[RecognizerIntent.EXTRA_LANGUAGE]); assertTrue(spec.has(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH))
+        assertEquals("en-IN", spec[RecognizerIntent.EXTRA_LANGUAGE]); assertTrue(spec.has(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH))
+        r.mgr.start(request.copy(language = "hinglish", replyLanguage = "hi-IN"))
+        assertEquals("hi-IN", r.engine.current.started!![RecognizerIntent.EXTRA_LANGUAGE])
         val old = rig(sdk = 30); old.mgr.start(request); assertFalse(old.engine.current.started!!.has(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH))
         r.mgr.release(); old.mgr.release()
     }
@@ -346,6 +371,8 @@ class SpeechInputManagerTest {
         assertEquals("unknown" to "codemix", r.sarvam.finishArgs)
         val f = r.events.single() as SpeechInputEvent.Final
         assertEquals("namaste", f.text); assertEquals(SpeechProvider.SARVAM, f.provider); assertEquals(SpeechPhase.IDLE, r.mgr.state.value.phase)
+        assertEquals("unknown", com.daraza.app.ai.speech.SarvamMapping.language("hi-en"))
+        assertEquals("codemix", com.daraza.app.ai.speech.SarvamMapping.mode("hi-en"))
     }
 
     @Test fun sarvamFailuresAreReportedAndRetryable() = runTest {

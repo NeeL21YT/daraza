@@ -14,6 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *  2. Stage 2: borrowers, interest_configurations, loans, loan_interest_configurations, repayments,
  *     financial_transactions. All money is INTEGER paise.
  *  3. Stage 4: conversations and conversation_messages (assistant chat history; no financial data is duplicated).
+ *  4. Interest basis on interest_configurations (`REMAINING_PRINCIPAL` default vs `FULL_PRINCIPAL`).
  */
 @Database(
     entities = [
@@ -27,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConversationEntity::class,
         ConversationMessageEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class DarazaDatabase : RoomDatabase() {

@@ -6,6 +6,7 @@ import com.daraza.app.domain.model.DayCountConvention
 import com.daraza.app.domain.model.FinancialTransaction
 import com.daraza.app.domain.model.InterestCalculationType
 import com.daraza.app.domain.model.InterestConfiguration
+import com.daraza.app.domain.model.InterestPrincipalBasis
 import com.daraza.app.domain.model.InterestRatePeriod
 import com.daraza.app.domain.model.Loan
 import com.daraza.app.domain.model.LoanStatus
@@ -43,6 +44,7 @@ fun InterestConfigurationEntity.toDomain() = InterestConfiguration(
     overdueRate = overdueRate?.let { BigDecimal(it) },
     effectiveDate = LocalDate.parse(effectiveDate),
     createdAt = createdAt.toInstant(),
+    principalBasis = InterestPrincipalBasis.valueOf(interestBasis),
 )
 
 fun InterestConfiguration.toEntity() = InterestConfigurationEntity(
@@ -58,6 +60,7 @@ fun InterestConfiguration.toEntity() = InterestConfigurationEntity(
     overdueRate = overdueRate?.toPlainString(),
     effectiveDate = effectiveDate.toString(),
     createdAt = createdAt.toEpochMilli(),
+    interestBasis = principalBasis.name,
 )
 
 fun LoanEntity.toDomain() = Loan(

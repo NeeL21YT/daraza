@@ -3,7 +3,9 @@ package com.daraza.app.ai.intent
 import com.daraza.app.domain.error.DomainResult
 import com.daraza.app.domain.model.CompoundingFrequency
 import com.daraza.app.domain.model.InterestCalculationType
+import com.daraza.app.domain.model.InterestPrincipalBasis
 import com.daraza.app.domain.model.InterestRatePeriod
+import com.daraza.app.domain.model.LoanType
 import com.daraza.app.domain.model.Money
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -17,13 +19,14 @@ import kotlinx.serialization.json.contentOrNull
 
 /** Everything the assistant can be asked to do. Gemini proposes one; Daraza decides what actually happens. Unknown wire values map to [UNKNOWN_INTENT]. */
 enum class IntentType {
-    ADD_BORROWER, CREATE_LOAN, EDIT_LOAN, RECORD_REPAYMENT,
+    ADD_BORROWER, CREATE_LOAN, EDIT_LOAN, RECORD_REPAYMENT, SIMULATE_REPAYMENT,
     GET_BORROWER_DETAILS, GET_LOAN_DETAILS, GET_OUTSTANDING_BALANCE, GET_INTEREST_SUMMARY, GET_OVERDUE_LOANS,
     GET_TOTAL_LENT, GET_REPAYMENT_HISTORY, GET_MONTHLY_SUMMARY, EXPLAIN_INTEREST,
     GENERAL_QUESTION, CLARIFICATION_REQUIRED, UNKNOWN_INTENT;
 
     val changesData: Boolean get() = this == ADD_BORROWER || this == CREATE_LOAN || this == EDIT_LOAN || this == RECORD_REPAYMENT
     val isQuery: Boolean get() = this in setOf(
+        SIMULATE_REPAYMENT,
         GET_BORROWER_DETAILS, GET_LOAN_DETAILS, GET_OUTSTANDING_BALANCE, GET_INTEREST_SUMMARY, GET_OVERDUE_LOANS,
         GET_TOTAL_LENT, GET_REPAYMENT_HISTORY, GET_MONTHLY_SUMMARY, EXPLAIN_INTEREST,
     )
@@ -58,12 +61,14 @@ data class Entities(
     val customPeriodDays: Int? = null,
     val interestType: InterestCalculationType? = null,
     val compounding: CompoundingFrequency? = null,
+    val loanType: LoanType? = null,
     val date: String? = null,
     val maturityDate: String? = null,
     val timePeriod: TimePeriod? = null,
     /** yyyy-MM */
     val month: String? = null,
     val focus: QueryFocus? = null,
+    val interestBasis: InterestPrincipalBasis? = null,
     val invalidFields: List<String> = emptyList(),
 )
 
@@ -96,7 +101,7 @@ object IntentParser {
             ?: return ParseOutcome.Malformed("not valid JSON")
         val intentWire = (root["intent"] as? JsonPrimitive)?.contentOrNull ?: return ParseOutcome.Malformed("missing intent")
         val intent = IntentType.fromWire(intentWire)
-        val e = root["entities"] as? JsonObject ?: JsonObject(emptyMap())
+        val e = (root["entities"] as? JsonObject) ?: root
         val invalid = ArrayList<String>()
 
         fun prim(key: String): JsonPrimitive? = (e[key] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.contentOrNull?.isNotBlank() == true }
@@ -137,6 +142,13 @@ object IntentParser {
             customPeriodDays = customDays,
             interestType = enumOf("interest_type") { s -> if (s.startsWith("COMPOUND")) InterestCalculationType.COMPOUND else if (s.startsWith("SIMPLE")) InterestCalculationType.SIMPLE else null },
             compounding = enumOf("compounding") { s -> CompoundingFrequency.entries.firstOrNull { it.name == s } ?: if (s == "ANNUALLY") CompoundingFrequency.YEARLY else null },
+            loanType = enumOf("loan_type") { s ->
+                when {
+                    s.contains("FIXED") -> LoanType.FIXED_TERM
+                    s.contains("OPEN") -> LoanType.OPEN_ENDED
+                    else -> null
+                }
+            },
             date = date("date"),
             maturityDate = date("maturity_date"),
             timePeriod = enumOf("time_period") { s -> TimePeriod.entries.firstOrNull { it.name == s } },
@@ -158,9 +170,48 @@ object IntentParser {
 
     /** Models sometimes wrap JSON in markdown fences or add a sentence around it. */
     fun extractJsonObject(raw: String): String? {
-        val start = raw.indexOf('{')
-        val end = raw.lastIndexOf('}')
-        return if (start in 0 until end) raw.substring(start, end + 1) else null
+        val candidates = ArrayList<String>()
+        var i = 0
+        while (i < raw.length) {
+            if (raw[i] == '{') {
+                val end = findMatchingBrace(raw, i)
+                if (end > i) {
+                    candidates += raw.substring(i, end + 1)
+                    i = end + 1
+                    continue
+                }
+            }
+            i++
+        }
+        if (candidates.isEmpty()) return null
+        return candidates.firstOrNull { candidate ->
+            val obj = runCatching { json.parseToJsonElement(candidate) as? JsonObject }.getOrNull()
+            obj != null && obj.containsKey("intent")
+        } ?: candidates.first()
+    }
+
+    private fun findMatchingBrace(raw: String, start: Int): Int {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in start until raw.length) {
+            val ch = raw[i]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (ch == '\\') escaped = true
+                else if (ch == '"') inString = false
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return i
+                    }
+                }
+            }
+        }
+        return -1
     }
 
     fun periodOf(s: String): InterestRatePeriod? = when (s) {

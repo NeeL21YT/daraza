@@ -19,6 +19,9 @@ interface BorrowerDao {
     @Query("SELECT * FROM borrowers WHERE id = :id")
     suspend fun get(id: String): BorrowerEntity?
 
+    @Query("SELECT name FROM borrowers WHERE is_archived = 0 ORDER BY name COLLATE NOCASE, created_at, id")
+    suspend fun listActiveNames(): List<String>
+
     @Query("SELECT * FROM borrowers WHERE is_archived = 0 ORDER BY name COLLATE NOCASE, created_at, id")
     fun observeActive(): Flow<List<BorrowerEntity>>
 

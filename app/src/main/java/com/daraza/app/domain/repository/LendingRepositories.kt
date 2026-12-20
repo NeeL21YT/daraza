@@ -4,6 +4,7 @@ import com.daraza.app.domain.error.DomainResult
 import com.daraza.app.domain.model.Borrower
 import com.daraza.app.domain.model.FinancialTransaction
 import com.daraza.app.domain.model.InterestConfiguration
+import com.daraza.app.domain.model.InterestPrincipalBasis
 import com.daraza.app.domain.model.Loan
 import com.daraza.app.domain.model.LoanBalance
 import com.daraza.app.domain.model.LoanType
@@ -14,6 +15,7 @@ import com.daraza.app.domain.model.NewRepayment
 import com.daraza.app.domain.model.PaymentMethod
 import com.daraza.app.domain.model.Repayment
 import com.daraza.app.domain.model.RepaymentPreview
+import com.daraza.app.domain.model.RepaymentSimulation
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +32,7 @@ interface BorrowerRepository {
 
     /** Active borrowers by default; pass true to include archived ones. */
     fun observeBorrowers(includeArchived: Boolean = false): Flow<List<Borrower>>
+    suspend fun listActiveNames(): List<String>
     suspend fun updateBorrower(id: String, input: NewBorrower): DomainResult<Borrower>
 
     /** Hides the borrower while preserving every loan, repayment and ledger entry. Borrowers are never deleted. */
@@ -128,6 +131,12 @@ interface RepaymentRepository {
      * With [replacingRepaymentId], previews as if that repayment had already been reversed (the audited-correction flow).
      */
     suspend fun previewRepayment(input: NewRepayment, replacingRepaymentId: String? = null): DomainResult<RepaymentPreview>
+
+    /** Read-only what-if simulation of a hypothetical repayment on today or a future date, including 1-month impact. */
+    suspend fun simulateRepayment(
+        input: NewRepayment,
+        principalBasis: InterestPrincipalBasis = InterestPrincipalBasis.REMAINING_PRINCIPAL,
+    ): DomainResult<RepaymentSimulation>
 
     /** Only the most recent active entry of a loan can be reversed. A reason is mandatory. */
     suspend fun reverseRepayment(repaymentId: String, reason: String): DomainResult<Repayment>

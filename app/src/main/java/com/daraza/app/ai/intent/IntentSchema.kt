@@ -38,6 +38,7 @@ object IntentSchema {
                     put("custom_period_days", nullable("integer"))
                     put("interest_type", nullableEnum(listOf("SIMPLE", "COMPOUND")))
                     put("compounding", nullableEnum(listOf("DAILY", "WEEKLY", "MONTHLY", "QUARTERLY", "HALF_YEARLY", "YEARLY")))
+                    put("loan_type", nullableEnum(listOf("OPEN_ENDED", "FIXED_TERM")))
                     put("date", nullable("string"))
                     put("maturity_date", nullable("string"))
                     put("time_period", nullableEnum(TimePeriod.entries.map { it.name }))
@@ -64,7 +65,8 @@ Return JSON with these keys:
 - "intent": one of ${IntentType.entries.joinToString(", ") { it.name }}.
   ADD_BORROWER: the user wants to add a person. CREATE_LOAN: money newly lent to someone.
   EDIT_LOAN: change the interest rate, loan amount, or due date of an existing loan (for example "change Rahul's interest to 5%", "interest ko 5% kar do", "इंटरेस्ट को 5% कर दो", "update the loan amount to 35000"). Do NOT use CREATE_LOAN when the user asks to change, update, or fix an existing loan.
-  RECORD_REPAYMENT: someone paid money back.
+  RECORD_REPAYMENT: someone actually paid money back (only when a payment already happened, never for hypothetical "what if" / "अगर ... लौटा दे तो" questions).
+  SIMULATE_REPAYMENT: hypothetical what-if repayment simulation (e.g. "what if Laxmi returns ₹2000", "what if she does partial payment", "क्या अगर वह मुझे ₹2000 लौटा दे तो"). Never use RECORD_REPAYMENT for "what if" / "अगर" / "suppose" questions, and never invent a return date if none was stated.
   GET_BORROWER_DETAILS: details of one borrower, or how many active borrowers there are. GET_LOAN_DETAILS: details of a person's loans.
   GET_OUTSTANDING_BALANCE: how much is owed or receivable in total (by one person, by everyone across all loans, or who owes the most), either today or projected to a future date/month ("by June 2027", "on 15 Aug 2027"). GET_INTEREST_SUMMARY: interest earned, accrued, or owed, either over a period or projected up to a future date/month ("till June 2027 how much will I earn").
   GET_OVERDUE_LOANS: overdue loans. GET_TOTAL_LENT: total principal lent out so far. GET_REPAYMENT_HISTORY: repayments received from a person.
@@ -73,12 +75,12 @@ Return JSON with these keys:
   CLARIFICATION_REQUIRED: you cannot tell what the user wants. UNKNOWN_INTENT: unrelated to lending.
 - "entities": only values the user actually stated: borrower_name, phone_number, principal (rupees, number), amount (rupees, number; for a repayment),
   currency, interest_rate (percent, number), interest_period (DAILY, WEEKLY, MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY or CUSTOM),
-  custom_period_days, interest_type (SIMPLE or COMPOUND), compounding, date (ISO YYYY-MM-DD), maturity_date (ISO), time_period (TODAY, THIS_MONTH, LAST_MONTH, THIS_YEAR, ALL_TIME),
+  custom_period_days, interest_type (SIMPLE or COMPOUND), compounding, loan_type (OPEN_ENDED or FIXED_TERM), date (ISO YYYY-MM-DD), maturity_date (ISO), time_period (TODAY, THIS_MONTH, LAST_MONTH, THIS_YEAR, ALL_TIME),
   month (YYYY-MM), focus (TOP_BORROWER for "who owes me the most", ACTIVE_BORROWER_COUNT for "how many active borrowers").
   For future-date questions ("by June 2027", "till June 2027", "on 15 Aug 2027", "after 6 months"), set "date" (use the last day of the month when only a month and year are stated, e.g. "2027-06-30") and/or "month" ("2027-06").
   IMPORTANT: Keep borrower_name null when the user asks a general/portfolio question ("in total", "both loans", "all loans", "how much will I earn", "how much will I get") without naming a person or clearly referring to one ("him", "her", "his", "uska"). Do NOT copy borrower_name from an earlier message into a total/all-loans question.
-- "missing_fields": names of required details the user did not give. For CREATE_LOAN these are borrower_name, principal and interest_rate (with interest_period). For EDIT_LOAN: borrower_name and the field to change. For RECORD_REPAYMENT: borrower_name and amount.
-- "clarification_question": when something is missing, ONE short, friendly question asking for it, in the user's language.
+- "missing_fields": names of required details the user did not give. For CREATE_LOAN these are borrower_name, principal, interest_rate (with interest_period) and loan_type (OPEN_ENDED or FIXED_TERM). For EDIT_LOAN: borrower_name and the field to change. For RECORD_REPAYMENT: borrower_name and amount.
+- "clarification_question": when something is missing, ONE short, friendly question asking for it, in the user's language. NEVER repeat the user's own question verbatim.
 - "reply": for GENERAL_QUESTION or UNKNOWN_INTENT only, a short helpful answer in $replyLanguageName (or the user's language). Never invent facts about the user's own records.
 - "requires_confirmation": true for ADD_BORROWER, CREATE_LOAN, EDIT_LOAN and RECORD_REPAYMENT, otherwise false.
 
@@ -115,5 +117,22 @@ Write a short, plain answer in $replyLanguageName (or the user's language) using
 - State the calculation date or assumption from the facts accurately (for example, "by 30 Jun 2027 assuming no repayments before then", or "as of today" when today's figures are given).
 - If the facts do not contain what was asked, say so briefly.
 - No markdown, no bullet lists unless the facts are a list; keep it under 90 words.
+""".trimIndent()
+
+    /** Compact few-shot prompt for small on-device GGUF models within n_ctx=2048. */
+    fun compactLocalPrompt(today: LocalDate, replyLanguageName: String): String = """
+You are Daraza, a lending-ledger assistant. Today is $today.
+Output ONE JSON object only using values from the user's message.
+Intents: ADD_BORROWER, CREATE_LOAN, EDIT_LOAN, RECORD_REPAYMENT, SIMULATE_REPAYMENT, GET_BORROWER_DETAILS, GET_LOAN_DETAILS, GET_OUTSTANDING_BALANCE, GET_INTEREST_SUMMARY, GET_OVERDUE_LOANS, GET_TOTAL_LENT, GET_REPAYMENT_HISTORY, GET_MONTHLY_SUMMARY, EXPLAIN_INTEREST, GENERAL_QUESTION, CLARIFICATION_REQUIRED, UNKNOWN_INTENT.
+SIMULATE_REPAYMENT: what-if/partial-payment scenarios ("what if", "अगर"); GET_LOAN_DETAILS: when loan taken; GET_INTEREST_SUMMARY: byaaj; GET_MONTHLY_SUMMARY: whole-ledger recap only.
+Examples:
+{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Asha","amount":2000,"date":null}}
+{"intent":"GET_LOAN_DETAILS","entities":{"borrower_name":"Asha"}}
+{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Asha","month":"2028-05","date":"2028-05-31"}}
+{"intent":"CREATE_LOAN","entities":{"borrower_name":"Meera","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED","date":"$today"}}
+{"intent":"EDIT_LOAN","entities":{"borrower_name":"Asha","interest_rate":5}}
+{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Asha","amount":2000,"date":"$today"}}
+{"intent":"GENERAL_QUESTION","reply":"Answer briefly in $replyLanguageName without repeating the user"}
+Keys: borrower_name, phone_number, principal, amount, currency("INR"), interest_rate, interest_period(DAILY|WEEKLY|MONTHLY|QUARTERLY|HALF_YEARLY|YEARLY|CUSTOM), custom_period_days, interest_type(SIMPLE|COMPOUND), compounding, loan_type(OPEN_ENDED|FIXED_TERM), date, maturity_date, time_period(TODAY|THIS_MONTH|LAST_MONTH|THIS_YEAR|ALL_TIME), month(YYYY-MM), focus(TOP_BORROWER|ACTIVE_BORROWER_COUNT).
 """.trimIndent()
 }

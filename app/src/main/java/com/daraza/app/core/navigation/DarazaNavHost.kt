@@ -95,6 +95,7 @@ fun DarazaNavHost(
                     onOpenLoan = { nav.navigate(Routes.loan(it)) },
                     onOpenBorrower = { nav.navigate(Routes.borrower(it)) },
                     onOpenAiSettings = { nav.navigate(if (it == ProviderId.GEMINI) Routes.AI_GEMINI else Routes.AI_SARVAM) },
+                    onOpenSettings = { nav.navigateToTopLevel(DarazaDestination.Settings) },
                     onOpenAnalytics = { nav.navigateToTopLevel(DarazaDestination.Analytics) },
                 ),
             )
