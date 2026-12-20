@@ -76,6 +76,27 @@ class AssistantRobustnessTest {
         assertTrue(r.text.contains("Laxmi")); assertFalse(r.text.contains("Asha")); assertTrue(r.text.contains("per month"))
     }
 
+    @Test fun `what about another borrower repeats the per-day question instead of starting a what-if repayment`() = runTest {
+        // The small model read "what about amit" as a what-if repayment and reused an amount from the last answer.
+        val provider = ScriptedProvider(text("""{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Amit","amount":1000}}"""))
+        val history = listOf(
+            user("how much I'm getting interest rupees per day from Laxmi"),
+            bot("Your open loans from Laxmi earn about ₹10.00 per day in interest."),
+            user("what about amit"),
+        )
+        val r = engine(provider).handle(history).answer()
+        val perDay = com.daraza.app.util.CurrencyFormatter.formatInr(earned("l-am", ledger.today.plusDays(1)).paise)
+        assertEquals(perDay, r.line("Per day"))
+        assertTrue(r.text.contains("Amit")); assertTrue(r.text.contains("per day"))
+    }
+
+    @Test fun `a real what-if repayment right after an interest question still goes to the what-if path`() = runTest {
+        val provider = ScriptedProvider(text("""{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Amit","amount":100000}}"""))
+        val history = listOf(user("interest per day from Laxmi"), bot("About ₹10.00 per day."), user("what if amit returns 1000"))
+        val r = engine(provider).handle(history)
+        assertTrue("$r", !(r is EngineResult.Answer && r.lines.any { it.label == "Per day" }))
+    }
+
     @Test fun `a model that returns no name at all works the same`() = runTest {
         val provider = ScriptedProvider(text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":null}}"""))
         val history = listOf(user("interest per day from Laxmi"), bot("About ₹10.00 per day."), user("per year?"))

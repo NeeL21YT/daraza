@@ -17,7 +17,7 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 | **Platform** | Android 8.0+ (`minSdk 26`, `compileSdk`/`targetSdk 37`) |
 | **Stack** | Kotlin, Jetpack Compose, Material 3, Room, DataStore |
 | **Interface languages** | English and Hindi |
-| **Release APK size** | about 2.6 MB at the last measured build (R8-shrunk); not re-measured since the Stage 5-8 additions |
+| **APK size** | Debug build about 51 MB, mostly the native llama.cpp runtime (arm64-v8a and x86_64). The model files are not bundled; they are downloaded on request. A release build was last measured at about 2.6 MB, before the on-device AI runtime was added. |
 | **License** | [MIT](LICENSE) |
 
 > **Accuracy before AI convenience.** Every number in Daraza comes from a deterministic, unit-tested interest engine. The AI only *proposes*. It never calculates a balance, never writes to the database, and nothing is saved until you tap **Confirm**.
@@ -56,16 +56,20 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 - **Live balances**: outstanding principal, interest owed, overdue status (with an optional penalty rate), maturity, and a projection table for any loan.
 - **Append-only ledger**: every financial event is recorded permanently; database triggers refuse edits and deletes of ledger rows.
 - **Rate changes** on an existing loan, applied from the change date forward without rewriting history.
+- **Cancel loan**: a loan entered by mistake can be cancelled with a mandatory reason and a confirmation. It is marked Cancelled and leaves every total; its history stays in the ledger. Only loans with no repayments or interest adjustments can be cancelled.
+- **"On the due date" summary** on every fixed-term loan: original principal, total interest by the due date, and principal + interest, from the engine's projection.
+- **Interest basis after a partial repayment**: ongoing interest can be calculated on the remaining principal (default) or on the full original principal.
+- **Reminders** (offline): a Collect Day calendar and a Reminders hub for overdue loans, loans due today or soon, and interest collect days, with local notifications you can tune (on or off, collect-day and overdue alerts, how many days ahead, time of day). Reminders are rebuilt after a reboot.
 
 **Insight**
 
 - **Dashboard**: total outstanding, principal outstanding, total principal lent, repayments received, interest accrued and collected, active and overdue loan counts, recent activity and quick actions.
 - **Analytics**: Overview, Loans and Borrowers tabs (with an export shortcut to Import & Export); nine reporting periods (today, this week, this month, last month, last 3 months, last 6 months, this year, previous year, all time); lent-vs-repaid trend chart; period-over-period change; repayment rate; loan distribution; rankings.
-- **Ask your ledger** (assistant): read-only questions (outstanding balance for one person or everyone, who owes the most, interest earned or accrued, overdue loans, total lent, repayment history, monthly summaries, projections to a future date) answered from the same engine.
+- **Ask your ledger** (assistant): read-only questions (outstanding balance for one person or everyone, who owes the most, interest earned or accrued, **interest earned per day, month or year**, overdue loans, total lent, repayment history, monthly summaries, projections to a future date, what-if repayments) answered from the same engine.
 
-**Assistant and voice (optional, your own keys)**
+**Assistant and voice (optional)**
 
-- Chat by typing or speaking in English, Hindi or Hinglish.
+- Chat by typing or speaking in English, Hindi or Hinglish. The chat can run **on your phone** with a small downloaded model (no key, no internet after the download) or through Google Gemini with your own key.
 - It can add a borrower, create a loan, record a repayment or edit a loan (principal, maturity date or interest rate), always as a card you confirm.
 - The assistant can answer in Hindi or English and read replies aloud.
 
@@ -111,10 +115,11 @@ The assistant is a thin, **confirmation-first** layer over the same repositories
  typed text or speech transcript
               │
               ▼
-   Gemini (your key): returns JSON only
+   Local on-device model or Gemini (your key): returns JSON only
               │
               ▼
-   IntentParser           reject anything malformed or unknown
+   IntentParser           reject anything malformed (read-only questions
+                          are still understood from keywords, see below)
               │
               ▼
    IntentValidator        match borrowers (NameMatcher), re-derive missing fields,
@@ -137,10 +142,14 @@ The assistant is a thin, **confirmation-first** layer over the same repositories
 | "Ravi ne 1000 diye" | Proposal to record a repayment (the "X ne ... diye" form means a repayment) |
 | "Change Ravi's loan rate" / edit a loan | Edit proposal (principal, maturity date or rate, with the rate's effective date) on an editable card |
 | "Who owes me the most?", "How much is overdue?", "By June 2027 how much will I earn?" | Read-only answer from the engine |
+| "How much interest am I getting per day from Laxmi?", then "per month?" | Interest earned per day, month and year, from the engine; the follow-up keeps Laxmi |
+| "What if Laxmi repays ₹2,000?" | What-if simulation: how the payment would split and what the loan looks like a month later and at maturity; nothing is saved |
 
 **Safety rules built into the code**
 
-- Gemini **never** writes to Room, runs SQL or calculates balances.
+- The model (local or Gemini) **never** writes to Room, runs SQL or calculates balances.
+- **A borrower name nobody said is never trusted.** Small models sometimes copy a name from their own prompt examples; such a name is discarded, so a follow-up keeps the person you were just discussing and an invented name can never become a loan proposal.
+- **Weak models degrade gracefully.** If a model returns unusable output twice (or says "unknown"), plain read-only questions are still understood from keywords. That fallback can only return read-only questions; it can never create or change a record.
 - An **`AmountGuard`** discards any Gemini wording that contains an amount the local engine did not compute.
 - Existing-vs-new borrower and create-vs-edit ambiguity is resolved by asking, not guessing. Name matching handles Latin and Devanagari spellings (for example "Priyaa" does not silently match "Priya").
 - Every proposal has a stable id, which is reused as the loan request id, repayment id or borrower id. Tapping Confirm twice, or retrying after a timeout, **cannot create duplicates**.
@@ -148,6 +157,8 @@ The assistant is a thin, **confirmation-first** layer over the same repositories
 - Conversation history is stored locally in Room (and is therefore included in your encrypted backups).
 
 **Model handling.** The default model is `gemini-3.8-flash`, and the model id is configurable in settings (presets: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`). If the primary model is busy or unavailable, Daraza can fall back through the other presets in order, with short timeouts on the fallback attempts and a per-model cooldown. This is on by default and can be switched off. A key counts as **Connected** only after a real test request succeeds.
+
+**On-device AI (default).** The chat provider defaults to **Local AI**. Models are never bundled: from Settings you download one profile (Gemma 3 270M IT, about 250 MB; Qwen3 0.6B, about 400 MB; or Qwen3 1.7B, about 1.1 GB) from Hugging Face. The download resumes if interrupted and is verified against the published SHA-256 before use. Inference runs through an embedded **llama.cpp** runtime (arm64 and x86_64), and a compact prompt keeps requests inside a small context window. With a local model, answers are shown as Daraza's own verified sentence rather than being reworded by the model. Switch to Gemini any time in Settings.
 
 ---
 
@@ -172,13 +183,14 @@ The assistant is a thin, **confirmation-first** layer over the same repositories
 | Feature | What is sent | To whom | When |
 |---|---|---|---|
 | Lending records, balances, analytics, backups, import/export | Nothing | N/A | Never |
-| Assistant chat | Your message and the last few turns of the conversation, plus a system prompt with today's date. No ledger is uploaded to interpret a request. | Google Gemini, with your key | Only when you send a message |
+| Assistant chat with Local AI | Nothing. The model runs on your phone. | N/A | Never (only the one-time model download contacts Hugging Face) |
+| Assistant chat with Gemini | Your message and the last few turns of the conversation, plus a system prompt with today's date. No ledger is uploaded to interpret a request. | Google Gemini, with your key | Only when you send a message |
 | "Ask your ledger" answers | The question and the figures Daraza already calculated (which can include borrower names and amounts), so Gemini can word the reply. If the wording adds any amount of its own, Daraza shows its own sentence instead. | Google Gemini, with your key | Only when you ask a read-only question |
 | Native speech recognition | Audio, handled by your phone's own recognition service | Your device's speech service (on-device where supported) | Only while you are speaking |
 | Sarvam speech-to-text (optional) | Your recording | Sarvam, with your key | Only if you chose Sarvam or enabled the fallback |
 | Sarvam text-to-speech (optional) | The reply text to be spoken | Sarvam, with your key | Only if enabled |
 
-There is no analytics, advertising, crash-reporting or account system. The manifest requests only `INTERNET` (optional AI features) and `RECORD_AUDIO` (only while you record a message, never in the background). Cleartext HTTP is disabled, and `android:allowBackup` is `false`.
+There is no analytics, advertising, crash-reporting or account system. The manifest requests `INTERNET` (optional Gemini and Sarvam features and the model download), `RECORD_AUDIO` (only while you record a message, never in the background), `POST_NOTIFICATIONS` (reminders) and `RECEIVE_BOOT_COMPLETED` (to rebuild reminders after a reboot). Cleartext HTTP is disabled, and `android:allowBackup` is `false`.
 
 **API key vault (`SecureCredentialManager`)**
 
@@ -247,9 +259,11 @@ The assistant's internals also carry Bengali and Assamese language rows (Assames
 | Build | Android Gradle Plugin 9.5.3, Gradle 9.9.2 (Kotlin DSL, version catalog), KSP |
 | Async / state | Coroutines, `StateFlow`, `ViewModel`, lifecycle-aware collection |
 | Navigation | Navigation Compose (string routes) |
-| Storage | Room 2.8 (SQLite, schema v3, exported JSON schemas), DataStore Preferences |
+| Storage | Room 2.8 (SQLite, schema v4, exported JSON schemas), DataStore Preferences |
 | Networking | OkHttp 4.12 (direct calls, no backend), kotlinx.serialization JSON |
 | Security | Android Keystore (AES-256-GCM), `androidx.biometric`, PBKDF2 |
+| On-device AI | llama.cpp (NDK 29, CMake, JNI), GGUF models downloaded from Hugging Face |
+| Reminders | Local notifications and alarms, boot receiver |
 | Speech | Android `SpeechRecognizer` and `TextToSpeech`; optional Sarvam REST APIs |
 | DI | Manual (`AppContainer`), no Hilt |
 | Tests | JUnit 4, kotlinx-coroutines-test, OkHttp MockWebServer (JVM); AndroidX Test, Room testing, Compose UI test (on-device) |
@@ -281,19 +295,21 @@ app/src/main/java/com/daraza/app/
 │   ├── error/                             DomainError, DomainResult
 │   └── repository/                        repository interfaces
 ├── data/
-│   ├── local/                             Room database (v3), entities, DAOs, audit triggers, migrations
+│   ├── local/                             Room database (v4), entities, DAOs, audit triggers, migrations
 │   ├── repository/                        Room-backed repositories + transactional LendingService
-│   └── backup/                            BackupService (.dzb), LedgerSpreadsheetService (CSV/XLSX)
+│   ├── backup/                            BackupService (.dzb), LedgerSpreadsheetService (CSV/XLSX)
+│   └── notifications/                     reminder notifier and boot/alarm receiver
 ├── ai/
 │   ├── provider/                          provider interfaces, settings, languages
 │   ├── gemini/  sarvam/  http/            REST clients, retry policy, model fallback
+│   ├── local/                             downloadable GGUF models, llama.cpp inference, local provider
 │   ├── security/                          credential vault, PIN, biometric gate, secure clipboard
-│   ├── intent/  action/  query/           JSON schema + parser, validator, coordinator, ledger queries
+│   ├── intent/  action/  query/           JSON schema + parser, keyword fallback, validator, coordinator, ledger queries
 │   ├── speech/  voice/                    SpeechInputManager, recognizer config, TTS, recording
 │   ├── conversation/                      local chat history
 │   └── AssistantEngine.kt, AiServices.kt  orchestration and wiring
 ├── feature/                               screens, ViewModels, immutable UiState
-│   ├── dashboard/  analytics/  borrower/  loan/  repayment/
+│   ├── dashboard/  analytics/  borrower/  loan/  repayment/  notifications/
 │   ├── assistant/  ai/  settings/         assistant chat, AI and voice settings, backup, import/export
 │   └── common/                            plain-language labels, shared LoanRow
 ├── ui/
@@ -350,8 +366,8 @@ Or open the project in Android Studio and press Run.
 
 | Suite | Count | Covers |
 |---|---|---|
-| **JVM unit tests** | **532** (all passing at the time of this README update) | Engine amounts in exact paise (simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, validation); currency and amount formatting; theme, text-size and language preferences; navigation routes; credentials and PIN; Gemini and Sarvam clients against a mock server; intent parsing and validation; assistant behavior; speech provider selection and session lifecycle. |
-| **On-device tests** | **266** test methods defined | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3 validated against the exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows with scripted Gemini and fake speech, CSV/XLSX round-trips and PNG sharing, and Compose UI tests that drive the real app (loan wizard, repayments, settlement, corrections, dashboard, ledger, AI settings). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
+| **JVM unit tests** | **571** (all passing at the time of this README update) | Engine amounts in exact paise (simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, validation); currency and amount formatting; theme, text-size and language preferences; navigation routes; credentials and PIN; Gemini and Sarvam clients against a mock server; intent parsing and validation; assistant behavior; speech provider selection and session lifecycle. |
+| **On-device tests** | **282** test methods defined | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3 validated against the exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows with scripted Gemini and fake speech, CSV/XLSX round-trips and PNG sharing, and Compose UI tests that drive the real app (loan wizard, repayments, settlement, corrections, dashboard, ledger, AI settings). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
 
 The on-device suite was last run in full at the Stage 4.1 milestone (251 tests at that time, passing). It has grown since and **has not been re-run in full for this README update**, so treat the 266 as a count of tests that exist, not a fresh pass result.
 
@@ -374,7 +390,7 @@ Free-tier keys are rate limited. If the primary Gemini model reports it is busy,
 
 Stated plainly so nobody has to guess:
 
-- **Verified:** the financial engine against an independent oracle; migrations 1→2 and 2→3; the 532 JVM tests (passing now); the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
+- **Verified:** the financial engine against an independent oracle; migrations 1→2 and 2→3; the 571 JVM tests (passing now); the 44 assistant end-to-end tests on an emulator; the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
 - **Backup:** manual only. The Stage 6 notes list what still needs tests (corrupted or interrupted files, storage exhaustion, restore rollback, large datasets).
 - **Release build:** unsigned, and no signing keys or secrets are in this repository.
 
@@ -400,6 +416,11 @@ Development has used two overlapping "Stage" numbering schemes. The first (capab
 | `5e3ae84` | | Polish track 6: redesigned navigation, Dashboard, Analytics and Settings |
 | `6849664` | | Polish track 7: redesigned ledger, borrower, loan and repayment screens |
 | `ce1328a` | | Polish track 8: readable spreadsheet headings with backward-compatible import |
+| `27d9d58`, `68821ea` | | Collect Day and due-date notification engine, collection calendar, Reminders hub and notification settings |
+| `b5ce257`, `49cf576` | 0.6.1 | "On the due date" loan summary; Cancel loan |
+| `243f84d`, `ab049b7` | | Fixes for typing in the Cancel loan and Undo repayment reason fields |
+| `2caef22`, `fe676a9`, `b92083b`, `e3ca9c4` | | On-device AI: downloadable models, llama.cpp runtime, model selection, local routing, what-if repayments and the partial-repayment interest basis (database v4) |
+| `5dd726e` | | More robust assistant: interest per day / month / year, invented names discarded, keyword fallback for weak models |
 
 ---
 

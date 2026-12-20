@@ -94,7 +94,7 @@ class IntentValidator(
         ) {
             return createLoanWithContext(i, activeUserText, recentTurns, pendingProposal, hi)
         }
-        if (!fromChoice && activeUserText.isNotBlank() && !i.intent.changesData && i.intent != IntentType.SIMULATE_REPAYMENT &&
+        if (!fromChoice && activeUserText.isNotBlank() && !i.intent.changesData &&
             !looksLikeCreateLoanStatement(activeUserText) && !hasNewLoanCue(activeUserText) && !looksLikeEditRequest(activeUserText) &&
             !looksLikeHypotheticalRepayment(activeUserText)
         ) {
@@ -265,13 +265,26 @@ class IntentValidator(
 
     /** "Per day / per month / per year" asked about interest earned, in English, Hinglish or Hindi. Null when it is not that question. */
     private fun interestRateUnit(text: String, priorText: String): InterestUnit? {
-        val unit = rateUnitIn(text) ?: return null
         // "what is the interest RATE per month" asks for the rate itself, not for the earnings.
         if (RATE_WORD.containsMatchIn(text) || RATE_WORD_HINDI.any { text.contains(it) }) return null
+        val unit = rateUnitIn(text) ?: return carriedRateUnit(text, priorText)
         val interestish = looksLikeInterestQuery(text) || looksLikeEarningQuery(text)
         val shortFollowUp = priorText.isNotBlank() && text.trim().split(Regex("\\s+")).size <= 8 &&
             (looksLikeInterestQuery(priorText) || looksLikeEarningQuery(priorText))
         return unit.takeIf { interestish || shortFollowUp }
+    }
+
+    /**
+     * "what about Rahul" / "and Amit?" / "aur Rahul?" right after a per-day (or month, year) interest question means the same
+     * question for someone else. Without this a small model reads it as a what-if repayment.
+     */
+    private fun carriedRateUnit(text: String, priorText: String): InterestUnit? {
+        if (text.isBlank() || priorText.isBlank()) return null
+        if (looksLikeHypotheticalRepayment(text) || looksLikeExplicitRepaymentStatement(text) || hasNewLoanCue(text)) return null
+        val priorUnit = rateUnitIn(priorText) ?: return null
+        if (!(looksLikeInterestQuery(priorText) || looksLikeEarningQuery(priorText))) return null
+        val words = text.trim().split(Regex("\\s+")).size
+        return priorUnit.takeIf { words <= 5 && FOLLOW_UP_PREFIX_CUE.containsMatchIn(text.trim()) }
     }
 
     private suspend fun interestRateQuery(i: Interpretation, unit: InterestUnit, userText: String, priorUserText: String, hi: Boolean): Understanding {

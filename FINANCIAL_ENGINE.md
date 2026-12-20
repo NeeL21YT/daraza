@@ -275,6 +275,23 @@ earlier instant**: entries recorded later are ignored and entries reversed later
 **Edits are audited:** `reverseRepayment(id, reason)` (reason mandatory) marks it reversed and writes `REVERSAL` ledger entries;
 `replaceRepayment` does reversal + new repayment in **one** transaction. Reversing the repayment that settled a loan reopens it.
 
+### 9.1 Interest basis after a partial repayment
+
+Each interest configuration carries a `principalBasis`:
+
+* `REMAINING_PRINCIPAL` (default): after a partial repayment, interest keeps accruing on the principal still owed.
+* `FULL_PRINCIPAL`: interest keeps accruing on the full original principal, while any principal remains outstanding. A fully settled loan accrues nothing either way.
+
+The basis is stored on the (immutable) interest configuration, and configurations take effect from their effective date, so interest already accrued is never rewritten. Existing loans migrate to `REMAINING_PRINCIPAL`, so no stored balance changes.
+
+### 9.2 What-if repayments
+
+`LoanOperations.simulateRepayment` answers "what if the borrower repays ₹X on date D?" without saving anything. It runs the same `prepareRepayment` and `LoanBalanceCalculator` used for a real repayment on an in-memory copy of the loan and returns the allocation (interest versus principal), the balance after the payment, the balance one month later with and without the payment, and the balance at maturity for fixed-term loans. It can apply a chosen interest basis (§9.1) to the hypothetical payment. It is read-only by construction: it has no access to storage.
+
+### 9.3 Loan cancellation
+
+`cancelLoan` is allowed only for an unsettled loan that has no repayments and no interest adjustments, and it requires a reason. It sets the status to `CANCELLED` and appends a `REVERSAL` ledger entry that points at the loan's creation entry; nothing is deleted. A cancelled loan owes nothing and is excluded from every portfolio total (see §17).
+
 ## 10. Rounding
 
 Single policy: **`HALF_UP` to the nearest paisa**, at exactly these boundaries and nowhere else:
@@ -325,7 +342,7 @@ Repayments additionally cannot be deleted, edited (amount, date, allocation) or 
 
 ## 13. Database and migrations
 
-Room database **version 3** (schemas for versions 1, 2 and 3 exported to `app/schemas/`). All money `INTEGER` paise, rates `TEXT` (plain decimal), dates `TEXT`, timestamps `INTEGER`.
+Room database **version 4** (schemas for versions 1 to 4 exported to `app/schemas/`). All money `INTEGER` paise, rates `TEXT` (plain decimal), dates `TEXT`, timestamps `INTEGER`.
 
 | table | notes |
 |---|---|
@@ -348,6 +365,8 @@ seeded v1 database; and a real upgrade of the Stage 1 install on a physical phon
 Version 2 contains the final rate-period columns directly.
 
 **Migration 2 → 3** is purely additive: it creates the two conversation tables and their index (SQL copied from the exported `3.json`) and touches no lending table, so every borrower, loan, repayment and ledger entry is preserved. It is covered by a migration test.
+
+**Migration 3 → 4** adds one column, `interest_configurations.interest_basis` (`TEXT NOT NULL DEFAULT 'REMAINING_PRINCIPAL'`), so existing loans behave exactly as before. It touches no loan, repayment or ledger row.
 
 **Idempotent creation.** Retrying a request must never duplicate money records: ledger entries carry a unique `idempotency_key`, loan creation takes a request id that becomes the loan id (repeating it returns the existing loan), a repayment can be created with a caller-supplied id, and `NewBorrower.id` (optional) makes borrower creation return the existing borrower instead of a second one. Assistant proposals reuse their own id for this, so confirming twice is harmless.
 
@@ -451,10 +470,12 @@ Decisions made while implementing (change here and in the tests if you disagree)
 16. **Every screen reads the engine.** The dashboard, analytics, ledger, loan and borrower screens, exports and the assistant all take their figures from `LoanBalanceCalculator` / `PortfolioCalculator`; with no loans the app shows true zeros and no sample data.
 17. **Portfolio totals** (`PortfolioCalculator.summarize`) count every loan except `DRAFT` and `CANCELLED` toward *lent* and *repaid*, and only open loans (`ACTIVE`, `MATURED`, `OVERDUE`) toward *outstanding*. *Interest collected* is the interest allocated to recorded repayments (`interestPaid`); *total accrued interest* is interest still owed plus interest already paid. A loan whose balance cannot be calculated is shown with its error and contributes zero rather than an invented figure.
 18. **AI output is never a source of figures.** The assistant may word an answer, but any wording containing an amount the engine did not produce is discarded and the engine's own sentence is shown.
+19. **Reminders are derived, never stored as money.** `CollectionScheduleCalculator` turns the live portfolio into overdue, due-today, due-soon and "collect interest" reminders for a date given by the caller (it reads no clock). It is a pure function of loans and settings; it records nothing in the ledger and changes no balance. Daily-rate loans get no periodic collect day, to avoid an alert every day.
+20. **Per-day, per-month and per-year interest** shown by the assistant is the engine's own difference between a loan's balance today and its balance one day, one month or one year later, summed over open loans and assuming no repayment. It follows each loan's real rate, day count and compounding; nothing is multiplied out by hand.
 
 ## 18. Test coverage
 
-**532 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing when this section was last updated). The 274 below cover the engine, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
+**571 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing when this section was last updated). The 274 below cover the engine, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
 
 | suite | tests | covers |
 |---|---|---|
@@ -468,14 +489,14 @@ Decisions made while implementing (change here and in the tests if you disagree)
 | `MoneyTest` / `SnapshotAndResultTest` / `MetadataCodecTest` | 21 / 8 / 9 | value object, event ordering & result helpers, ledger JSON |
 | `PortfolioCalculatorTest` | 24 | portfolio totals, status counting, borrower summaries, filters and search |
 
-The other 258 JVM tests cover the surrounding app rather than the engine: currency and amount formatting, theme, text-size and language preferences, navigation routes, credentials and PIN, the Gemini and Sarvam clients (against a mock server), intent parsing and validation, the assistant engine, and speech input and output.
+The other 297 JVM tests cover the surrounding app rather than the engine: currency and amount formatting, theme, text-size and language preferences, navigation routes, credentials and PIN, the Gemini and Sarvam clients (against a mock server), intent parsing and validation, the assistant engine, and speech input and output.
 
 The independent reference implementation is included as `tools/financial-oracle/oracle.py` so the expected values can be reproduced. I also mutation-tested the engine: switching `HALF_UP` to `DOWN`, shifting the 30E day count, or drifting the monthly boundary makes 11, 3 and 15 tests fail respectively.
 
-**On-device tests on real SQLite** (`./gradlew :app:connectedDebugAndroidTest`; run it on an emulator, never a phone holding real data, because Gradle uninstalls the app afterwards). The data-layer files alone (`LendingRepositoryTest`, `PortfolioAndWorkflowTest`, `MigrationAndPersistenceTest`) hold 82 test methods; the whole on-device suite defines 266, including ViewModel, assistant, storage, spreadsheet and Compose UI tests. The full suite was last run end to end at the Stage 4.1 milestone (251 tests, passing); it has grown since and has not been re-run in full for this update. The data-layer tests cover: borrower archival; foreign keys (raw SQL);
+**On-device tests on real SQLite** (`./gradlew :app:connectedDebugAndroidTest`; run it on an emulator, never a phone holding real data, because Gradle uninstalls the app afterwards). The data-layer files alone (`LendingRepositoryTest`, `PortfolioAndWorkflowTest`, `MigrationAndPersistenceTest`) hold 82 test methods; the whole on-device suite defines 282, including ViewModel, assistant, storage, spreadsheet and Compose UI tests. The full suite was last run end to end at the Stage 4.1 milestone (251 tests, passing); it has grown since and has not been re-run in full for this update. The data-layer tests cover: borrower archival; foreign keys (raw SQL);
 append-only ledger and repayment immutability triggers; atomic rollback on mid-operation failure; duplicate ids; reversal and replacement;
 settlement; maturity/overdue events written once; rate changes; adjustments; as-known-at reconstruction; compound loans end-to-end;
-migrations 1→2 and 2→3 (schema validation, data kept, triggers present, no destructive fallback); idempotent creation; and persistence after closing and reopening a file database.
+migrations 1→2, 2→3 and 3→4 (schema validation, data kept, triggers present, no destructive fallback); idempotent creation; and persistence after closing and reopening a file database.
 
 ## 19. Who uses the engine, and known limits
 
