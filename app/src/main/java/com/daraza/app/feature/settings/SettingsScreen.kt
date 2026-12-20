@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
@@ -48,6 +51,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.daraza.app.R
 import com.daraza.app.ai.provider.ProviderId
 import com.daraza.app.ai.provider.ProviderStatus
+import com.daraza.app.ai.local.LocalModelManager
+import com.daraza.app.ai.local.LocalModelProfile
+import com.daraza.app.ai.local.LocalModelState
 import com.daraza.app.core.common.LocalAppContainer
 import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
@@ -66,6 +72,7 @@ import com.daraza.app.ui.components.TextRow
 import com.daraza.app.ui.components.TintedCircleIcon
 import com.daraza.app.ui.components.ValueRow
 import com.daraza.app.ui.theme.DarazaTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsRoute(
@@ -87,6 +94,7 @@ fun SettingsRoute(
     val textSize by viewModel.textSize.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val notificationPrefs by viewModel.notificationPreferences.collectAsStateWithLifecycle()
+    val localModelStates by container.localModelManager.states.collectAsStateWithLifecycle()
     val appInfo = remember { AppInfo.current() }
     SettingsScreen(
         themeMode = themeMode,
@@ -107,6 +115,8 @@ fun SettingsRoute(
         onOpenImportExport = onOpenImportExport,
         onOpenNotifications = onOpenNotifications,
         backupService = container.backupService,
+        localModelManager = container.localModelManager,
+        localModelStates = localModelStates,
     )
 }
 
@@ -130,6 +140,8 @@ fun SettingsScreen(
     onOpenImportExport: () -> Unit = {},
     onOpenNotifications: () -> Unit = {},
     backupService: BackupService? = null,
+    localModelManager: LocalModelManager? = null,
+    localModelStates: Map<LocalModelProfile, LocalModelState> = emptyMap(),
 ) {
     val ext = DarazaTheme.colors
     LazyColumn(
@@ -286,6 +298,9 @@ fun SettingsScreen(
                         tag = "settings_pin",
                     )
                 }
+                if (localModelManager != null) {
+                    LocalAiDownloadCard(localModelManager, localModelStates)
+                }
             }
         }
 
@@ -403,6 +418,55 @@ private fun <T> DropdownPreferenceRow(
             }
         }
     }
+}
+
+@Composable
+private fun LocalAiDownloadCard(
+    manager: LocalModelManager,
+    states: Map<LocalModelProfile, LocalModelState>,
+) {
+    val scope = rememberCoroutineScope()
+    val ext = DarazaTheme.colors
+    Column(modifier = Modifier.padding(top = Spacing.sm)) {
+        Text("Local AI models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Optional GGUF models are downloaded only when you choose them and stored in Daraza's private app storage. They are not included in the APK.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = Spacing.xs),
+        )
+        DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
+            LocalModelProfile.entries.forEachIndexed { index, profile ->
+                if (index > 0) HorizontalDivider(color = ext.hairlineBorder)
+                val state = states[profile] ?: LocalModelState.NotInstalled
+                Column(modifier = Modifier.fillMaxWidth().padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(profile.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    Text("${profile.tier} • ${profile.minRamGb}GB+ RAM target • ${profile.approximateSize}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when (state) {
+                        LocalModelState.NotInstalled -> Button(onClick = { scope.launch { manager.download(profile) } }) { Text("Download") }
+                        is LocalModelState.Installed -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            Text("Installed (${formatBytes(state.bytes)})", color = ext.incomeText, modifier = Modifier.weight(1f))
+                            Button(onClick = { scope.launch { manager.delete(profile) } }) { Text("Delete") }
+                        }
+                        is LocalModelState.Downloading -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text(state.total?.let { "Downloading ${state.received * 100 / it}%" } ?: "Downloading…", modifier = Modifier.weight(1f))
+                            Button(onClick = manager::cancel) { Text("Cancel") }
+                        }
+                        is LocalModelState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = { scope.launch { manager.download(profile) } }) { Text("Retry") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / (1024.0 * 1024 * 1024))
+    else -> "%.0f MB".format(bytes / (1024.0 * 1024))
 }
 
 @Composable
