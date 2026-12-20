@@ -6,6 +6,8 @@ import com.daraza.app.ai.conversation.MessageKind
 import com.daraza.app.ai.provider.AiError
 import com.daraza.app.ai.provider.AiResult
 import com.daraza.app.ai.provider.AudioResult
+import com.daraza.app.ai.provider.ChatProvider
+import com.daraza.app.ai.provider.InMemoryAiProviderSettings
 import com.daraza.app.ai.provider.ProviderId
 import com.daraza.app.domain.error.getOrThrow
 import com.daraza.app.domain.model.NewBorrower
@@ -35,7 +37,11 @@ class AssistantFlowTest : ViewModelTestBase() {
 
     @Before fun aiSetUp() {
         t = TestAiFactory.build(context, db, repos, clock, today)
-        run { t.services.saveKey(ProviderId.GEMINI, geminiKey); t.services.saveKey(ProviderId.SARVAM, "sarvam-key-0123456789") }
+        run {
+            t.services.settings.setChatProvider(ChatProvider.GEMINI)
+            t.services.saveKey(ProviderId.GEMINI, geminiKey)
+            t.services.saveKey(ProviderId.SARVAM, "sarvam-key-0123456789")
+        }
     }
 
     private fun vm() = track(AssistantViewModel(t.services))
@@ -48,6 +54,15 @@ class AssistantFlowTest : ViewModelTestBase() {
     private fun repayJson(name: String, amount: Int) = """{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"$name","amount":$amount}}"""
 
     private fun ledgerCounts() = listOf("borrowers", "loans", "repayments", "financial_transactions", "interest_configurations").map { count(it) }
+
+    @Test fun freshDefaultProviderIsLocalAndNeedsLoadedModelUntilSwitched() {
+        val localDefault = TestAiFactory.build(context, db, repos, clock, today)
+        assertEquals(ChatProvider.LOCAL, run { localDefault.services.settings.current() }.chatProvider)
+        val freshVm = track(AssistantViewModel(localDefault.services))
+        val s = freshVm.await { it.chatProvider == ChatProvider.LOCAL }
+        assertFalse(s.assistantReady)
+        assertNotNull(s.recommendedLocalModel)
+    }
 
     // ---------------------------------------------------------------- creating a loan
 

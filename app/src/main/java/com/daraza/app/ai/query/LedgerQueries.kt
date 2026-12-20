@@ -30,6 +30,8 @@ sealed interface LedgerQuery {
     data class BorrowerDetails(val borrowerId: String) : LedgerQuery
     data class LoanDetails(val borrowerId: String) : LedgerQuery
     data object Overdue : LedgerQuery
+    /** "How much interest am I getting per day / month / year?": the run-rate of the open loans from today, if nothing is repaid. */
+    data class InterestRate(val unit: InterestUnit, val borrowerId: String? = null, val borrowerIds: List<String> = emptyList()) : LedgerQuery
     data class Interest(val period: TimePeriod, val borrowerId: String? = null, val asOfDate: LocalDate? = null, val borrowerIds: List<String> = emptyList()) : LedgerQuery
     data class Monthly(val month: YearMonth) : LedgerQuery
     data class RepaymentHistory(val borrowerId: String) : LedgerQuery
@@ -41,6 +43,9 @@ sealed interface LedgerQuery {
         val principalBasis: InterestPrincipalBasis = InterestPrincipalBasis.REMAINING_PRINCIPAL,
     ) : LedgerQuery
 }
+
+/** The time unit of a run-rate question. */
+enum class InterestUnit { DAY, MONTH, YEAR }
 
 data class AnswerLine(val label: String, val value: String)
 
@@ -218,6 +223,7 @@ class LedgerQueryService(
             }
 
             is LedgerQuery.Interest -> interest(query.period, view, query.borrowerId, query.borrowerIds, query.asOfDate, hi)
+            is LedgerQuery.InterestRate -> interestRate(query.unit, view, query.borrowerId, query.borrowerIds, hi)
             is LedgerQuery.Monthly -> monthly(query.month, view.loans, hi)
 
             is LedgerQuery.RepaymentHistory -> {
@@ -504,6 +510,60 @@ class LedgerQueryService(
             is DomainResult.Success -> r.value.totalInterest + r.value.interestPaid
             is DomainResult.Failure -> Money.ZERO
         }
+    }
+
+    /**
+     * Interest the open loans earn per day, month and year starting today, assuming nothing is repaid. Every figure is the engine's
+     * own difference between two balances (today and one unit later), so it follows each loan's real rate, day count and compounding.
+     */
+    private suspend fun interestRate(
+        unit: InterestUnit,
+        view: com.daraza.app.domain.model.PortfolioView,
+        borrowerId: String?,
+        borrowerIds: List<String>,
+        hi: Boolean,
+    ): QueryAnswer {
+        val scope = resolveScope(view, borrowerId, borrowerIds)
+        if (scope == QueryScope.NotFound) return notFound(hi)
+        val single = (scope as? QueryScope.Single)?.borrower
+        val multi = (scope as? QueryScope.Multi)?.borrowers
+        val whoName = single?.borrower?.name ?: multi?.let { joinNames(it, hi) }
+        val loans = when (scope) {
+            QueryScope.All -> view.loans
+            is QueryScope.Single -> scope.borrower.loans
+            is QueryScope.Multi -> scope.borrowers.flatMap { it.loans }
+            QueryScope.NotFound -> emptyList()
+        }.filter { it.isOpen }
+        val title = AiStrings.tr(hi, "Interest you are earning", "आप जो ब्याज कमा रहे हैं")
+        if (loans.isEmpty()) {
+            val none = if (whoName == null) AiStrings.tr(hi, "You have no open loans earning interest right now.", "अभी आपका कोई सक्रिय लोन ब्याज नहीं कमा रहा।")
+            else AiStrings.tr(hi, "$whoName has no open loans earning interest right now.", "$whoName का कोई सक्रिय लोन अभी ब्याज नहीं कमा रहा।")
+            return answer(title, none, Builder())
+        }
+        val today = ledger.today
+        var day = Money.ZERO; var month = Money.ZERO; var year = Money.ZERO
+        for (l in loans) {
+            val start = (ledger.balanceOn(l.loan.id, today) as? DomainResult.Success)?.value ?: continue
+            suspend fun earnedBy(date: LocalDate): Money =
+                (ledger.balanceOn(l.loan.id, date) as? DomainResult.Success)?.value?.let { (it.totalInterest + it.interestPaid) - (start.totalInterest + start.interestPaid) } ?: Money.ZERO
+            day += earnedBy(today.plusDays(1)); month += earnedBy(today.plusMonths(1)); year += earnedBy(today.plusYears(1))
+        }
+        val b = Builder()
+        b.money(AiStrings.tr(hi, "Per day", "प्रति दिन"), day)
+        b.money(AiStrings.tr(hi, "Per month", "प्रति माह"), month)
+        b.money(AiStrings.tr(hi, "Per year", "प्रति वर्ष"), year)
+        b.text(AiStrings.tr(hi, "Open loans counted", "गिने गए सक्रिय लोन"), loans.size.toString())
+        val asked = when (unit) { InterestUnit.DAY -> day; InterestUnit.MONTH -> month; InterestUnit.YEAR -> year }
+        val unitEn = when (unit) { InterestUnit.DAY -> "per day"; InterestUnit.MONTH -> "per month"; InterestUnit.YEAR -> "per year" }
+        val unitHi = when (unit) { InterestUnit.DAY -> "प्रति दिन"; InterestUnit.MONTH -> "प्रति माह"; InterestUnit.YEAR -> "प्रति वर्ष" }
+        val from = whoName?.let { " from $it" }.orEmpty()
+        val fromHi = whoName?.let { " $it से" }.orEmpty()
+        val summary = AiStrings.tr(
+            hi,
+            "Your open loans$from earn about ${asked.formatInr()} $unitEn in interest, as of today and if nothing is repaid.",
+            "आपके सक्रिय लोन$fromHi आज की स्थिति में, बिना किसी भुगतान के, लगभग ${asked.formatInr()} $unitHi ब्याज कमा रहे हैं।",
+        )
+        return answer(title, summary, b, loanId = loans.singleOrNull()?.loan?.id, extraFacts = "Assumes no repayments. Asked for: $unitEn.")
     }
 
     private suspend fun interest(

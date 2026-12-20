@@ -29,7 +29,10 @@ import com.daraza.app.ai.provider.AiResult
 import com.daraza.app.ai.provider.AiSettings
 import com.daraza.app.ai.provider.ChatRole
 import com.daraza.app.ai.provider.ChatProvider
+import com.daraza.app.ai.local.LocalCapabilityIssue
 import com.daraza.app.ai.local.LocalInferenceState
+import com.daraza.app.ai.local.LocalModelProfile
+import com.daraza.app.ai.local.LocalModelRecommendation
 import com.daraza.app.ai.provider.ProviderId
 import com.daraza.app.ai.provider.ProviderStatus
 import com.daraza.app.ai.query.AnswerLine
@@ -115,10 +118,14 @@ data class AssistantUiState(
     /** The text exactly as it was recognised. If the user edits the box, this stays available to restore. */
     val heardText: String? = null,
     val voiceInfo: VoiceInfo? = null,
-    val chatProvider: ChatProvider = ChatProvider.GEMINI,
+    val chatProvider: ChatProvider = ChatProvider.LOCAL,
     val geminiReady: Boolean = false,
     val localReady: Boolean = false,
     val sarvamReady: Boolean = false,
+    val recommendedLocalModel: LocalModelProfile? = LocalModelProfile.QWEN_600M,
+    val deviceRamGb: Int = 0,
+    val localModelSupported: Boolean = true,
+    val localUnavailableIssue: LocalCapabilityIssue? = null,
     val voiceInputEnabled: Boolean = true,
     val spokenResponses: Boolean = false,
     val speakingMessageId: String? = null,
@@ -201,6 +208,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
     }
 
     private val localInferenceState = ai.localInferenceEngine?.state ?: flowOf(LocalInferenceState.Uninitialized)
+    private val localRecommendation: LocalModelRecommendation? = ai.localInferenceEngine?.recommendation()
 
     /** Settings, keys, local inference state and the microphone, combined into what the screen needs. */
     private val capabilities = combine(ai.settings.settings, ai.credentials.observePresent(), localInferenceState) { s, present, localState ->
@@ -256,7 +264,12 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             messages = shown, hasOlder = older, input = l.input, phase = phase,
             recordingMillis = speech.elapsedMillis, recordingLevel = speech.level, partialText = speech.partial, voiceProvider = speech.provider,
             detectedLanguage = speech.detectedLanguage, heardText = l.heard, voiceInfo = l.info,
-            checkingTranscript = l.checking, chatProvider = settings.chatProvider, geminiReady = gemini, localReady = localReady, sarvamReady = sarvam, voiceInputEnabled = settings.voice.voiceInputEnabled,
+            checkingTranscript = l.checking, chatProvider = settings.chatProvider, geminiReady = gemini, localReady = localReady, sarvamReady = sarvam,
+            recommendedLocalModel = if (localRecommendation != null) localRecommendation.recommendedProfile else LocalModelProfile.QWEN_600M,
+            deviceRamGb = localRecommendation?.capability?.effectiveRamGb ?: 0,
+            localModelSupported = localRecommendation?.supportsLocalInference ?: true,
+            localUnavailableIssue = localRecommendation?.issue,
+            voiceInputEnabled = settings.voice.voiceInputEnabled,
             spokenResponses = settings.voice.spokenResponses, speakingMessageId = l.speakingId, recordingNotice = l.notice, speechNote = l.speechNote,
             hasConversation = l.conversationId != null,
             lastUserMessage = lastUserMessage,

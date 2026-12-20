@@ -5,6 +5,8 @@ import com.daraza.app.ai.action.IntentValidator
 import com.daraza.app.ai.action.ProposedAction
 import com.daraza.app.ai.action.Understanding
 import com.daraza.app.ai.intent.IntentParser
+import com.daraza.app.ai.intent.IntentType
+import com.daraza.app.ai.intent.KeywordIntent
 import com.daraza.app.ai.intent.IntentSchema
 import com.daraza.app.ai.intent.Interpretation
 import com.daraza.app.ai.intent.ParseOutcome
@@ -64,15 +66,23 @@ class AssistantEngine(
                 AiChatMessage(ChatRole.USER, "That was not valid JSON for the required schema. Reply again with ONLY the JSON object.")
             parsed = interpret(repair, options)
         }
+        val userTurns = recent.filter { it.role == ChatRole.USER }
+        val latest = userTurns.lastOrNull()?.text.orEmpty()
+        val prior = userTurns.dropLast(1).lastOrNull()?.text.orEmpty()
+        val priorConversation = recent.dropLast(1).asReversed().map { it.text }
         return when (parsed) {
             is Step.Failed -> EngineResult.Failed(parsed.error)
-            is Step.Malformed -> EngineResult.Failed(AiError.InvalidResponse)
+            // The model answered twice with unusable output. A plain read-only question is still understood from its own words;
+            // anything else (above all, anything that would change data) fails honestly instead of being guessed.
+            is Step.Malformed -> KeywordIntent.interpret(latest)
+                ?.let { resolve(it, latest, prior, priorConversation, pendingProposal) }
+                ?: EngineResult.Failed(AiError.InvalidResponse)
             is Step.Ok -> {
-                val userTurns = recent.filter { it.role == ChatRole.USER }
-                val latest = userTurns.lastOrNull()?.text.orEmpty()
-                val prior = userTurns.dropLast(1).lastOrNull()?.text.orEmpty()
-                val priorConversation = recent.dropLast(1).asReversed().map { it.text }
-                resolve(parsed.interpretation, latest, prior, priorConversation, pendingProposal)
+                var interpretation = parsed.interpretation
+                if (interpretation.intent == IntentType.UNKNOWN_INTENT && pendingProposal == null) {
+                    KeywordIntent.interpret(latest)?.let { interpretation = it }
+                }
+                resolve(interpretation, latest, prior, priorConversation, pendingProposal)
             }
         }
     }

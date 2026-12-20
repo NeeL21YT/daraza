@@ -6,6 +6,7 @@ import com.daraza.app.ai.intent.Interpretation
 import com.daraza.app.ai.intent.IntentType
 import com.daraza.app.ai.intent.QueryFocus
 import com.daraza.app.ai.intent.TimePeriod
+import com.daraza.app.ai.query.InterestUnit
 import com.daraza.app.ai.query.LedgerQuery
 import com.daraza.app.ai.query.rateLabel
 import com.daraza.app.domain.IdGenerator
@@ -65,7 +66,7 @@ class IntentValidator(
 ) {
 
     suspend fun validate(
-        i: Interpretation,
+        interpretation: Interpretation,
         userText: String = "",
         priorUserText: String = "",
         priorConversation: List<String> = emptyList(),
@@ -73,6 +74,8 @@ class IntentValidator(
         fromChoice: Boolean = false,
     ): Understanding {
         val hi = isHindi()
+        // A model (especially a small local one) may copy a name from its own examples. A name nobody said is never trusted.
+        val i = if (fromChoice) interpretation else dropInventedName(interpretation, userText, priorConversation.ifEmpty { listOf(priorUserText) })
         val e = i.entities
         if ("currency" in e.invalidFields) {
             return Understanding.Reject(AiStrings.tr(hi, "Daraza keeps records in Indian rupees (₹) only.", "Daraza केवल भारतीय रुपये (₹) में हिसाब रखता है।"))
@@ -90,6 +93,14 @@ class IntentValidator(
             i.intent != IntentType.ADD_BORROWER
         ) {
             return createLoanWithContext(i, activeUserText, recentTurns, pendingProposal, hi)
+        }
+        if (!fromChoice && activeUserText.isNotBlank() && !i.intent.changesData && i.intent != IntentType.SIMULATE_REPAYMENT &&
+            !looksLikeCreateLoanStatement(activeUserText) && !hasNewLoanCue(activeUserText) && !looksLikeEditRequest(activeUserText) &&
+            !looksLikeHypotheticalRepayment(activeUserText)
+        ) {
+            interestRateUnit(activeUserText, activePriorUserText)?.let { unit ->
+                return interestRateQuery(i, unit, activeUserText, activePriorUserText, hi)
+            }
         }
         val priorWhatIf = !fromChoice && isContinuingWhatIfConversation(activeUserText, recentTurns)
         if (!fromChoice &&
@@ -223,6 +234,54 @@ class IntentValidator(
         data object Portfolio : QueryTarget
         data class Single(val interpretation: Interpretation) : QueryTarget
         data class Multiple(val borrowerIds: List<String>) : QueryTarget
+    }
+
+    /** True when [name] (as a model wrote it) was actually said in [text], allowing spelling variants. */
+    private fun nameAppearsIn(text: String, name: String): Boolean {
+        if (text.isBlank()) return false
+        if (NameMatcher.mentionsBorrower(text, name)) return true
+        val words = NameMatcher.normalize(text).split(' ').filter { it.isNotBlank() }
+        return NameMatcher.normalize(name).split(' ').filter { it.length >= 3 }.any { nw ->
+            nw in words || (nw.length >= 4 && words.any { w -> w.length >= 4 && NameMatcher.phoneticKey(w) == NameMatcher.phoneticKey(nw) })
+        }
+    }
+
+    /**
+     * Removes a borrower name the model made up. Kept when the user (or the conversation) said it, or when it is a real borrower
+     * in the ledger. Skipped for Devanagari input, where a Latin spelling cannot be checked against the text. Dropping it only
+     * makes Daraza ask who is meant; it never guesses.
+     */
+    private suspend fun dropInventedName(i: Interpretation, userText: String, conversation: List<String>): Interpretation {
+        val name = i.entities.borrowerName?.trim()?.takeIf { it.isNotEmpty() } ?: return i
+        if (i.resolvedBorrowerId != null || userText.isBlank()) return i
+        val heard = (listOf(userText) + conversation).filter { it.isNotBlank() }
+        if (heard.any { t -> t.any { it in '\u0900'..'\u097F' } }) return i
+        if (heard.any { nameAppearsIn(it, name) }) return i
+        val inLedger = ledger.portfolio().borrowers.any { b ->
+            !b.borrower.isArchived && (NameMatcher.normalize(b.borrower.name) == NameMatcher.normalize(name) || NameMatcher.mentionsBorrower(name, b.borrower.name))
+        }
+        return if (inLedger) i else i.copy(entities = i.entities.copy(borrowerName = null))
+    }
+
+    /** "Per day / per month / per year" asked about interest earned, in English, Hinglish or Hindi. Null when it is not that question. */
+    private fun interestRateUnit(text: String, priorText: String): InterestUnit? {
+        val unit = rateUnitIn(text) ?: return null
+        // "what is the interest RATE per month" asks for the rate itself, not for the earnings.
+        if (RATE_WORD.containsMatchIn(text) || RATE_WORD_HINDI.any { text.contains(it) }) return null
+        val interestish = looksLikeInterestQuery(text) || looksLikeEarningQuery(text)
+        val shortFollowUp = priorText.isNotBlank() && text.trim().split(Regex("\\s+")).size <= 8 &&
+            (looksLikeInterestQuery(priorText) || looksLikeEarningQuery(priorText))
+        return unit.takeIf { interestish || shortFollowUp }
+    }
+
+    private suspend fun interestRateQuery(i: Interpretation, unit: InterestUnit, userText: String, priorUserText: String, hi: Boolean): Understanding {
+        val carry = looksLikeFollowUpQuery(userText, priorUserText) ||
+            (userText.trim().split(Regex("\\s+")).size <= 8 && !hasAllLoansCue(userText) && !looksLikePortfolioQuery(userText))
+        return when (val target = resolveQueryScope(i, userText, priorUserText, allowCarryover = carry)) {
+            is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.InterestRate(unit, null, target.borrowerIds))
+            is QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { Understanding.Query(LedgerQuery.InterestRate(unit, it.borrower.id)) }
+            QueryTarget.Portfolio -> Understanding.Query(LedgerQuery.InterestRate(unit))
+        }
     }
 
     private suspend fun interestSummaryQuery(i: Interpretation, userText: String, priorUserText: String, hi: Boolean): Understanding {
@@ -2869,6 +2928,34 @@ class IntentValidator(
             "दिसंबर" -> 12
             else -> null
         }
+
+        private val RATE_DAY = Regex("""\b(per\s*day|a\s*day|each\s*day|every\s*day|daily|per\s*din|har\s*din|din\s*(ka|ki|me|mein)|roz|rozana|rojana|prati\s*din)\b""", RegexOption.IGNORE_CASE)
+        private val RATE_MONTH = Regex("""\b(per\s*month|a\s*month|each\s*month|every\s*month|monthly|har\s*(mahine|mahina|maheene|mahin)|(mahine|mahina|maheene)\s*(ka|ki)|prati\s*maah?)\b""", RegexOption.IGNORE_CASE)
+        private val RATE_YEAR = Regex("""\b(per\s*year|a\s*year|each\s*year|every\s*year|yearly|annual|annually|per\s*annum|har\s*(saal|sal|varsh)|(saal|sal)\s*(ka|ki)|saalana|salana)\b""", RegexOption.IGNORE_CASE)
+        private val RATE_DAY_HINDI = listOf("प्रति दिन", "प्रतिदिन", "हर दिन", "रोज़", "रोजाना", "रोज", "दैनिक", "दिन का", "दिन की")
+        private val RATE_MONTH_HINDI = listOf("प्रति माह", "हर महीने", "हर माह", "मासिक", "महीने का", "महीने की")
+        private val RATE_YEAR_HINDI = listOf("प्रति वर्ष", "हर साल", "सालाना", "वार्षिक", "साल का", "साल की")
+        private val RATE_WORD = Regex("""(\b(rate|percent|percentage|dar)\b|%)""", RegexOption.IGNORE_CASE)
+        private val RATE_WORD_HINDI = listOf("दर", "प्रतिशत")
+        private val EARNING_CUE = Regex("""\b(getting|earn|earning|earned|earnings|income|kamai|kama\w*|milega|milta|milti|mil\s*raha|mil\s*rahi|receive|receiving|make|making)\b""", RegexOption.IGNORE_CASE)
+        private val EARNING_HINDI = listOf("कमा", "कमाई", "आमदनी", "मिल रहा", "मिल रही", "मिलेगा", "मिलता")
+
+        /** Picks the unit mentioned first, so "per day ... per year" answers the first. */
+        private fun rateUnitIn(text: String): InterestUnit? {
+            if (text.isBlank()) return null
+            val hits = buildList {
+                RATE_DAY.find(text)?.let { add(it.range.first to InterestUnit.DAY) }
+                RATE_MONTH.find(text)?.let { add(it.range.first to InterestUnit.MONTH) }
+                RATE_YEAR.find(text)?.let { add(it.range.first to InterestUnit.YEAR) }
+                RATE_DAY_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.DAY) }
+                RATE_MONTH_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.MONTH) }
+                RATE_YEAR_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.YEAR) }
+            }
+            return hits.minByOrNull { it.first }?.second
+        }
+
+        private fun looksLikeEarningQuery(text: String): Boolean =
+            text.isNotBlank() && (EARNING_CUE.containsMatchIn(text) || EARNING_HINDI.any { text.contains(it) })
 
         private fun hasNewLoanCue(text: String): Boolean =
             text.isNotBlank() && (NEW_LOAN_CUE.containsMatchIn(text) || NEW_LOAN_HINDI.any { text.contains(it) })

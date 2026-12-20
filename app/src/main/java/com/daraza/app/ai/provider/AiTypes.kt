@@ -10,7 +10,7 @@ enum class ProviderId(val displayName: String) {
 }
 
 /** Providers that can handle assistant chat. Sarvam remains a speech-only integration. */
-enum class ChatProvider { GEMINI, LOCAL }
+enum class ChatProvider { LOCAL, GEMINI }
 
 /** What the user sees for a provider. [CONNECTED] is only ever set by a successful connection test, never by saving a key. */
 enum class ProviderStatus { NOT_CONFIGURED, CONFIGURED, CONNECTED, CONNECTION_FAILED, INVALID_KEY, TEMPORARILY_UNAVAILABLE, KEY_UNRECOVERABLE }

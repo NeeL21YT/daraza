@@ -1,0 +1,152 @@
+package com.daraza.app.ai
+
+import com.daraza.app.ai.action.IntentValidator
+import com.daraza.app.ai.intent.IntentType
+import com.daraza.app.ai.intent.KeywordIntent
+import com.daraza.app.ai.provider.AiChatMessage
+import com.daraza.app.ai.provider.AiProviderSettings
+import com.daraza.app.ai.provider.AiSettings
+import com.daraza.app.ai.provider.ChatProvider
+import com.daraza.app.ai.provider.ChatRole
+import com.daraza.app.ai.provider.ConversationProvider
+import com.daraza.app.ai.provider.InMemoryAiProviderSettings
+import com.daraza.app.ai.query.LedgerQueryService
+import com.daraza.app.domain.error.DomainResult
+import com.daraza.app.domain.model.InterestRatePeriod
+import com.daraza.app.domain.model.Money
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * The assistant must stay useful whatever model sits behind it: Gemini, or a small on-device model that copies example names,
+ * forgets who was just discussed, or returns broken JSON. These tests replay those failures.
+ */
+class AssistantRobustnessTest {
+    private val ledger = FakeLedger()
+    private val settings: AiProviderSettings = InMemoryAiProviderSettings(AiSettings(chatProvider = ChatProvider.GEMINI))
+
+    @Before fun seed() {
+        ledger.borrower("b-lx", "Laxmi"); ledger.borrower("b-am", "Amit Roy")
+        ledger.loan("l-lx", "b-lx", 1_000, lending = "2027-02-01", rate = "1", period = InterestRatePeriod.DAILY)
+        ledger.loan("l-am", "b-am", 2_000, lending = "2027-02-10")
+    }
+
+    private fun engine(provider: ConversationProvider) =
+        AssistantEngine(provider, IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today })
+
+    private fun user(t: String) = AiChatMessage(ChatRole.USER, t)
+    private fun bot(t: String) = AiChatMessage(ChatRole.MODEL, t)
+
+    /** Interest an open loan earns in the window [today, date], from the engine itself. */
+    private suspend fun earned(loanId: String, date: java.time.LocalDate): Money {
+        suspend fun total(d: java.time.LocalDate) = (ledger.balanceOn(loanId, d) as DomainResult.Success).value.let { it.totalInterest + it.interestPaid }
+        return total(date) - total(ledger.today)
+    }
+
+    private fun EngineResult.answer() = this as EngineResult.Answer
+    private fun EngineResult.Answer.line(label: String) = lines.first { it.label == label }.value
+
+    // ------------------------------------------------------------------ the reported conversation
+
+    @Test fun `interest per day is answered as a daily figure, not interest accrued so far`() = runTest {
+        val provider = ScriptedProvider(text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Laxmi"}}"""))
+        val r = engine(provider).handle(listOf(user("how much I'm getting interest rupees per day from Laxmi"))).answer()
+        val perDay = com.daraza.app.util.CurrencyFormatter.formatInr(earned("l-lx", ledger.today.plusDays(1)).paise)
+        assertEquals(perDay, r.line("Per day"))
+        assertTrue(r.text.contains("Laxmi")); assertTrue(r.text.contains(perDay)); assertTrue(r.text.contains("per day"))
+    }
+
+    @Test fun `a follow-up that names nobody keeps the borrower just discussed even if the model invents a name`() = runTest {
+        // The model copied the placeholder name "Asha" from its examples. Nobody said it, and it is not in the ledger.
+        val provider = ScriptedProvider(text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Asha"}}"""))
+        val history = listOf(
+            user("how much I'm getting interest rupees per day from Laxmi"),
+            bot("About ₹10.00 per day."),
+            user("per month how much I'm getting?"),
+        )
+        val r = engine(provider).handle(history).answer()
+        val perMonth = com.daraza.app.util.CurrencyFormatter.formatInr(earned("l-lx", ledger.today.plusMonths(1)).paise)
+        assertEquals(perMonth, r.line("Per month"))
+        assertTrue(r.text.contains("Laxmi")); assertFalse(r.text.contains("Asha")); assertTrue(r.text.contains("per month"))
+    }
+
+    @Test fun `a model that returns no name at all works the same`() = runTest {
+        val provider = ScriptedProvider(text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":null}}"""))
+        val history = listOf(user("interest per day from Laxmi"), bot("About ₹10.00 per day."), user("per year?"))
+        val r = engine(provider).handle(history).answer()
+        assertTrue(r.text.contains("Laxmi")); assertTrue(r.text.contains("per year"))
+    }
+
+    // ------------------------------------------------------------------ phrasing and languages
+
+    @Test fun `hinglish and hindi per-unit questions are understood even when the model says unknown`() = runTest {
+        val unknown = """{"intent":"UNKNOWN_INTENT","entities":{}}"""
+        val roz = engine(ScriptedProvider(text(unknown))).handle(listOf(user("Laxmi se roz ka kitna byaaj milta hai"))).answer()
+        assertTrue(roz.text.contains("Laxmi")); assertTrue(roz.text.contains("per day"))
+        val mahina = engine(ScriptedProvider(text(unknown))).handle(listOf(user("लक्ष्मी से हर महीने कितना ब्याज मिलेगा"))).answer()
+        assertTrue(mahina.text.contains("per month"))
+    }
+
+    @Test fun `without a name the answer covers every open loan`() = runTest {
+        val provider = ScriptedProvider(text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":null}}"""))
+        val r = engine(provider).handle(listOf(user("how much interest do I earn per month in total"))).answer()
+        val expected = earned("l-lx", ledger.today.plusMonths(1)) + earned("l-am", ledger.today.plusMonths(1))
+        assertEquals(com.daraza.app.util.CurrencyFormatter.formatInr(expected.paise), r.line("Per month"))
+        assertFalse(r.text.contains(" from "))
+    }
+
+    @Test fun `asking for the interest RATE is not mistaken for asking for earnings`() = runTest {
+        val provider = ScriptedProvider(text("""{"intent":"GET_LOAN_DETAILS","entities":{"borrower_name":"Laxmi"}}"""))
+        val r = engine(provider).handle(listOf(user("what is the interest rate per month on Laxmi's loan"))).answer()
+        assertTrue(r.lines.none { it.label == "Per day" })
+    }
+
+    // ------------------------------------------------------------------ invented names never reach money records
+
+    @Test fun `an invented name can never become a loan proposal`() = runTest {
+        val provider = ScriptedProvider(text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Asha","principal":500000,"interest_rate":"2","interest_period":"MONTHLY"}}"""))
+        val r = engine(provider).handle(listOf(user("lend 5000 at 2% per month")))
+        assertFalse("a name nobody said must not produce a proposal: $r", r is EngineResult.Proposal)
+    }
+
+    @Test fun `a name the user really said is kept even when it is new`() = runTest {
+        val provider = ScriptedProvider(text("""{"intent":"ADD_BORROWER","entities":{"borrower_name":"Meena"}}"""))
+        val r = engine(provider).handle(listOf(user("add a borrower Meena")))
+        assertTrue("$r", r is EngineResult.Proposal)
+    }
+
+    // ------------------------------------------------------------------ weak or broken models
+
+    @Test fun `broken output twice still answers a plain read-only question`() = runTest {
+        val provider = ScriptedProvider(text("Sorry, I cannot help with that."), text("{not json"))
+        val r = engine(provider).handle(listOf(user("how much does Amit owe me"))).answer()
+        assertTrue(r.text.contains("Amit"))
+    }
+
+    @Test fun `broken output never turns into a change to the ledger`() = runTest {
+        val provider = ScriptedProvider(text("nonsense"), text("still nonsense"))
+        val r = engine(provider).handle(listOf(user("Ravi ko 5000 diye")))
+        assertTrue("$r", r is EngineResult.Failed)
+    }
+
+    @Test fun `keyword fallback only ever returns read-only intents`() {
+        val phrases = listOf(
+            "who owes me the most", "show overdue loans", "total lent", "interest from Laxmi", "kitna baaki hai", "repayment history of Amit",
+            "सबसे ज़्यादा किस पर बकाया है", "ब्याज कितना हुआ", "अतिदेय लोन दिखाओ",
+        )
+        phrases.forEach { p ->
+            val i = KeywordIntent.interpret(p)
+            assertNotNull("'$p' should be understood", i)
+            assertFalse("'$p' must stay read-only", i!!.intent.changesData)
+            assertTrue(i.intent == IntentType.UNKNOWN_INTENT || i.intent.isQuery)
+        }
+        assertNull(KeywordIntent.interpret("hello there"))
+        assertNull(KeywordIntent.interpret("   "))
+    }
+}

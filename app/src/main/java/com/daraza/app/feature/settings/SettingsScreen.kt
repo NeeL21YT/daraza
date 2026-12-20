@@ -55,6 +55,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.daraza.app.R
 import com.daraza.app.ai.provider.ProviderId
 import com.daraza.app.ai.provider.ProviderStatus
+import com.daraza.app.ai.local.LocalCapabilityIssue
+import com.daraza.app.ai.local.LocalInferenceCapability
 import com.daraza.app.ai.local.LocalModelManager
 import com.daraza.app.ai.local.LocalModelProfile
 import com.daraza.app.ai.local.LocalModelState
@@ -75,6 +77,7 @@ import com.daraza.app.feature.notifications.reminderHourLabelRes
 import com.daraza.app.ui.components.DarazaCard
 import com.daraza.app.ui.components.PillSegmentedTabs
 import com.daraza.app.ui.components.SectionHeader
+import com.daraza.app.ui.components.StatusBadgePill
 import com.daraza.app.ui.components.TextRow
 import com.daraza.app.ui.components.TintedCircleIcon
 import com.daraza.app.ui.components.ValueRow
@@ -103,7 +106,7 @@ fun SettingsRoute(
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val notificationPrefs by viewModel.notificationPreferences.collectAsStateWithLifecycle()
     val localModelStates by container.localModelManager.states.collectAsStateWithLifecycle()
-    val chatProvider by container.ai.settings.settings.map { it.chatProvider }.collectAsStateWithLifecycle(initialValue = ChatProvider.GEMINI)
+    val chatProvider by container.ai.settings.settings.map { it.chatProvider }.collectAsStateWithLifecycle(initialValue = ChatProvider.LOCAL)
     val settingsScope = rememberCoroutineScope()
     val appInfo = remember { AppInfo.current() }
     SettingsScreen(
@@ -157,7 +160,7 @@ fun SettingsScreen(
     localModelManager: LocalModelManager? = null,
     localModelStates: Map<LocalModelProfile, LocalModelState> = emptyMap(),
     localInferenceEngine: LocalInferenceEngine? = null,
-    chatProvider: ChatProvider = ChatProvider.GEMINI,
+    chatProvider: ChatProvider = ChatProvider.LOCAL,
     geminiReady: Boolean = false,
     onChatProviderSelected: (ChatProvider) -> Unit = {},
 ) {
@@ -453,6 +456,7 @@ private fun LocalAiDownloadCard(
         ?: remember { mutableStateOf<LocalInferenceState>(LocalInferenceState.Uninitialized) }
     val localReady = inferenceState is LocalInferenceState.Ready
     val modelBusy = inferenceState is LocalInferenceState.Loading || inferenceState is LocalInferenceState.Unloading || inferenceState is LocalInferenceState.Generating
+    val recommendation = remember(inferenceEngine) { inferenceEngine?.recommendation() }
 
     Column(modifier = Modifier.padding(top = Spacing.sm)) {
         Text(stringResource(R.string.ai_local_models_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -468,6 +472,14 @@ private fun LocalAiDownloadCard(
             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(vertical = Spacing.xs),
         ) {
             ChatProviderChoiceButton(
+                label = stringResource(R.string.asst_provider_local),
+                selected = chatProvider == ChatProvider.LOCAL,
+                enabled = true,
+                tag = "chat_provider_local",
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = { onChatProviderSelected(ChatProvider.LOCAL) },
+            )
+            ChatProviderChoiceButton(
                 label = stringResource(R.string.asst_provider_gemini),
                 selected = chatProvider == ChatProvider.GEMINI,
                 enabled = true,
@@ -475,18 +487,10 @@ private fun LocalAiDownloadCard(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 onClick = { onChatProviderSelected(ChatProvider.GEMINI) },
             )
-            ChatProviderChoiceButton(
-                label = stringResource(R.string.asst_provider_local),
-                selected = chatProvider == ChatProvider.LOCAL,
-                enabled = localReady,
-                tag = "chat_provider_local",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                onClick = { onChatProviderSelected(ChatProvider.LOCAL) },
-            )
         }
         val hintRes = when {
             chatProvider == ChatProvider.LOCAL && localReady -> R.string.ai_chat_provider_local_hint
-            !localReady -> R.string.ai_chat_provider_local_need_model
+            chatProvider == ChatProvider.LOCAL -> R.string.ai_chat_provider_local_need_model
             else -> R.string.ai_chat_provider_gemini_hint
         }
         Text(
@@ -495,6 +499,25 @@ private fun LocalAiDownloadCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = Spacing.xs),
         )
+        recommendation?.let { rec ->
+            val summaryText = if (rec.supportsLocalInference && rec.recommendedProfile != null) {
+                val rp = rec.recommendedProfile
+                if (rec.capability.effectiveRamGb > 0) {
+                    stringResource(R.string.ai_local_device_summary_ram, rec.capability.effectiveRamGb, rec.capability.cpuCores, rp.title, rp.tier)
+                } else {
+                    stringResource(R.string.ai_local_device_summary_generic, rp.title, rp.tier)
+                }
+            } else {
+                stringResource(R.string.ai_local_device_unsupported_summary)
+            }
+            Text(
+                summaryText,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (rec.supportsLocalInference) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(bottom = Spacing.xs).testTag("local_device_summary"),
+            )
+        }
         if (inferenceState is LocalInferenceState.Loading) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -517,19 +540,52 @@ private fun LocalAiDownloadCard(
             LocalModelProfile.entries.forEachIndexed { index, profile ->
                 if (index > 0) HorizontalDivider(color = ext.hairlineBorder)
                 val state = states[profile] ?: LocalModelState.NotInstalled
+                val modelCap = remember(inferenceEngine, profile) {
+                    inferenceEngine?.capability(profile) ?: LocalInferenceCapability(true)
+                }
+                val isRecommended = recommendation?.recommendedProfile == profile
                 Column(modifier = Modifier.fillMaxWidth().padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Text(profile.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    ) {
+                        Text(profile.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        if (isRecommended) {
+                            StatusBadgePill(
+                                text = stringResource(R.string.ai_local_recommended_badge),
+                                containerColor = ext.mintTile,
+                                contentColor = ext.onMintTile,
+                                modifier = Modifier.testTag("local_model_badge_${profile.id}"),
+                            )
+                        } else if (!modelCap.supported) {
+                            StatusBadgePill(
+                                text = stringResource(R.string.ai_local_unsupported_badge),
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.testTag("local_model_badge_${profile.id}"),
+                            )
+                        }
+                    }
                     Text(
                         stringResource(R.string.ai_local_model_spec, profile.tier, profile.minRamGb, profile.approximateSize),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!modelCap.supported) {
+                        Text(
+                            localCapabilityReason(modelCap),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     when (state) {
                         LocalModelState.NotInstalled -> Button(
                             onClick = { scope.launch { manager.download(profile) } },
+                            enabled = modelCap.supported,
                             shape = RoundedCornerShape(50),
-                            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
-                        ) { Text(stringResource(R.string.ai_local_download)) }
+                            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("local_model_download_${profile.id}"),
+                        ) { Text(stringResource(if (modelCap.supported) R.string.ai_local_download else R.string.ai_local_unsupported_badge)) }
                         is LocalModelState.Installed -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                             val active = (inferenceState as? LocalInferenceState.Ready)?.model == profile
                             val sizeLabel = formatBytes(state.bytes)
@@ -548,7 +604,6 @@ private fun LocalAiDownloadCard(
                                         onClick = {
                                             scope.launch {
                                                 inferenceEngine?.unload()
-                                                if (chatProvider == ChatProvider.LOCAL) onChatProviderSelected(ChatProvider.GEMINI)
                                             }
                                         },
                                         enabled = !modelBusy,
@@ -566,9 +621,9 @@ private fun LocalAiDownloadCard(
                                                 }
                                             }
                                         },
-                                        enabled = !modelBusy,
+                                        enabled = !modelBusy && modelCap.supported,
                                         shape = RoundedCornerShape(50),
-                                        modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget),
+                                        modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget).testTag("local_model_use_${profile.id}"),
                                     ) { Text(stringResource(R.string.ai_local_use_model)) }
                                 }
                                 OutlinedButton(
@@ -576,7 +631,6 @@ private fun LocalAiDownloadCard(
                                         scope.launch {
                                             if (active) {
                                                 inferenceEngine?.unload()
-                                                if (chatProvider == ChatProvider.LOCAL) onChatProviderSelected(ChatProvider.GEMINI)
                                             }
                                             manager.delete(profile)
                                         }
@@ -603,6 +657,7 @@ private fun LocalAiDownloadCard(
                             Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             Button(
                                 onClick = { scope.launch { manager.download(profile) } },
+                                enabled = modelCap.supported,
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
                             ) { Text(stringResource(R.string.ai_local_retry)) }
@@ -612,6 +667,19 @@ private fun LocalAiDownloadCard(
             }
         }
     }
+}
+
+@Composable
+private fun localCapabilityReason(cap: LocalInferenceCapability): String = when (cap.issue) {
+    LocalCapabilityIssue.UNSUPPORTED_ABI -> stringResource(R.string.ai_local_issue_abi)
+    LocalCapabilityIssue.LOW_RAM_FLAG -> stringResource(R.string.ai_local_issue_low_ram)
+    LocalCapabilityIssue.INSUFFICIENT_RAM -> {
+        val req = cap.requiredRamGb ?: 3
+        val det = cap.detectedRamGb
+        if (det != null && det > 0) stringResource(R.string.ai_local_issue_ram, req, det)
+        else stringResource(R.string.ai_local_issue_ram_min, req)
+    }
+    null -> cap.reason.orEmpty()
 }
 
 @Composable

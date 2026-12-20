@@ -33,10 +33,47 @@ sealed interface LocalInferenceState {
     data class Failed(val message: String) : LocalInferenceState
 }
 
-data class LocalInferenceCapability(val supported: Boolean, val reason: String? = null)
+enum class LocalCapabilityIssue { UNSUPPORTED_ABI, LOW_RAM_FLAG, INSUFFICIENT_RAM }
+
+data class DeviceAiCapability(
+    val totalRamMb: Long,
+    val isLowRamDevice: Boolean,
+    val supportedAbi: Boolean,
+    val cpuCores: Int,
+) {
+    /** Approximate marketed RAM tier in GB, accounting for Android kernel/GPU reservations. */
+    val effectiveRamGb: Int
+        get() = when {
+            totalRamMb <= 0L -> 0
+            totalRamMb >= 7_000L -> 8
+            totalRamMb >= 5_200L -> 6
+            totalRamMb >= 3_300L -> 4
+            totalRamMb >= 2_300L -> 3
+            else -> (totalRamMb / 1024L).toInt().coerceAtLeast(1)
+        }
+}
+
+data class LocalInferenceCapability(
+    val supported: Boolean,
+    val reason: String? = null,
+    val issue: LocalCapabilityIssue? = null,
+    val requiredRamGb: Int? = null,
+    val detectedRamGb: Int? = null,
+)
+
+data class LocalModelRecommendation(
+    val capability: DeviceAiCapability,
+    val recommendedProfile: LocalModelProfile?,
+    val supportsLocalInference: Boolean,
+    val issue: LocalCapabilityIssue? = null,
+    val reason: String? = null,
+)
 
 /** Optional local text generation. It never owns financial state or calls Room. */
-class LocalInferenceEngine(context: Context) : AutoCloseable {
+class LocalInferenceEngine(
+    context: Context,
+    private val capabilityOverride: (() -> DeviceAiCapability)? = null,
+) : AutoCloseable {
     private val appContext = context.applicationContext
     private val memory = appContext.getSystemService(ActivityManager::class.java)
     private val _state = MutableStateFlow<LocalInferenceState>(LocalInferenceState.Uninitialized)
@@ -105,17 +142,25 @@ class LocalInferenceEngine(context: Context) : AutoCloseable {
         _state.value = LocalInferenceState.Uninitialized
     }
 
-    fun capability(profile: LocalModelProfile): LocalInferenceCapability {
-        if (!Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "x86_64" }) {
-            return LocalInferenceCapability(false, "This device ABI is not supported by the local runtime")
-        }
-        if (memory?.isLowRamDevice == true) return LocalInferenceCapability(false, "Android reports this as a low-RAM device")
-        val ramGb = memory?.memoryClass?.div(1024) ?: 0
-        if (ramGb > 0 && ramGb < profile.minRamGb) {
-            return LocalInferenceCapability(false, "This model targets devices with at least ${profile.minRamGb}GB RAM")
-        }
-        return LocalInferenceCapability(true)
+    fun deviceCapability(): DeviceAiCapability {
+        capabilityOverride?.let { return it() }
+        val info = ActivityManager.MemoryInfo()
+        memory?.getMemoryInfo(info)
+        val totalRamMb = if (info.totalMem > 0L) info.totalMem / (1024L * 1024L) else 0L
+        val supportedAbi = Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "x86_64" }
+        return DeviceAiCapability(
+            totalRamMb = totalRamMb,
+            isLowRamDevice = memory?.isLowRamDevice == true,
+            supportedAbi = supportedAbi,
+            cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+        )
     }
+
+    fun capability(profile: LocalModelProfile): LocalInferenceCapability =
+        evaluateCapability(profile, deviceCapability())
+
+    fun recommendation(): LocalModelRecommendation =
+        recommendModel(deviceCapability())
 
     override fun close() {
         if (initialized) { NativeLlama.nativeShutdown(); initialized = false }
@@ -125,5 +170,64 @@ class LocalInferenceEngine(context: Context) : AutoCloseable {
     }
 
     private fun threadCount(): Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
-    private companion object { const val CONTEXT_TOKENS = 2048 }
+    companion object {
+        private const val CONTEXT_TOKENS = 2048
+
+        /** Evaluates whether [profile] can safely load on a device with [capability]. */
+        fun evaluateCapability(profile: LocalModelProfile, capability: DeviceAiCapability): LocalInferenceCapability {
+            if (!capability.supportedAbi) {
+                return LocalInferenceCapability(
+                    supported = false,
+                    reason = "This device CPU ABI is not supported by the local runtime",
+                    issue = LocalCapabilityIssue.UNSUPPORTED_ABI,
+                )
+            }
+            if (capability.isLowRamDevice) {
+                return LocalInferenceCapability(
+                    supported = false,
+                    reason = "Android reports this as a low-RAM device",
+                    issue = LocalCapabilityIssue.LOW_RAM_FLAG,
+                )
+            }
+            val detectedGb = capability.effectiveRamGb
+            if (detectedGb in 1 until profile.minRamGb) {
+                return LocalInferenceCapability(
+                    supported = false,
+                    reason = "Needs at least ${profile.minRamGb} GB RAM (detected ~${detectedGb} GB)",
+                    issue = LocalCapabilityIssue.INSUFFICIENT_RAM,
+                    requiredRamGb = profile.minRamGb,
+                    detectedRamGb = detectedGb,
+                )
+            }
+            return LocalInferenceCapability(
+                supported = true,
+                detectedRamGb = detectedGb.takeIf { it > 0 },
+            )
+        }
+
+        /** Picks the best supported on-device model profile for [capability], or null when unsupported. */
+        fun recommendModel(capability: DeviceAiCapability): LocalModelRecommendation {
+            val supported = LocalModelProfile.entries.filter { evaluateCapability(it, capability).supported }
+            if (supported.isEmpty()) {
+                val blocker = evaluateCapability(LocalModelProfile.GEMMA_270M, capability)
+                return LocalModelRecommendation(
+                    capability = capability,
+                    recommendedProfile = null,
+                    supportsLocalInference = false,
+                    issue = blocker.issue,
+                    reason = blocker.reason,
+                )
+            }
+            val best = when {
+                LocalModelProfile.QWEN_1_7B in supported && capability.cpuCores >= 4 -> LocalModelProfile.QWEN_1_7B
+                LocalModelProfile.QWEN_600M in supported -> LocalModelProfile.QWEN_600M
+                else -> LocalModelProfile.GEMMA_270M
+            }
+            return LocalModelRecommendation(
+                capability = capability,
+                recommendedProfile = best,
+                supportsLocalInference = true,
+            )
+        }
+    }
 }

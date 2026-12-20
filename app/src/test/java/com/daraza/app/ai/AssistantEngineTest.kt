@@ -16,6 +16,7 @@ import com.daraza.app.ai.query.LedgerQuery
 import com.daraza.app.ai.query.LedgerQueryService
 import com.daraza.app.ai.intent.IntentSchema
 import com.daraza.app.ai.intent.TimePeriod
+import com.daraza.app.ai.provider.AiSettings
 import com.daraza.app.ai.provider.ChatProvider
 import java.time.LocalDate
 import com.daraza.app.domain.model.Money
@@ -43,7 +44,7 @@ fun text(s: String): AiResult<ChatResponse> = AiResult.Success(ChatResponse(s))
 
 class AssistantEngineTest {
     private val ledger = FakeLedger()
-    private val settings: AiProviderSettings = InMemoryAiProviderSettings()
+    private val settings: AiProviderSettings = InMemoryAiProviderSettings(AiSettings(chatProvider = ChatProvider.GEMINI))
 
     @Before fun seed() {
         ledger.borrower("b-rs", "Rahul Sharma"); ledger.borrower("b-pd", "Priya Das"); ledger.borrower("b-am", "Amit Roy")
@@ -271,32 +272,33 @@ class AssistantEngineTest {
         assertTrue(earn.facts.contains("Projected through 30 Jun 2027"))
     }
 
-    @Test fun `chat provider defaults to gemini excludes sarvam and routes local when selected`() = runTest {
-        assertEquals(ChatProvider.GEMINI, settings.current().chatProvider)
-        assertEquals(listOf(ChatProvider.GEMINI, ChatProvider.LOCAL), ChatProvider.entries.toList())
+    @Test fun `chat provider defaults to local excludes sarvam and routes local and gemini`() = runTest {
+        val defaultSettings = InMemoryAiProviderSettings()
+        assertEquals(ChatProvider.LOCAL, defaultSettings.current().chatProvider)
+        assertEquals(listOf(ChatProvider.LOCAL, ChatProvider.GEMINI), ChatProvider.entries.toList())
 
         val gemini = ScriptedProvider(text("""{"intent":"GENERAL_QUESTION","reply":"From Gemini"}"""))
         val local = ScriptedProvider(
             text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Priya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}"""),
             text("""{"intent":"GET_OUTSTANDING_BALANCE","entities":{"borrower_name":"Rahul"}}"""),
         )
-        val eng = AssistantEngine(gemini, IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
-
-        val geminiReply = eng.handle(user("hello")) as EngineResult.Reply
-        assertEquals("From Gemini", geminiReply.text)
-        assertEquals(1, gemini.requests.size)
-        assertEquals(0, local.requests.size)
-
-        settings.setChatProvider(ChatProvider.LOCAL)
+        val eng = AssistantEngine(gemini, IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), defaultSettings, { ledger.today }, local)
 
         val localProposal = eng.handle(user("Give Priya 5000 at 2% monthly")) as EngineResult.Proposal
         assertEquals("Create this loan?", localProposal.action.card.title)
-        assertEquals(1, gemini.requests.size)
+        assertEquals(0, gemini.requests.size)
         assertEquals(1, local.requests.size)
 
         val guardedAnswer = eng.handle(user("How much does Rahul owe me?")) as EngineResult.Answer
         assertFalse(guardedAnswer.reworded)
         assertTrue(guardedAnswer.text.contains("Rahul Sharma currently owes you"))
+        assertEquals(0, gemini.requests.size)
+        assertEquals(2, local.requests.size)
+
+        defaultSettings.setChatProvider(ChatProvider.GEMINI)
+
+        val geminiReply = eng.handle(user("hello")) as EngineResult.Reply
+        assertEquals("From Gemini", geminiReply.text)
         assertEquals(1, gemini.requests.size)
         assertEquals(2, local.requests.size)
     }

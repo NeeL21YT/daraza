@@ -47,7 +47,7 @@ data class VoicePreferences(
 data class ProviderState(val status: ProviderStatus = ProviderStatus.NOT_CONFIGURED, val testedAtMillis: Long? = null)
 
 data class AiSettings(
-    val chatProvider: ChatProvider = ChatProvider.GEMINI,
+    val chatProvider: ChatProvider = ChatProvider.LOCAL,
     val geminiModel: String = GeminiModels.DEFAULT,
     val geminiFallbackEnabled: Boolean = true,
     val voice: VoicePreferences = VoicePreferences(),
@@ -95,7 +95,7 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
         )
         val defaults = VoicePreferences()
         AiSettings(
-            chatProvider = p[chatProvider]?.let { value -> ChatProvider.entries.firstOrNull { it.name == value } } ?: ChatProvider.GEMINI,
+            chatProvider = p[chatProvider]?.let { value -> ChatProvider.entries.firstOrNull { it.name == value } } ?: ChatProvider.LOCAL,
             geminiModel = p[model]?.takeIf(GeminiModels::isValidId) ?: GeminiModels.DEFAULT,
             geminiFallbackEnabled = p[fallbackEnabled] ?: true,
             voice = VoicePreferences(

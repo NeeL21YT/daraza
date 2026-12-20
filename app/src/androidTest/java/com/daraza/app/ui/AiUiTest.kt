@@ -11,9 +11,11 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.daraza.app.ai.local.LocalModelProfile
 import com.daraza.app.ai.provider.AiError
 import com.daraza.app.ai.provider.ChatProvider
 import com.daraza.app.ai.provider.ConnectionResult
@@ -33,6 +35,10 @@ class AiUiTest : UiTestBase() {
     private val key = "AIzaSyD-abcdefghijklmnopqrstuvwxyz012345"
 
     private fun addKey(provider: ProviderId = ProviderId.GEMINI, value: String = key) = runBlocking { container.ai.saveKey(provider, value) }
+    private fun useGemini(value: String = key) = runBlocking {
+        container.ai.saveKey(ProviderId.GEMINI, value)
+        container.ai.settings.setChatProvider(ChatProvider.GEMINI)
+    }
     private fun openGeminiSettings() { openTab("Settings"); tapContaining("Google Gemini") }
 
     private fun field(label: String) = rule.onNode(hasText(label) and hasSetTextAction())
@@ -176,13 +182,15 @@ class AiUiTest : UiTestBase() {
 
     @Test fun withoutAKeyTheAssistantExplainsHowToStartAndManualFeaturesRemain() {
         launchApp(); openTab("Assistant")
+        assertShown("Download local AI model"); assertShown("Open Settings"); assertShown("Use Gemini")
+        tap("Use Gemini")
         assertShown("Turn on the assistant"); assertShown("Add your Gemini key to start chatting")
         tap("Add Gemini key"); assertShown("Google Gemini"); assertShown("No key saved.")
         back(); openTab("Home"); assertShown("Overview"); tap("Add borrower"); assertShown("Full name")
     }
 
     @Test fun aLoanIsProposedThenSavedOnlyAfterConfirm() {
-        addBorrower("Priya Das"); addKey()
+        addBorrower("Priya Das"); useGemini()
         ai.gemini.reply(loanJson())
         launchApp(); openTab("Assistant")
         askAssistant("Give Priya ₹5,000 at 2% monthly interest.")
@@ -196,14 +204,14 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun cancellingLeavesNothingBehind() {
-        addBorrower("Priya Das"); addKey(); ai.gemini.reply(loanJson())
+        addBorrower("Priya Das"); useGemini(); ai.gemini.reply(loanJson())
         launchApp(); openTab("Assistant"); askAssistant("loan to Priya")
         waitForText("Create this loan?"); tap("Cancel")
         assertShown("Cancelled. Nothing was saved."); assertShown("haven't saved anything"); assertEquals(0, count("loans"))
     }
 
     @Test fun editingChangesTheCardNotTheLedger() {
-        addBorrower("Priya Das"); addKey(); ai.gemini.reply(loanJson())
+        addBorrower("Priya Das"); useGemini(); ai.gemini.reply(loanJson())
         launchApp(); openTab("Assistant"); askAssistant("loan to Priya")
         waitForText("Create this loan?"); tap("Edit")
         assertShown("Change the details"); replaceText("Amount lent", "7500"); tap("Review")
@@ -212,7 +220,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun aRepaymentShowsTheEngineSplitBeforeItIsRecorded() {
-        val b = addBorrower("Rahul"); val l = addLoan(b, 10_000, lending = "2027-11-01", rate = "2"); addKey()
+        val b = addBorrower("Rahul"); val l = addLoan(b, 10_000, lending = "2027-11-01", rate = "2"); useGemini()
         ai.gemini.reply("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Rahul","amount":2000}}""")
         launchApp(); openTab("Assistant"); askAssistant("Rahul paid me 2000")
         waitForText("Remaining balance (")
@@ -224,7 +232,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun ambiguousBorrowersBecomeAQuestionWithButtons() {
-        addBorrower("Rahul Sharma", "+919800011111"); addBorrower("Rahul Verma", "+919800022222"); addKey()
+        addBorrower("Rahul Sharma", "+919800011111"); addBorrower("Rahul Verma", "+919800022222"); useGemini()
         ai.gemini.reply(loanJson("Rahul"))
         launchApp(); openTab("Assistant"); askAssistant("loan to Rahul")
         waitForText("Which one do you mean?"); assertEquals(0, count("loans"))
@@ -233,7 +241,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun answersShowFiguresCalculatedByDaraza() {
-        val b = addBorrower("Rahul"); addLoan(b, 10_000, lending = "2027-11-01", rate = "2"); addKey()
+        val b = addBorrower("Rahul"); addLoan(b, 10_000, lending = "2027-11-01", rate = "2"); useGemini()
         ai.gemini.reply("""{"intent":"GET_OUTSTANDING_BALANCE","entities":{"borrower_name":"Rahul"}}""")
         ai.gemini.fail(AiError.Timeout) // the wording step fails: the local sentence is used and the figures still show
         launchApp(); openTab("Assistant"); askAssistant("How much does Rahul owe me?")
@@ -241,7 +249,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun anAiFailureOffersRetryAndTheRestOfTheAppKeepsWorking() {
-        addBorrower("Priya Das"); addKey(); ai.gemini.fail(AiError.Network)
+        addBorrower("Priya Das"); useGemini(); ai.gemini.fail(AiError.Network)
         launchApp(); openTab("Assistant"); askAssistant("loan to Priya")
         waitForText("Couldn't reach the internet"); assertShown("You can still add loans and repayments yourself"); assertShown("Something went wrong")
         ai.gemini.reply(loanJson()); tap("Try again")
@@ -252,7 +260,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun anInvalidKeyPointsToSettings() {
-        addKey(); ai.gemini.fail(AiError.InvalidApiKey)
+        useGemini(); ai.gemini.fail(AiError.InvalidApiKey)
         launchApp(); openTab("Assistant"); askAssistant("hello")
         waitForText("rejected your API key"); tap("Open settings"); assertShown("Invalid API key")
     }
@@ -260,6 +268,7 @@ class AiUiTest : UiTestBase() {
     @Test fun connectingGeminiInSettingsResolvesPendingAssistantMessage() {
         addBorrower("Priya Das")
         launchApp(); openTab("Assistant")
+        tap("Use Gemini")
         askAssistant("Give Priya ₹5,000 at 2% monthly interest.")
         waitForText("needs your Gemini key")
         tap("Open settings")
@@ -318,7 +327,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun spokenHinglishIsInterpretedButStillNeedsConfirmation() {
-        addBorrower("Suresh"); addKey()
+        addBorrower("Suresh"); useGemini()
         ai.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Suresh","principal":3000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}""")
         launchApp(); openTab("Assistant"); tapMic(); waitForText("Listening. Speak now.")
         ai.voice.finalText("Maine Suresh ko teen hazaar rupaye udhaar diye 2 percent monthly")
@@ -394,7 +403,7 @@ class AiUiTest : UiTestBase() {
     // ---------------------------------------------------------------- history
 
     @Test fun historyListsConversationsAndDeletingOneKeepsTheLedger() {
-        val b = addBorrower("Priya Das"); addLoan(b, 1_000); addKey()
+        val b = addBorrower("Priya Das"); addLoan(b, 1_000); useGemini()
         ai.gemini.reply("""{"intent":"GENERAL_QUESTION","reply":"Simple interest is only on the principal."}""")
         launchApp(); openTab("Assistant"); askAssistant("what is simple interest?")
         waitForText("Simple interest is only on the principal.")
@@ -405,7 +414,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun anAssistantProposalSurvivesLeavingAndComingBack() {
-        addBorrower("Priya Das"); addKey(); ai.gemini.reply(loanJson())
+        addBorrower("Priya Das"); useGemini(); ai.gemini.reply(loanJson())
         launchApp(); openTab("Assistant"); askAssistant("loan to Priya"); waitForText("Create this loan?")
         openTab("Ledger"); assertShown("My Ledger"); openTab("Assistant")
         waitForText("Create this loan?"); assertEquals(0, count("loans"))
@@ -413,7 +422,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun hindiInterfaceShowsHindiAssistantCardsAndResults() {
-        val b = addBorrower("Rahul"); addLoan(b, 10_000, lending = "2027-11-01", rate = "2"); addKey()
+        val b = addBorrower("Rahul"); addLoan(b, 10_000, lending = "2027-11-01", rate = "2"); useGemini()
         ai.gemini.reply("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"राहुल","amount":2000}}""")
         launchApp()
         openTab("Settings")
@@ -430,24 +439,45 @@ class AiUiTest : UiTestBase() {
         assertEquals(1, count("repayments"))
     }
 
-    @Test fun settingsChatProviderDefaultsToGeminiDisablesUnloadedLocalAndExcludesSarvam() {
+    @Test fun settingsChatProviderDefaultsToLocalSuggestsAndDisablesUnsuitableModels() {
+        val rec = container.localInferenceEngine.recommendation()
         launchApp()
         openTab("Settings")
-        waitForText("Download and load a model below to enable Local AI.")
+        waitForText("Local AI is selected by default.")
+        assertEquals(ChatProvider.LOCAL, sync { container.ai.settings.current() }.chatProvider)
+        rule.onNodeWithTag("chat_provider_local").assertIsEnabled()
         rule.onNodeWithTag("chat_provider_gemini").assertIsEnabled()
-        rule.onNodeWithTag("chat_provider_local").assertIsNotEnabled()
+
+        rec.recommendedProfile?.let { best ->
+            waitForText(best.title)
+            rule.onNodeWithTag("local_model_badge_${best.id}").assertTextEquals("Recommended")
+        }
+        LocalModelProfile.entries.forEach { profile ->
+            waitForText(profile.title)
+            val cap = container.localInferenceEngine.capability(profile)
+            val dl = rule.onNodeWithTag("local_model_download_${profile.id}")
+            if (cap.supported) dl.assertIsEnabled() else dl.assertIsNotEnabled()
+        }
+        waitForText("Chat provider")
+        rule.onNodeWithTag("chat_provider_gemini").performScrollTo().performClick()
+        waitForText("Assistant chat uses Gemini when a valid key is configured.")
         assertEquals(ChatProvider.GEMINI, sync { container.ai.settings.current() }.chatProvider)
-        rule.onNodeWithTag("chat_provider_gemini").performClick()
-        assertEquals(ChatProvider.GEMINI, sync { container.ai.settings.current() }.chatProvider)
+        rule.onNodeWithTag("chat_provider_local").performScrollTo().performClick()
+        waitForText("Local AI is selected by default.")
+        assertEquals(ChatProvider.LOCAL, sync { container.ai.settings.current() }.chatProvider)
     }
 
-    @Test fun localChatProviderWithoutLoadedModelShowsLocalSetupAndCanSwitchToGemini() {
-        sync { container.ai.settings.setChatProvider(ChatProvider.LOCAL) }
+    @Test fun localDefaultWithoutLoadedModelSuggestsDeviceModelAndCanSwitchToGemini() {
+        val rec = container.localInferenceEngine.recommendation()
         launchApp()
         openTab("Assistant")
         rule.onNodeWithTag("assistant_provider_badge").assertTextEquals("Local AI")
-        assertShown("Load a local model")
-        assertShown("Load a local model in Settings to chat offline")
+        assertEquals(ChatProvider.LOCAL, sync { container.ai.settings.current() }.chatProvider)
+        assertShown("Download local AI model")
+        rec.recommendedProfile?.let { best ->
+            assertShown(best.title)
+        }
+        assertShown("Download a local model in Settings to chat offline")
         assertNotShown("Add Gemini key")
 
         askAssistant("hello")
@@ -461,7 +491,7 @@ class AiUiTest : UiTestBase() {
     }
 
     @Test fun createLoanAsksOpenOrFixedAndPendingQuestionSwitchesCardCleanly() {
-        addKey()
+        useGemini()
         ai.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Sakshi","principal":20000,"interest_rate":3,"interest_period":"MONTHLY"}}""")
         launchApp(); openTab("Assistant")
         askAssistant("I lent Sakshi 20000 rupees on 3% interest per month")

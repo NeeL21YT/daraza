@@ -99,6 +99,7 @@ import com.daraza.app.ai.action.ActionStatus
 import com.daraza.app.ai.action.ProposedAction
 import com.daraza.app.ai.conversation.ConversationSummary
 import com.daraza.app.ai.conversation.MessageKind
+import com.daraza.app.ai.local.LocalCapabilityIssue
 import com.daraza.app.ai.provider.AiError
 import com.daraza.app.ai.provider.ChatProvider
 import com.daraza.app.ai.provider.ProviderId
@@ -391,22 +392,58 @@ private fun Welcome(state: AssistantUiState, nav: AssistantNav, actions: Assista
                 }
             } else {
                 DarazaCard(Modifier.fillMaxWidth().testTag("local_setup_card")) {
-                    Text(stringResource(R.string.asst_local_setup_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.asst_local_setup_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xxs))
+                    val rec = state.recommendedLocalModel
+                    if (state.localModelSupported && rec != null) {
+                        Text(stringResource(R.string.asst_local_setup_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs),
+                            shape = RoundedCornerShape(12.dp),
+                            color = ext.mintTile,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                        ) {
+                            val recText = if (state.deviceRamGb > 0) {
+                                stringResource(R.string.asst_local_recommended_ram, state.deviceRamGb, rec.title, rec.tier, rec.approximateSize)
+                            } else {
+                                stringResource(R.string.asst_local_recommended_generic, rec.title, rec.tier, rec.approximateSize)
+                            }
+                            Text(
+                                recText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ext.onMintTile,
+                                modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+                            )
+                        }
+                        Text(stringResource(R.string.asst_local_setup_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xs))
+                    } else {
+                        Text(stringResource(R.string.asst_local_unsupported_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        localUnavailableDetail(state.localUnavailableIssue)?.let { reason ->
+                            Text(reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = Spacing.xxs))
+                        }
+                        Text(stringResource(R.string.asst_local_unsupported_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xxs))
+                    }
                     Row(
                         modifier = Modifier.padding(top = Spacing.sm),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                     ) {
-                        Button(
-                            onClick = nav.onOpenSettings,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
-                        ) { Text(stringResource(R.string.asst_local_open_settings)) }
-                        OutlinedButton(
-                            onClick = actions.onUseGemini,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
-                        ) { Text(stringResource(R.string.asst_local_use_gemini)) }
+                        if (state.localModelSupported) {
+                            Button(
+                                onClick = nav.onOpenSettings,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+                            ) { Text(stringResource(R.string.asst_local_open_settings)) }
+                            OutlinedButton(
+                                onClick = actions.onUseGemini,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+                            ) { Text(stringResource(R.string.asst_local_use_gemini)) }
+                        } else {
+                            Button(
+                                onClick = actions.onUseGemini,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
+                            ) { Text(stringResource(R.string.asst_local_use_gemini)) }
+                        }
                     }
                 }
             }
@@ -414,6 +451,14 @@ private fun Welcome(state: AssistantUiState, nav: AssistantNav, actions: Assista
 
         SuggestedPrompts(actions.onPrompt)
     }
+}
+
+@Composable
+private fun localUnavailableDetail(issue: LocalCapabilityIssue?): String? = when (issue) {
+    LocalCapabilityIssue.UNSUPPORTED_ABI -> stringResource(R.string.ai_local_issue_abi)
+    LocalCapabilityIssue.LOW_RAM_FLAG -> stringResource(R.string.ai_local_issue_low_ram)
+    LocalCapabilityIssue.INSUFFICIENT_RAM -> stringResource(R.string.ai_local_issue_ram_min, 3)
+    null -> null
 }
 
 @Composable
@@ -779,7 +824,20 @@ private fun ErrorCard(m: UiMessage, isLast: Boolean, state: AssistantUiState, na
     val text = when {
         keyNowReady && isLocal -> stringResource(R.string.asst_err_local_now_ready)
         keyNowReady -> stringResource(R.string.asst_err_key_now_ready)
-        err == AiError.NotConfigured && isLocal -> stringResource(R.string.asst_err_local_not_configured)
+        err == AiError.NotConfigured && isLocal -> {
+            val rec = state.recommendedLocalModel
+            if (state.localModelSupported && rec != null) {
+                val base = stringResource(R.string.asst_err_local_not_configured)
+                val hint = if (state.deviceRamGb > 0) {
+                    stringResource(R.string.asst_local_recommended_ram, state.deviceRamGb, rec.title, rec.tier, rec.approximateSize)
+                } else {
+                    stringResource(R.string.asst_local_recommended_generic, rec.title, rec.tier, rec.approximateSize)
+                }
+                "$base $hint"
+            } else {
+                stringResource(R.string.asst_local_unsupported_body)
+            }
+        }
         err == AiError.NotConfigured -> stringResource(R.string.asst_err_not_configured)
         err != null -> err.message()
         else -> m.text
@@ -796,8 +854,12 @@ private fun ErrorCard(m: UiMessage, isLast: Boolean, state: AssistantUiState, na
                 if (keyNowReady) {
                     OutlinedButton(onClick = { actions.onRetry(m.id) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget).testTag("retry")) { Text(stringResource(R.string.asst_retry)) }
                 } else if (needsSettings && isLocal) {
-                    Button(onClick = nav.onOpenSettings, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_local_open_settings)) }
-                    OutlinedButton(onClick = actions.onUseGemini, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_local_use_gemini)) }
+                    if (state.localModelSupported) {
+                        Button(onClick = nav.onOpenSettings, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_local_open_settings)) }
+                        OutlinedButton(onClick = actions.onUseGemini, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_local_use_gemini)) }
+                    } else {
+                        Button(onClick = actions.onUseGemini, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_local_use_gemini)) }
+                    }
                 } else if (needsSettings) {
                     Button(onClick = { nav.onOpenAiSettings(ProviderId.GEMINI) }, shape = RoundedCornerShape(50), modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_settings)) }
                 } else if (err.retryable || err is AiError.RateLimited || err == AiError.InvalidResponse || err == AiError.ModelUnavailable || err == AiError.QuotaExceeded) {
