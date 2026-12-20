@@ -142,7 +142,7 @@ The assistant is a thin, **confirmation-first** layer over the same repositories
 | "Ravi ne 1000 diye" | Proposal to record a repayment (the "X ne ... diye" form means a repayment) |
 | "Change Ravi's loan rate" / edit a loan | Edit proposal (principal, maturity date or rate, with the rate's effective date) on an editable card |
 | "Who owes me the most?", "How much is overdue?", "By June 2027 how much will I earn?" | Read-only answer from the engine |
-| "How much interest am I getting per day from Laxmi?", then "per month?" | Interest earned per day, month and year, from the engine; the follow-up keeps Laxmi |
+| "How much interest am I getting per day from Laxmi?", then "per month?" | Interest earned per day, week, month and year, from the engine; the follow-up keeps Laxmi |
 | "What if Laxmi repays ₹2,000?" | What-if simulation: how the payment would split and what the loan looks like a month later and at maturity; nothing is saved |
 
 **Safety rules built into the code**
@@ -406,7 +406,7 @@ Free-tier keys are rate limited. If the primary Gemini model reports it is busy,
 
 Stated plainly so nobody has to guess:
 
-- **Verified:** the financial engine against an independent oracle; migrations 1→2 and 2→3; the 574 JVM tests (passing now); the 44 assistant end-to-end tests on an emulator; the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
+- **Verified:** the financial engine against an independent oracle; migrations 1→2, 2→3 and 3→4; the 574 JVM tests (passing now); the 44 assistant end-to-end tests on an emulator; the three downloadable on-device models run on an emulator against a 50-phrase benchmark; the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
 - **Backup:** manual only. The Stage 6 notes list what still needs tests (corrupted or interrupted files, storage exhaustion, restore rollback, large datasets).
 - **Release build:** unsigned, and no signing keys or secrets are in this repository.
 
@@ -437,6 +437,8 @@ Development has used two overlapping "Stage" numbering schemes. The first (capab
 | `243f84d`, `ab049b7` | | Fixes for typing in the Cancel loan and Undo repayment reason fields |
 | `2caef22`, `fe676a9`, `b92083b`, `e3ca9c4` | | On-device AI: downloadable models, llama.cpp runtime, model selection, local routing, what-if repayments and the partial-repayment interest basis (database v4) |
 | `5dd726e` | | More robust assistant: interest per day / month / year, invented names discarded, keyword fallback for weak models |
+| `e5d16cc`, `78b31fa` | | Follow-ups such as "what about Amit" keep the question; interest per week |
+| `246133a` | | Benchmark of the real on-device models (50 phrases, recorded answers replayed in tests); fixes it found; verified model downloads with correct sizes |
 
 ---
 
@@ -445,6 +447,8 @@ Development has used two overlapping "Stage" numbering schemes. The first (capab
 ```
 .
 ├── app/                     the Android application (sources, resources, tests, exported Room schemas)
+│   ├── src/sharedTest/      the assistant phrase corpus shared by the JVM and on-device tests
+│   └── src/test/resources/eval/  recorded answers of the real on-device models, replayed by a JVM test
 ├── docs/                    stage6-backup-recovery.md (backup design, safety and limits)
 ├── mockup/                  13 reference UI designs
 ├── tools/
