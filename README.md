@@ -441,6 +441,7 @@ Development has used two overlapping "Stage" numbering schemes. The first (capab
 | `5dd726e` | | More robust assistant: interest per day / month / year, invented names discarded, keyword fallback for weak models |
 | `e5d16cc`, `78b31fa` | | Follow-ups such as "what about Amit" keep the question; interest per week |
 | `246133a` | | Benchmark of the real on-device models (50 phrases, recorded answers replayed in tests); fixes it found; verified model downloads with correct sizes |
+| `78bfc41` | 0.6.2 | Three-page first-run onboarding (English and Hindi), shown once and persisted in preferences |
 
 ---
 
