@@ -32,6 +32,10 @@ class MainViewModel(settings: SettingsRepository) : ViewModel() {
             Appearance(theme, size, language)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** `null` until the saved first-run flag has loaded (the splash is held until then). */
+    val onboardingCompleted: StateFlow<Boolean?> =
+        settings.onboardingCompleted.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     companion object {
         fun factory(settings: SettingsRepository) = viewModelFactory {
             initializer { MainViewModel(settings) }

@@ -117,6 +117,19 @@ class DataStoreSettingsRepositoryTest {
         scope3.coroutineContext[Job]!!.cancel()
     }
 
+    @Test fun onboardingIsShownUntilCompletedIsPersisted() = runTest {
+        val scope1 = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val repo1 = DataStoreSettingsRepository(PreferenceDataStoreFactory.create(scope = scope1) { file() })
+        assertEquals(false, repo1.onboardingCompleted.first())
+        repo1.setOnboardingCompleted(true)
+        scope1.coroutineContext[Job]!!.cancel()
+
+        val scope2 = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val repo2 = DataStoreSettingsRepository(PreferenceDataStoreFactory.create(scope = scope2) { file() })
+        assertEquals(true, repo2.onboardingCompleted.first())
+        scope2.coroutineContext[Job]!!.cancel()
+    }
+
     @Test fun notificationPreferencesDefaultAndPersist() = runTest {
         val scope1 = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
         val store1 = PreferenceDataStoreFactory.create(scope = scope1) { file() }

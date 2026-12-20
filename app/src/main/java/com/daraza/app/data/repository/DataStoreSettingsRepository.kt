@@ -57,6 +57,11 @@ class DataStoreSettingsRepository(
         }
         .distinctUntilChanged()
 
+    override val onboardingCompleted: Flow<Boolean> = dataStore.data
+        .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
+        .map { prefs -> prefs[ONBOARDING_COMPLETED_KEY] ?: false }
+        .distinctUntilChanged()
+
     override suspend fun setTextSize(size: TextSize) {
         dataStore.edit { prefs -> prefs[TEXT_SIZE_KEY] = size.storageValue }
     }
@@ -79,6 +84,10 @@ class DataStoreSettingsRepository(
         }
     }
 
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
+        dataStore.edit { prefs -> prefs[ONBOARDING_COMPLETED_KEY] = completed }
+    }
+
     private companion object {
         val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
         val TEXT_SIZE_KEY = stringPreferencesKey("text_size")
@@ -88,5 +97,6 @@ class DataStoreSettingsRepository(
         val NOTIF_OVERDUE_KEY = booleanPreferencesKey("notif_overdue")
         val NOTIF_DUE_SOON_DAYS_KEY = intPreferencesKey("notif_due_soon_days")
         val NOTIF_HOUR_KEY = intPreferencesKey("notif_reminder_hour")
+        val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
     }
 }

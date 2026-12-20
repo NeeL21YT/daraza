@@ -60,13 +60,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         super.onCreate(savedInstanceState)
         extractNotificationRoute(intent)
 
-        // Hold the splash until the saved theme is known, so the first frame is never the wrong theme.
-        splash.setKeepOnScreenCondition { viewModel.appearance.value == null }
+        // Hold the splash until the saved theme and first-run flag are known: the first frame is never the wrong
+        // theme, and the app shell never flashes before onboarding (or vice versa).
+        splash.setKeepOnScreenCondition {
+            viewModel.appearance.value == null || viewModel.onboardingCompleted.value == null
+        }
 
         val container = (application as DarazaApplication).container
         setContent {
             val appearanceState by viewModel.appearance.collectAsStateWithLifecycle()
+            val onboardingState by viewModel.onboardingCompleted.collectAsStateWithLifecycle()
             val appearance = appearanceState ?: return@setContent
+            val onboardingCompleted = onboardingState ?: return@setContent
             val darkTheme = appearance.themeMode.resolveIsDark(systemIsDark = isSystemInDarkTheme())
 
             // Keep status/navigation bar icon colours in step with the *app* theme,
@@ -81,6 +86,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 DarazaTheme(darkTheme = darkTheme, textSize = appearance.textSize) {
                     DarazaApp(
                         initialLanguage = appearance.appLanguage,
+                        initialOnboardingCompleted = onboardingCompleted,
                         pendingRoute = pendingRoute,
                         onPendingRouteConsumed = { pendingRoute = null },
                     )

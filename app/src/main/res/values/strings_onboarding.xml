@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- First-run onboarding -->
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_get_started">Get started</string>
+    <string name="onboarding_page_of">Page %1$d of %2$d</string>
+
+    <string name="onboarding_welcome_title">Welcome to Daraza</string>
+    <string name="onboarding_welcome_body">Just speak. We\'ll handle the numbers. Daraza keeps track of the money you lend, right on your phone and with no account to create.</string>
+
+    <string name="onboarding_track_title">Every loan, clearly tracked</string>
+    <string name="onboarding_track_body">Add borrowers and loans, record repayments, and see who still owes what. Interest and balances are worked out for you.</string>
+
+    <string name="onboarding_private_title">Private by default</string>
+    <string name="onboarding_private_body">Your records stay on this phone and work offline. The voice assistant is optional, and nothing is saved until you confirm it.</string>
+</resources>

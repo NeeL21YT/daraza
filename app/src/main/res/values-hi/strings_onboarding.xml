@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- First-run onboarding -->
+    <string name="onboarding_skip">छोड़ें</string>
+    <string name="onboarding_get_started">शुरू करें</string>
+    <string name="onboarding_page_of">पृष्ठ %1$d / %2$d</string>
+
+    <string name="onboarding_welcome_title">Daraza में आपका स्वागत है</string>
+    <string name="onboarding_welcome_body">बस बोलिए। हिसाब हम संभाल लेंगे। Daraza आपके दिए गए उधार का हिसाब आपके फ़ोन पर रखता है — बिना कोई अकाउंट बनाए।</string>
+
+    <string name="onboarding_track_title">हर लोन, स्पष्ट रूप से</string>
+    <string name="onboarding_track_body">उधारकर्ता और लोन जोड़ें, भुगतान दर्ज करें और देखें कि किसका पैसा बाकी है। ब्याज और बकाया हम निकाल देते हैं।</string>
+
+    <string name="onboarding_private_title">गोपनीयता पहले</string>
+    <string name="onboarding_private_body">आपके रिकॉर्ड इसी फ़ोन पर रहते हैं और ऑफ़लाइन काम करते हैं। आवाज़ सहायक वैकल्पिक है, और आपकी पुष्टि के बिना कुछ भी सेव नहीं होता।</string>
+</resources>

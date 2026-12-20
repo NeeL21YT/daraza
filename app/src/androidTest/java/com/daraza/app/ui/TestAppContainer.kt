@@ -60,6 +60,8 @@ class TestAppContainer : AppContainer {
         private val size = MutableStateFlow(TextSize.STANDARD)
         private val language = MutableStateFlow(AppLanguage.ENGLISH)
         private val notifications = MutableStateFlow(NotificationPreferences())
+        // UI tests start inside the app; onboarding is covered separately.
+        private val onboarding = MutableStateFlow(true)
         override val themeMode = theme
         override suspend fun setThemeMode(mode: ThemeMode) { theme.value = mode }
         override val textSize = size
@@ -68,6 +70,8 @@ class TestAppContainer : AppContainer {
         override suspend fun setAppLanguage(language: AppLanguage) { this.language.value = language }
         override val notificationPreferences = notifications
         override suspend fun setNotificationPreferences(prefs: NotificationPreferences) { this.notifications.value = prefs }
+        override val onboardingCompleted = onboarding
+        override suspend fun setOnboardingCompleted(completed: Boolean) { onboarding.value = completed }
     }
     override val appMetaRepository: AppMetaRepository = object : AppMetaRepository {
         private val map = HashMap<String, String>()

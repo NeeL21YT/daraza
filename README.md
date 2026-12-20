@@ -13,7 +13,7 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 | | |
 |---|---|
 | **Package** | `com.daraza.app` |
-| **Version** | 0.6.1 (versionCode 7) |
+| **Version** | 0.6.2 (versionCode 8) |
 | **Platform** | Android 8.0+ (`minSdk 26`, `compileSdk`/`targetSdk 37`) |
 | **Stack** | Kotlin, Jetpack Compose, Material 3, Room, DataStore |
 | **Interface languages** | English and Hindi |
@@ -84,6 +84,8 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 ---
 
 ## Screens and navigation
+
+On a fresh install, a three-page onboarding introduces Daraza (welcome, loan tracking and privacy). It can be swiped or dismissed with **Skip**; completion is saved once, so later opens go straight to the dashboard.
 
 Five bottom tabs, everything else opens on top of them.
 

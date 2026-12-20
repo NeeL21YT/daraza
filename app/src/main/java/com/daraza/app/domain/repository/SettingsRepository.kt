@@ -26,4 +26,9 @@ interface SettingsRepository {
     val notificationPreferences: Flow<NotificationPreferences>
 
     suspend fun setNotificationPreferences(prefs: NotificationPreferences)
+
+    /** False on a fresh install; true once the first-run onboarding has been finished. */
+    val onboardingCompleted: Flow<Boolean>
+
+    suspend fun setOnboardingCompleted(completed: Boolean)
 }
