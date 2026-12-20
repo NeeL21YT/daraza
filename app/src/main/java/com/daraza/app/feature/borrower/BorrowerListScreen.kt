@@ -120,13 +120,14 @@ fun BorrowerListRoute(
     onOpenBorrower: (String) -> Unit,
     onAddBorrower: () -> Unit,
     onCreateLoan: () -> Unit,
+    onOpenCalendar: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val viewModel: BorrowerListViewModel = viewModel(
         factory = BorrowerListViewModel.factory(container.portfolioRepository, container.todayTicker.today),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    BorrowerListScreen(state, viewModel::onEvent, onOpenBorrower, onAddBorrower, onCreateLoan)
+    BorrowerListScreen(state, viewModel::onEvent, onOpenBorrower, onAddBorrower, onCreateLoan, onOpenCalendar)
 }
 
 /** The Ledger tab: clean switcher between Borrowers directory and Portfolio Transactions timeline. */
@@ -137,6 +138,7 @@ fun BorrowerListScreen(
     onOpenBorrower: (String) -> Unit,
     onAddBorrower: () -> Unit,
     onCreateLoan: () -> Unit,
+    onOpenCalendar: () -> Unit = {},
 ) {
     var mode by remember { mutableStateOf(LedgerMode.BORROWERS) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -175,7 +177,7 @@ fun BorrowerListScreen(
                             IconButton(onClick = { menuExpanded = true }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.ledger_sort_menu_cd))
                             }
-                            LedgerFilterMenu(menuExpanded, state, { menuExpanded = false }, onEvent)
+                            LedgerFilterMenu(menuExpanded, state, { menuExpanded = false }, onEvent, onOpenCalendar)
                         }
                     }
                 }
@@ -513,8 +515,15 @@ private fun LedgerFilterMenu(
     state: BorrowerListUiState,
     onDismiss: () -> Unit,
     onEvent: (BorrowerListEvent) -> Unit,
+    onOpenCalendar: () -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.calendar_tab_calendar)) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_calendar), contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = { onDismiss(); onOpenCalendar() },
+        )
+        HorizontalDivider()
         listOf(BorrowerSort.NAME to R.string.sort_name, BorrowerSort.OUTSTANDING to R.string.sort_outstanding).forEach { (sort, labelRes) ->
             DropdownMenuItem(
                 text = { Text(stringResource(labelRes)) },

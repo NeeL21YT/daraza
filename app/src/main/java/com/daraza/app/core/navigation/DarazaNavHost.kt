@@ -30,6 +30,9 @@ import com.daraza.app.feature.loan.LoanEditRoute
 import com.daraza.app.feature.loan.LoanPickerRoute
 import com.daraza.app.feature.loan.RateChangeRoute
 import com.daraza.app.feature.loan.TransactionHistoryRoute
+import com.daraza.app.feature.notifications.NotificationSettingsRoute
+import com.daraza.app.feature.notifications.RemindersRoute
+import com.daraza.app.feature.notifications.RemindersTab
 import com.daraza.app.feature.repayment.RepaymentHistoryRoute
 import com.daraza.app.feature.repayment.RepaymentRoute
 import com.daraza.app.feature.settings.BackupRoute
@@ -69,6 +72,9 @@ fun DarazaNavHost(
                     onAskDaraza = { nav.navigateToTopLevel(DarazaDestination.Assistant) },
                     onMicClick = { nav.navigateToTopLevel(DarazaDestination.Assistant) },
                     onOpenAnalytics = { nav.navigateToTopLevel(DarazaDestination.Analytics) },
+                    onOpenReminders = { nav.navigate(Routes.REMINDERS) },
+                    onOpenCalendar = { nav.navigate(Routes.CALENDAR) },
+                    onOpenReminderLoan = { nav.navigate(Routes.loan(it)) },
                 ),
             )
         }
@@ -80,6 +86,7 @@ fun DarazaNavHost(
                 onOpenBorrower = { nav.navigate(Routes.borrower(it)) },
                 onAddBorrower = { nav.navigate(Routes.ADD_BORROWER) },
                 onCreateLoan = { nav.navigate(Routes.createLoan()) },
+                onOpenCalendar = { nav.navigate(Routes.CALENDAR) },
             )
         }
         composable(DarazaDestination.Assistant.route) {
@@ -98,10 +105,35 @@ fun DarazaNavHost(
                 onOpenVoice = { nav.navigate(Routes.AI_VOICE) }, onOpenPin = { nav.navigate(Routes.AI_PIN) },
                 onOpenBackup = { nav.navigate(Routes.BACKUP) },
                 onOpenImportExport = { nav.navigate(Routes.IMPORT_EXPORT) },
+                onOpenNotifications = { nav.navigate(Routes.NOTIFICATIONS) },
             )
         }
 
-        // ------------------------------------------------ AI, voice and backup settings
+        // ------------------------------------------------ Reminders, calendar, AI, voice and backup settings
+        composable(Routes.REMINDERS) {
+            RemindersRoute(
+                initialTab = RemindersTab.ALERTS,
+                onBack = back,
+                onOpenLoan = { nav.navigate(Routes.loan(it)) },
+                onRecordRepayment = { nav.navigate(Routes.repay(it)) },
+                onOpenNotificationSettings = { nav.navigate(Routes.NOTIFICATIONS) },
+            )
+        }
+        composable(Routes.CALENDAR) {
+            RemindersRoute(
+                initialTab = RemindersTab.CALENDAR,
+                onBack = back,
+                onOpenLoan = { nav.navigate(Routes.loan(it)) },
+                onRecordRepayment = { nav.navigate(Routes.repay(it)) },
+                onOpenNotificationSettings = { nav.navigate(Routes.NOTIFICATIONS) },
+            )
+        }
+        composable(Routes.NOTIFICATIONS) {
+            NotificationSettingsRoute(
+                onBack = back,
+                onOpenReminders = { nav.navigate(Routes.REMINDERS) },
+            )
+        }
         composable(Routes.BACKUP) { BackupRoute(onBack = back) }
         composable(Routes.IMPORT_EXPORT) { ImportExportRoute(onBack = back) }
         composable(Routes.AI_GEMINI) { ProviderSettingsRoute(ProviderId.GEMINI, onBack = back, onSetUpPin = { nav.navigate(Routes.AI_PIN) }) }

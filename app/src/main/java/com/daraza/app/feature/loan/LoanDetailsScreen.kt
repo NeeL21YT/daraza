@@ -53,6 +53,7 @@ import com.daraza.app.R
 import com.daraza.app.core.common.LocalAppContainer
 import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
+import com.daraza.app.domain.finance.CollectionScheduleCalculator
 import com.daraza.app.domain.model.InterestCalculationType
 import com.daraza.app.domain.model.LoanBalance
 import com.daraza.app.domain.model.LoanDetailView
@@ -306,6 +307,22 @@ private fun Details(
                                     icon = painterResource(R.drawable.ic_calendar),
                                     label = stringResource(R.string.label_next_compounding),
                                     value = DateFormatter.format(next),
+                                )
+                            }
+                            val latestRepaymentDate = repayments.asSequence().filter { !it.isReversed }.maxOfOrNull { it.repaymentDate }
+                            val nextCollect = CollectionScheduleCalculator.nextCollectDateForLoan(
+                                loan = d.loan,
+                                config = d.currentConfiguration,
+                                status = d.status,
+                                latestRepaymentDate = latestRepaymentDate,
+                                asOf = d.asOf,
+                            )
+                            if (nextCollect != null) {
+                                HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
+                                TermIconRow(
+                                    icon = painterResource(R.drawable.ic_bell),
+                                    label = stringResource(R.string.reminders_next_collect_label),
+                                    value = DateFormatter.format(nextCollect),
                                 )
                             }
                             if (d.configurations.size > 1) {

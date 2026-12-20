@@ -52,6 +52,9 @@ import com.daraza.app.core.common.LocalAppContainer
 import com.daraza.app.core.designsystem.Size
 import com.daraza.app.core.designsystem.Spacing
 import com.daraza.app.domain.model.ActivityItem
+import com.daraza.app.domain.model.CollectionReminder
+import com.daraza.app.domain.model.ReminderFeed
+import com.daraza.app.domain.model.ReminderKind
 import com.daraza.app.domain.model.TransactionType
 import com.daraza.app.feature.common.labelRes
 import com.daraza.app.ui.components.AmountText
@@ -60,6 +63,7 @@ import com.daraza.app.ui.components.DarazaCard
 import com.daraza.app.ui.components.EmeraldHeroCard
 import com.daraza.app.ui.components.EmptyState
 import com.daraza.app.ui.components.HeaderCircleButton
+import com.daraza.app.ui.components.InitialAvatar
 import com.daraza.app.ui.components.PastelStatTile
 import com.daraza.app.ui.components.SectionHeader
 import com.daraza.app.ui.components.StatusBadgePill
@@ -67,6 +71,7 @@ import com.daraza.app.ui.components.TileTone
 import com.daraza.app.ui.components.TintedCircleIcon
 import com.daraza.app.ui.theme.AmountTextStyle
 import com.daraza.app.ui.theme.DarazaTheme
+import com.daraza.app.util.CurrencyFormatter
 import com.daraza.app.util.DateFormatter
 import com.daraza.app.util.Greeting
 import com.daraza.app.util.formatInr
@@ -81,12 +86,21 @@ data class DashboardActions(
     val onAskDaraza: () -> Unit,
     val onMicClick: () -> Unit,
     val onOpenAnalytics: () -> Unit = {},
+    val onOpenReminders: () -> Unit = {},
+    val onOpenCalendar: () -> Unit = {},
+    val onOpenReminderLoan: (String) -> Unit = {},
 )
 
 @Composable
 fun DashboardRoute(actions: DashboardActions) {
     val container = LocalAppContainer.current
-    val viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.factory(container.portfolioRepository, container.todayTicker.today))
+    val viewModel: DashboardViewModel = viewModel(
+        factory = DashboardViewModel.factory(
+            container.portfolioRepository,
+            container.todayTicker.today,
+            container.settingsRepository,
+        ),
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     DashboardScreen(state, actions)
 }
@@ -99,9 +113,18 @@ fun DashboardScreen(state: DashboardUiState, actions: DashboardActions) {
         contentPadding = PaddingValues(horizontal = Spacing.screenHorizontal, vertical = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        item(key = "header") { Header(greeting.textRes, actions) }
+        item(key = "header") { Header(greeting.textRes, state.reminders.urgentCount, actions) }
         item(key = "hero") { HeroOutstandingCard(state) }
         item(key = "overview") { Overview(state) }
+        if (state.reminders.items.isNotEmpty()) {
+            item(key = "collect_alerts") {
+                UpcomingRemindersCard(
+                    feed = state.reminders,
+                    onViewAll = actions.onOpenReminders,
+                    onOpenLoan = actions.onOpenReminderLoan,
+                )
+            }
+        }
         item(key = "actions") { QuickActions(actions) }
         item(key = "assistant") { AssistantCard(onOpen = actions.onAskDaraza, onMicClick = actions.onMicClick) }
         item(key = "recent") { RecentActivity(state.recent, actions.onViewLedger) }
@@ -109,7 +132,7 @@ fun DashboardScreen(state: DashboardUiState, actions: DashboardActions) {
 }
 
 @Composable
-private fun Header(greetingRes: Int, actions: DashboardActions) {
+private fun Header(greetingRes: Int, urgentCount: Int, actions: DashboardActions) {
     DarazaBrandHeader(
         title = stringResource(R.string.app_name),
         subtitle = stringResource(greetingRes),
@@ -120,15 +143,15 @@ private fun Header(greetingRes: Int, actions: DashboardActions) {
             onClick = actions.onViewLedger,
         )
         HeaderCircleButton(
-            icon = painterResource(R.drawable.ic_nav_analytics),
-            contentDescription = stringResource(R.string.dashboard_reports_cd),
-            onClick = actions.onOpenAnalytics,
+            icon = painterResource(R.drawable.ic_calendar),
+            contentDescription = stringResource(R.string.calendar_cd),
+            onClick = actions.onOpenCalendar,
         )
         HeaderCircleButton(
-            icon = painterResource(R.drawable.ic_mic),
-            contentDescription = stringResource(R.string.dashboard_mic_cd),
-            onClick = actions.onMicClick,
-            badgeDot = true,
+            icon = painterResource(R.drawable.ic_bell),
+            contentDescription = stringResource(R.string.dashboard_reminders_cd),
+            onClick = actions.onOpenReminders,
+            badgeDot = urgentCount > 0,
         )
     }
 }
@@ -263,6 +286,80 @@ private fun CompactSummaryCell(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(value, style = AmountTextStyle.Compact, fontWeight = FontWeight.Bold, color = valueColor, maxLines = 1)
+    }
+}
+
+@Composable
+private fun UpcomingRemindersCard(
+    feed: ReminderFeed,
+    onViewAll: () -> Unit,
+    onOpenLoan: (String) -> Unit,
+) {
+    val ext = DarazaTheme.colors
+    val preview = feed.items.take(2)
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.dashboard_collect_banner_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.dashboard_collect_banner_more, feed.items.size),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clickable(onClick = onViewAll)
+                    .padding(horizontal = Spacing.xs, vertical = Spacing.xxs),
+            )
+        }
+        DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.sm) {
+            preview.forEachIndexed { idx, item ->
+                if (idx > 0) HorizontalDivider(color = ext.hairlineBorder)
+                DashboardReminderRow(item) { onOpenLoan(item.loanId) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardReminderRow(item: CollectionReminder, onClick: () -> Unit) {
+    val ext = DarazaTheme.colors
+    val (badge, bg, fg) = when (item.kind) {
+        ReminderKind.OVERDUE -> Triple(stringResource(R.string.reminders_badge_overdue), ext.roseTile, ext.onRoseTile)
+        ReminderKind.DUE_TODAY -> Triple(stringResource(R.string.reminders_badge_due_today), ext.amberTile, ext.onAmberTile)
+        ReminderKind.COLLECT_INTEREST_TODAY -> Triple(stringResource(R.string.reminders_badge_collect_today), ext.mintTile, ext.onMintTile)
+        ReminderKind.DUE_SOON -> Triple(stringResource(R.string.reminders_badge_due_soon), ext.amberTile, ext.onAmberTile)
+        ReminderKind.UPCOMING_COLLECT_DAY -> Triple(stringResource(R.string.reminders_badge_upcoming), ext.tealTile, ext.onTealTile)
+    }
+    val note = when (item.kind) {
+        ReminderKind.OVERDUE -> pluralStringResource(R.plurals.reminders_desc_overdue_days, item.daysDelta, item.daysDelta)
+        ReminderKind.DUE_TODAY -> stringResource(R.string.reminders_desc_due_today)
+        ReminderKind.COLLECT_INTEREST_TODAY -> stringResource(R.string.reminders_desc_collect_today, CurrencyFormatter.formatInr(item.accruedInterest.amountInPaise))
+        ReminderKind.DUE_SOON -> pluralStringResource(R.plurals.reminders_desc_due_in, item.daysDelta, item.daysDelta, DateFormatter.format(item.triggerDate))
+        ReminderKind.UPCOMING_COLLECT_DAY -> pluralStringResource(R.plurals.reminders_desc_collect_in, item.daysDelta, item.daysDelta, DateFormatter.format(item.triggerDate))
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = Spacing.xs, horizontal = Spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        InitialAvatar(item.borrowerName, size = 38.dp)
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(item.borrowerName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                StatusBadgePill(badge, bg, fg)
+            }
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        AmountText(item.outstanding, style = AmountTextStyle.Compact)
     }
 }
 

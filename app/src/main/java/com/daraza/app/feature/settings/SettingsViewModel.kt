@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.daraza.app.domain.model.AppLanguage
+import com.daraza.app.domain.model.NotificationPreferences
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import com.daraza.app.domain.repository.SettingsRepository
@@ -33,6 +34,9 @@ class SettingsViewModel(private val repository: SettingsRepository, private val 
 
     val appLanguage: StateFlow<AppLanguage> = repository.appLanguage
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppLanguage.Default)
+
+    val notificationPreferences: StateFlow<NotificationPreferences> = repository.notificationPreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NotificationPreferences())
 
     fun onTextSizeSelected(size: TextSize) {
         viewModelScope.launch { repository.setTextSize(size) }

@@ -54,9 +54,11 @@ import com.daraza.app.core.designsystem.Spacing
 import com.daraza.app.core.platform.AppInfo
 import com.daraza.app.data.backup.BackupService
 import com.daraza.app.domain.model.AppLanguage
+import com.daraza.app.domain.model.NotificationPreferences
 import com.daraza.app.domain.model.TextSize
 import com.daraza.app.domain.model.ThemeMode
 import com.daraza.app.feature.ai.ProviderStatusBadge
+import com.daraza.app.feature.notifications.reminderHourLabelRes
 import com.daraza.app.ui.components.DarazaCard
 import com.daraza.app.ui.components.PillSegmentedTabs
 import com.daraza.app.ui.components.SectionHeader
@@ -73,6 +75,7 @@ fun SettingsRoute(
     onOpenPin: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
     onOpenImportExport: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
 ) {
     val container = LocalAppContainer.current
     val viewModel: SettingsViewModel = viewModel(
@@ -83,11 +86,13 @@ fun SettingsRoute(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val textSize by viewModel.textSize.collectAsStateWithLifecycle()
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val notificationPrefs by viewModel.notificationPreferences.collectAsStateWithLifecycle()
     val appInfo = remember { AppInfo.current() }
     SettingsScreen(
         themeMode = themeMode,
         textSize = textSize,
         appLanguage = appLanguage,
+        notificationPrefs = notificationPrefs,
         appInfo = appInfo,
         onThemeSelected = viewModel::onThemeSelected,
         onTextSizeSelected = viewModel::onTextSizeSelected,
@@ -100,6 +105,7 @@ fun SettingsRoute(
         onOpenPin = onOpenPin,
         onOpenBackup = onOpenBackup,
         onOpenImportExport = onOpenImportExport,
+        onOpenNotifications = onOpenNotifications,
         backupService = container.backupService,
     )
 }
@@ -113,6 +119,7 @@ fun SettingsScreen(
     onTextSizeSelected: (TextSize) -> Unit,
     appLanguage: AppLanguage = AppLanguage.Default,
     onAppLanguageSelected: (AppLanguage) -> Unit = {},
+    notificationPrefs: NotificationPreferences = NotificationPreferences(),
     aiStatuses: Map<ProviderId, ProviderStatus> = emptyMap(),
     pinSet: Boolean = false,
     onOpenGemini: () -> Unit = {},
@@ -121,6 +128,7 @@ fun SettingsScreen(
     onOpenPin: () -> Unit = {},
     onOpenBackup: () -> Unit = {},
     onOpenImportExport: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     backupService: BackupService? = null,
 ) {
     val ext = DarazaTheme.colors
@@ -205,6 +213,22 @@ fun SettingsScreen(
                         description = stringResource(R.string.pref_regional_value),
                         onClick = onOpenVoice,
                         tag = "settings_regional",
+                    )
+                    HorizontalDivider(color = ext.hairlineBorder)
+                    val notifDesc = if (notificationPrefs.enabled) {
+                        stringResource(
+                            R.string.settings_notifications_sub_on,
+                            stringResource(reminderHourLabelRes(notificationPrefs.reminderHour)),
+                        )
+                    } else {
+                        stringResource(R.string.settings_notifications_sub_off)
+                    }
+                    SettingsIconNavRow(
+                        icon = painterResource(R.drawable.ic_bell),
+                        title = stringResource(R.string.settings_notifications_title),
+                        description = notifDesc,
+                        onClick = onOpenNotifications,
+                        tag = "settings_notifications",
                     )
                 }
             }
