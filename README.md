@@ -8,7 +8,7 @@
 
 Daraza is an **offline-first personal lending manager for Android**, built for India (amounts in ₹ INR). It keeps track of money you have lent, the repayments you receive, the interest that has built up and who still owes what, all on your own phone. There is no account, no sign-up and no server of ours.
 
-It is made for people who would rather talk than type: small shopkeepers, local merchants, individual lenders, freelancers and families who lend informally. An optional assistant lets you say *"Ravi ko 5000 diye 2% par"* and turns it into a loan you can review and confirm. The assistant uses **your own** Google Gemini key and an optional Sarvam key. Daraza never sees either.
+It is made for people who would rather talk than type: small shopkeepers, local merchants, individual lenders, freelancers and families who lend informally. An optional assistant lets you say *"Ravi ko 5000 diye 2% par"* and turns it into a loan you can review and confirm. The assistant can run **entirely on the phone with no internet and no key**: download a small AI model once (on any connection, for example Wi-Fi in town), and from then on it works with no signal, which suits shops, farms and villages with poor or no coverage. Or it can use **your own** Google Gemini key and an optional Sarvam key. Daraza never sees either.
 
 | | |
 |---|---|
@@ -69,7 +69,7 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 
 **Assistant and voice (optional)**
 
-- Chat by typing or speaking in English, Hindi or Hinglish. The chat can run **on your phone** with a small downloaded model (no key, no internet after the download) or through Google Gemini with your own key.
+- Chat by typing or speaking in English, Hindi or Hinglish. The chat can run **on your phone** with a small downloaded model (no key, and **no internet after the one-time download**, so it works in remote areas with no network) or through Google Gemini with your own key.
 - It can add a borrower, create a loan, record a repayment or edit a loan (principal, maturity date or interest rate), always as a card you confirm.
 - The assistant can answer in Hindi or English and read replies aloud.
 
@@ -162,6 +162,14 @@ The assistant is a thin, **confirmation-first** layer over the same repositories
 
 **On-device AI (default).** The chat provider defaults to **Local AI**. Models are never bundled: from Settings you download one profile (Gemma 3 270M IT, about 250 MB; Qwen3 0.6B, about 640 MB; or Qwen3 1.7B, about 1.8 GB) from Hugging Face. The download resumes if interrupted and is verified against the published SHA-256 before use. Inference runs through an embedded **llama.cpp** runtime (arm64 and x86_64), and a compact prompt keeps requests inside a small context window. With a local model, answers are shown as Daraza's own verified sentence rather than being reworded by the model. Switch to Gemini any time in Settings.
 
+**Using the assistant with no internet (remote areas).** Everything in the lending app already works offline. The AI chat can too:
+
+1. Once, while you have any internet connection (home or town Wi-Fi, mobile data), open Settings → AI and voice and download the model your phone recommends. The download can be paused and resumes where it stopped, which helps on a weak connection.
+2. After that, typed chat, borrower and loan questions, per-day/month/year interest, what-if repayments and proposals you confirm all work with **no network at all**. Nothing is sent anywhere.
+3. Voice input uses your phone's own speech recognition. It also works offline only if the phone has an offline language pack installed for your language (Voice and language settings show what your phone offers); the optional Sarvam voice and the Gemini option always need internet.
+
+The model must fit your phone's memory: roughly 3 GB phones can run Gemma 270M, 4 GB phones also Qwen 0.6B, and Qwen 1.7B needs 6 GB or more. Unsupported models are shown disabled with the reason. The models are small, so very unusual wording may need rephrasing; the lending records and every figure are always calculated by Daraza itself.
+
 ---
 
 ### Assistant benchmark (measured on real on-device models)
@@ -201,7 +209,7 @@ To re-record on your own device (never through Gradle's connected-test task, whi
 | Feature | What is sent | To whom | When |
 |---|---|---|---|
 | Lending records, balances, analytics, backups, import/export | Nothing | N/A | Never |
-| Assistant chat with Local AI | Nothing. The model runs on your phone. | N/A | Never (only the one-time model download contacts Hugging Face) |
+| Assistant chat with Local AI | Nothing. The model runs on your phone and works with no internet. | N/A | Never (only the one-time model download contacts Hugging Face) |
 | Assistant chat with Gemini | Your message and the last few turns of the conversation, plus a system prompt with today's date. No ledger is uploaded to interpret a request. | Google Gemini, with your key | Only when you send a message |
 | "Ask your ledger" answers | The question and the figures Daraza already calculated (which can include borrower names and amounts), so Gemini can word the reply. If the wording adds any amount of its own, Daraza shows its own sentence instead. | Google Gemini, with your key | Only when you ask a read-only question |
 | Native speech recognition | Audio, handled by your phone's own recognition service | Your device's speech service (on-device where supported) | Only while you are speaking |
