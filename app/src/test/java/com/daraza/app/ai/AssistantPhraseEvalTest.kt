@@ -93,7 +93,7 @@ class AssistantPhraseEvalTest {
         val dir = java.io.File(javaClass.classLoader!!.getResource("eval")?.toURI() ?: return@runTest)
         val files = dir.listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.name }.orEmpty()
         val report = StringBuilder()
-        val floors = mapOf("gemma-3-270m-it" to 67, "qwen3-0.6b" to 68, "qwen3-1.7b" to 68)
+        val floors = mapOf("gemma-3-270m-it" to 68, "qwen3-0.6b" to 68, "qwen3-1.7b" to 68)
         val belowFloor = mutableListOf<String>()
         for (f in files) {
             val root = Json.parseToJsonElement(f.readText()).jsonObject

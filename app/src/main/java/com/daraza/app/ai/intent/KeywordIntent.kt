@@ -10,26 +10,26 @@ package com.daraza.app.ai.intent
 object KeywordIntent {
     private fun re(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
-    private val INTEREST = re("""\b(interest|intrest|interst|intarest|byaaj|byaj|vyaj|biyaj|earn\w*|income|getting|kamai|kama\w*)\b""")
+    private val INTEREST = re("""\b(interest|intrest|interst|intarest|intreset|interet|intrst|byaaj|byaj|vyaj|biyaj|earn\w*|income|getting|kamai|kama\w*)\b""")
     private val INTEREST_HINDI = listOf("ब्याज", "कमाई", "कमा", "आमदनी")
-    private val TOP = re("""\b(who\s+owes\s+(me\s+)?(the\s+)?most|owes\s+(me\s+)?the\s+most|biggest\s+borrower|sabse\s+(zyada|jyada|jada))\b""")
+    private val TOP = re("""\b(who\s+owes?\s+(?:me\s+)?(?:the\s+)?most|owes?\s+(?:me\s+)?the\s+most|biggest\s+borrower|sabse\s+(?:zyada|jyada|jada))\b""")
     private val TOP_HINDI = listOf("सबसे ज़्यादा", "सबसे ज्यादा")
-    private val OVERDUE = re("""\b(overdue|late|defaulter|atideya|due\s+date\s+(has\s+)?passed)\b""")
+    private val OVERDUE = re("""\b(overdue|late|defaulter|atideya|due\s+date\s+(?:has\s+)?passed|date\s+(?:pass|passed|finish|over))\b""")
     private val OVERDUE_HINDI = listOf("अतिदेय", "देर से", "समय सीमा")
-    private val TOTAL_LENT = re("""\b(total\s+lent|lent\s+in\s+total|how\s+much\s+(have\s+i|did\s+i)\s+lent?|kul\s+(diya|udhar)|kitna\s+(diya|udhar))\b""")
+    private val TOTAL_LENT = re("""\b(total\s+lent|lent\s+in\s+total|how\s+much\s+(?:have\s+i|did\s+i|i)\s+(?:lent?|give|gave)\s*(?:in\s+)?total|total\s+(?:i\s+)?(?:lent|give|gave)|kul\s+(?:diya|udhar)|kitna\s+(?:diya|udhar))\b""")
     private val TOTAL_LENT_HINDI = listOf("कुल दिया", "कुल उधार", "कितना दिया")
-    private val LOAN_DETAILS = re("""\b(when\s+did\s+i\s+(lend|lent|give|gave)|kab\s+(diya|diye|liya)|loan\s+details?|details?\s+of\s+.*loan)\b""")
+    private val LOAN_DETAILS = re("""\b(when\s+(?:did|do)\s+i\s+(?:lend|lent|give|gave)|when\s+(?:[a-z]+\s+)?(?:take|took|borrow|borrowed)\s+(?:a\s+)?loan|kab\s+(?:diya|diye|liya)|loan\s+details?|details?\s+of\s+.*loan|which\s+date\s+.*loan)\b""")
     private val LOAN_DETAILS_HINDI = listOf("कब दिया", "कब दिए", "कब लोन लिया", "कब कर्ज़ लिया", "कब लिया", "लोन की जानकारी", "कर्ज़ की जानकारी")
     private val MONTHLY_SUMMARY = re("""\b(monthly\s+summary|month'?s\s+summary|masik)\b""")
     private val MONTHLY_SUMMARY_HINDI = listOf("मासिक", "मासिक विवरण")
-    private val BORROWER_COUNT = re("""\b(how\s+many\s+(borrowers?|people|customers|clients)|kitne\s+(borrowers?|log|logon|customers?))\b""")
+    private val BORROWER_COUNT = re("""\b(how\s+many\s+(?:borrowers?|people|person|customers?|clients?)|kitne\s+(?:borrowers?|log|logon|customers?))\b""")
     private val BORROWER_COUNT_HINDI = listOf("कितने उधारकर्ता", "कितने लोग")
     private val HISTORY = re("""\b(repayment\s+history|payment\s+history|repaid|paid\s+back|payments?|bhugtan|wapas|vapas|lautaya|returned)\b""")
     private val HISTORY_HINDI = listOf("भुगतान", "चुकाया")
     private val OUTSTANDING = re(
-        """\b(owe|owes|owed|outstanding|balance|pending|principal(?:\s+amount)?|will\s+i\s+(?:get|receive)|get\s+from|receive\s+from|baaki|baki|bakaya|dena|dega|degi|lena(?:\s+hai)?|milega|milna|due|bahar)\b""",
+        """\b(owe|owes|owed|outstanding|balance|balnce|balanc|blnc|pending|amout|mony|principal(?:\s+amount)?|will\s+i\s+(?:get|receive)|(?:i\s+)?(?:get|take|receive)\s+from|how\s+much\s+(?:take|get)|(?:has|have|need(?:s)?)\s+to\s+pay|to\s+pay\s+me|baaki|baki|bakaya|dena|dega|degi|lena(?:\s+hai)?|milega|milna|due|bahar|outside)\b""",
     )
-    private val OUTSTANDING_HINDI = listOf("बकाया", "बाकी", "देना", "कितना", "मूलधन", "मिलना है", "लेना है")
+    private val OUTSTANDING_HINDI = listOf("बकाया", "बाकी", "देना", "कितना", "मूलधन", "मिलना है", "लेना है", "देना होगा", "देनी होगी", "देना पड़ेगा", "देनी पड़ेगी")
 
     private val FOLLOW_UP = re("""^(what about|how about|and|aur|or|then|uska|iska|unka|unki|uski)\b""")
     private val NAME_QUESTION = re("""^\S+(\s+\S+)?\s*\?$""")
@@ -82,14 +82,40 @@ object KeywordIntent {
     private val HINDI_DEFINITIONAL = listOf("क्या है", "किसे कहते", "मतलब क्या", "अंतर क्या", "क्या अंतर", "अंतर है", "फ़र्क", "फर्क", "समझाओ")
     private val HINDI_PERSONAL_CUE = listOf("मेरा", "मेरे", "मेरी", "मुझे", "कुल", "बाकी", "बकाया")
 
+    private val CONCEPTUAL_FINANCE_QUESTION = re(
+        """\b(?:difference\s+between\b.*\b(?:simple|compound|interest|flat|reducing)|(?:what(?:'?s|\s+is|\s+are)|explain|define|meaning\s+of|how\s+(?:does|do|is))\s+(?:the\s+)?(?:difference\s+between\s+)?(?:simple|compound)(?:\s+(?:and|or|vs)\s+(?:simple|compound))?\s+interest|simple\s+(?:vs|or)\s+compound)\b""",
+    )
+    private val CONCEPT_LEDGER_EXCLUSION = re("""\b(?:total|lent|balance|pending|overdue|summary|repaid|paid|history|earnings?|borrower|borrowers)\b""")
+    private val HINDI_CONCEPT_EXCLUSION = listOf("ब्याज दर", "उधारकर्ता", "भुगतान", "कर्ज़दार", "बकाया", "कुल दिया")
+
+    /**
+     * True only for unambiguous conceptual/educational finance questions (never borrower/portfolio ledger queries).
+     * Used by AssistantEngine to stop small local models from dumping portfolio balances on "simple vs compound" questions.
+     */
+    fun isConceptualQuestion(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        if (PERSONAL_LEDGER_CUE.containsMatchIn(t) || t.any { it.isDigit() }) return false
+        if (t.contains("'s", ignoreCase = true) || t.contains("\u2019s", ignoreCase = true)) return false
+        if (t.contains("partial", ignoreCase = true) && t.contains("remaining", ignoreCase = true) && t.contains("full", ignoreCase = true)) {
+            return true
+        }
+        if (CONCEPT_LEDGER_EXCLUSION.containsMatchIn(t)) return false
+        return CONCEPTUAL_FINANCE_QUESTION.containsMatchIn(t) ||
+            (HINDI_DEFINITIONAL.any { t.contains(it) } && HINDI_PERSONAL_CUE.none { t.contains(it) } && HINDI_CONCEPT_EXCLUSION.none { t.contains(it) })
+    }
+
+    fun isDefinitionalQuestion(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        if (isConceptualQuestion(t)) return true
+        if (DEFINITIONAL_QUESTION.containsMatchIn(t) && !PERSONAL_LEDGER_CUE.containsMatchIn(t)) return true
+        return HINDI_DEFINITIONAL.any { t.contains(it) } && HINDI_PERSONAL_CUE.none { t.contains(it) }
+    }
+
     fun interpret(text: String): Interpretation? {
         val t = text.trim()
-        if (t.isEmpty()) return null
-        if (t.contains("partial", ignoreCase = true) && t.contains("remaining", ignoreCase = true) && t.contains("full", ignoreCase = true) && !PERSONAL_LEDGER_CUE.containsMatchIn(t)) {
-            return null
-        }
-        if (DEFINITIONAL_QUESTION.containsMatchIn(t) && !PERSONAL_LEDGER_CUE.containsMatchIn(t)) return null
-        if (HINDI_DEFINITIONAL.any { t.contains(it) } && HINDI_PERSONAL_CUE.none { t.contains(it) }) return null
+        if (t.isEmpty() || isDefinitionalQuestion(t)) return null
         fun any(r: Regex, h: List<String>) = r.containsMatchIn(t) || h.any { t.contains(it) }
         return when {
             any(TOP, TOP_HINDI) -> Interpretation(IntentType.GET_OUTSTANDING_BALANCE, Entities(focus = QueryFocus.TOP_BORROWER))

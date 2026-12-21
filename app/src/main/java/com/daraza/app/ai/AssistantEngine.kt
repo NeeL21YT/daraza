@@ -111,13 +111,37 @@ class AssistantEngine(
                 if (pendingProposal == null) {
                     val isExplicitTransferOrFuture = grammar != null &&
                         (grammar.isCreateLoanStatement || grammar.isExplicitRepaymentStatement || grammar.isFutureRepaymentPromise)
-                    // "Unknown", or a what-if repayment the user's words give no reason to believe in (or clearly a completed repayment):
+                    // "Unknown", or a what-if repayment the user's words give no reason to believe in (or clearly a completed repayment / negated no-payment projection):
+                    val isNegatedNoPay = grammar?.isNegatedNonPaymentHypothetical == true
+                    val isSpeakerBorrowed = grammar?.isSpeakerBorrowedStatement == true
+                    val isObligation = grammar?.isOutstandingObligation == true
+                    val isRateComparison = grammar?.isHypotheticalRateComparison == true
                     val unsupportedWhatIf = interpretation.intent == IntentType.SIMULATE_REPAYMENT &&
-                        (!KeywordIntent.mentionsWhatIfOrAmount(latest) || (grammar?.isExplicitRepaymentStatement == true && !grammar.isHypotheticalRepayment))
+                        (isNegatedNoPay || !KeywordIntent.mentionsWhatIfOrAmount(latest) || (grammar?.isExplicitRepaymentStatement == true && !grammar.isHypotheticalRepayment))
                     // A model turning a plain question into an action (no amount, no action verb in the user's words) is wrong.
                     val unsupportedAction = interpretation.intent.changesData && !KeywordIntent.looksLikeAction(latest) && !isExplicitTransferOrFuture
                     val vague = interpretation.intent == IntentType.GENERAL_QUESTION || interpretation.intent == IntentType.CLARIFICATION_REQUIRED
-                    if (interpretation.intent == IntentType.UNKNOWN_INTENT || unsupportedWhatIf || unsupportedAction) {
+                    if (!isExplicitTransferOrFuture &&
+                        KeywordIntent.isConceptualQuestion(latest) &&
+                        (interpretation.intent.isQuery || interpretation.intent == IntentType.UNKNOWN_INTENT || (vague && interpretation.reply.isNullOrBlank()))
+                    ) {
+                        interpretation = interpretation.copy(intent = IntentType.GENERAL_QUESTION)
+                    } else if (isSpeakerBorrowed || isRateComparison) {
+                        // Let NluValidator emit the explicit safety rejection / comparison clarification instead of reversing direction or editing.
+                        interpretation = interpretation.copy(intent = IntentType.CLARIFICATION_REQUIRED)
+                    } else if (isObligation && !isExplicitTransferOrFuture) {
+                        interpretation = interpretation.copy(intent = IntentType.GET_OUTSTANDING_BALANCE)
+                    } else if (isNegatedNoPay && !isExplicitTransferOrFuture) {
+                        val targetIntent = if (grammar.isInterestQuery) IntentType.GET_INTEREST_SUMMARY else IntentType.GET_OUTSTANDING_BALANCE
+                        interpretation = interpretation.copy(intent = targetIntent)
+                    } else if (grammar?.isCreateLoanStatement == true &&
+                        interpretation.intent != IntentType.CREATE_LOAN &&
+                        interpretation.intent != IntentType.EDIT_LOAN &&
+                        interpretation.intent != IntentType.ADD_BORROWER &&
+                        !grammar.isEditRequest
+                    ) {
+                        interpretation = interpretation.copy(intent = IntentType.CREATE_LOAN)
+                    } else if (interpretation.intent == IntentType.UNKNOWN_INTENT || unsupportedWhatIf || unsupportedAction) {
                         when {
                             grammar?.isFutureRepaymentPromise == true -> interpretation = interpretation.copy(intent = IntentType.RECORD_REPAYMENT)
                             grammar?.isExplicitRepaymentStatement == true -> interpretation = interpretation.copy(intent = IntentType.RECORD_REPAYMENT)

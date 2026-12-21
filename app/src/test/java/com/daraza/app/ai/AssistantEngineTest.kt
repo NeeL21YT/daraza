@@ -608,4 +608,51 @@ class AssistantEngineTest {
         assertEquals("यह कर्ज़ बनाएँ?", propHindi.card.title)
         assertTrue(propHindi.card.rows.any { it.label == "कर्ज़ का प्रकार" && it.value == "अनिश्चित अवधि" })
     }
+
+    @Test fun `local misclassified conceptual question and verbless ko loan recover via deterministic guards`() = runTest {
+        settings.setChatProvider(ChatProvider.LOCAL)
+        val local = ScriptedProvider(
+            text("""{"intent":"GET_OUTSTANDING_BALANCE","entities":{}}"""),
+            text("""{"intent":"GET_PROJECTED_TOTAL","entities":{"date":"2027-12-21"}}"""),
+        )
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+
+        val concept = eng.handle(user("what is the difference between simple and compound interest")) as EngineResult.Reply
+        assertTrue("Expected conceptual explanation, got: ${concept.text}", concept.text.contains("Simple interest", ignoreCase = true))
+
+        val compoundLoan = (eng.handle(user("Reema ko 10000 1.5% monthly compound quarterly due next year")) as EngineResult.Proposal).action as com.daraza.app.ai.action.CreateLoanAction
+        assertEquals("Reema", compoundLoan.borrowerName)
+        assertEquals(1_000_000L, compoundLoan.principalPaise)
+        assertEquals("1.5", compoundLoan.rate)
+        assertEquals(com.daraza.app.domain.model.InterestRatePeriod.MONTHLY, compoundLoan.ratePeriod)
+        assertEquals(com.daraza.app.domain.model.InterestCalculationType.COMPOUND, compoundLoan.calculationType)
+        assertEquals(com.daraza.app.domain.model.CompoundingFrequency.QUARTERLY, compoundLoan.compounding)
+        assertEquals(com.daraza.app.domain.model.LoanType.FIXED_TERM, compoundLoan.loanType)
+
+        // Existing GENERAL_QUESTION reply for conceptual finance question is preserved rather than wiped.
+        settings.setChatProvider(ChatProvider.GEMINI)
+        val gem = ScriptedProvider(
+            text("""{"intent":"GENERAL_QUESTION","reply":"Simple interest is only on the principal."}"""),
+        )
+        val engGem = AssistantEngine(gem, IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+        val gemReply = engGem.handle(user("what is simple interest?")) as EngineResult.Reply
+        assertEquals("Simple interest is only on the principal.", gemReply.text)
+    }
+
+    @Test fun `local model negated non-payment hypothetical returns projected balance instead of asking repayment amount`() = runTest {
+        settings.setChatProvider(ChatProvider.LOCAL)
+        val local = ScriptedProvider(
+            text("""{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Rahul"}}"""),
+            text("sorry not json"),
+            text("still not json"),
+        )
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, local)
+
+        val proj = eng.handle(user("if Rahul doesn't pays me till August 2027 how much she has to pay me")) as EngineResult.Answer
+        assertTrue("Expected August 2027 projection, got: ${proj.text}", proj.text.contains("31 Aug 2027"))
+        assertTrue("Expected assuming no repayments, got: ${proj.text}", proj.text.contains("assuming no repayments", ignoreCase = true))
+
+        val recovered = eng.handle(user("if Rahul doesn't pays me till August 2027 how much he has to pay me")) as EngineResult.Answer
+        assertTrue("Expected August 2027 projection on malformed fallback, got: ${recovered.text}", recovered.text.contains("31 Aug 2027"))
+    }
 }

@@ -856,6 +856,9 @@ class LedgerQueryService(
                 val beforeTotal = p.outstandingPrincipalBefore + p.outstandingInterestBefore
                 val b = Builder()
                 b.money(AiStrings.tr(hi, "Owed on $dateText (before)", "$dateText को कुल बकाया (पहले)"), beforeTotal)
+                b.money(AiStrings.tr(hi, "Principal before", "पहले मूलधन"), p.outstandingPrincipalBefore)
+                b.money(AiStrings.tr(hi, "Accrued interest before", "पहले अर्जित ब्याज"), p.outstandingInterestBefore)
+                b.text(AiStrings.tr(hi, "Allocation rule", "भुगतान विभाजन नियम"), AiStrings.allocationPolicyLabel(p.allocationPolicy, hi))
                 b.money(AiStrings.tr(hi, "Hypothetical payment ($dateText)", "अनुमानित भुगतान ($dateText)"), p.amount)
                 b.money(AiStrings.tr(hi, "Goes to interest", "ब्याज में जाएगा"), p.toInterest)
                 b.money(AiStrings.tr(hi, "Goes to principal", "मूलधन में जाएगा"), p.toPrincipal)

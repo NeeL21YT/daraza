@@ -21,8 +21,8 @@ android {
         applicationId = "com.daraza.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.6.4"
+        versionCode = 11
+        versionName = "0.6.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Keep the APK small: Daraza ships English (default) and Hindi interface resources.
         androidResources.localeFilters += listOf("en", "hi")

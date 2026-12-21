@@ -5,6 +5,7 @@ import com.daraza.app.domain.model.CompoundingFrequency
 import com.daraza.app.domain.model.InterestCalculationType
 import com.daraza.app.domain.model.InterestRatePeriod
 import com.daraza.app.domain.model.LoanStatus
+import com.daraza.app.domain.model.RepaymentAllocation
 import com.daraza.app.util.DateFormatter
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -105,6 +106,12 @@ object AiStrings {
             LoanStatus.DRAFT -> "प्रारूप"
             LoanStatus.CANCELLED -> "रद्द"
         }
+    }
+
+    fun allocationPolicyLabel(policy: RepaymentAllocation, hi: Boolean): String = when (policy) {
+        RepaymentAllocation.INTEREST_FIRST -> tr(hi, "interest-first", "पहले ब्याज, फिर मूलधन")
+        RepaymentAllocation.PRINCIPAL_FIRST -> tr(hi, "principal-first", "पहले मूलधन, फिर ब्याज")
+        RepaymentAllocation.PROPORTIONAL -> tr(hi, "proportional", "आनुपातिक")
     }
 
     fun domainError(err: DomainError, hi: Boolean): String {

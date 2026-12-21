@@ -111,7 +111,10 @@ class AssistantFlowTest : ViewModelTestBase() {
         val id = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }.messages.single { it.kind == MessageKind.PROPOSAL }.id
         val before = ledgerCounts()
         vm.onCancelAction(id)
-        val s = vm.await { it.messages.any { m -> m.status == ActionStatus.CANCELLED.name } }
+        val s = vm.await {
+            it.messages.any { m -> m.status == ActionStatus.CANCELLED.name } &&
+                it.messages.lastOrNull()?.kind == MessageKind.ASSISTANT
+        }
         assertEquals(before, ledgerCounts()); assertEquals(Phase.IDLE, s.phase)
         assertTrue(s.messages.last().text.contains("haven't saved anything"))
         vm.onConfirm(id) // a cancelled proposal cannot be confirmed afterwards

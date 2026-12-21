@@ -106,7 +106,7 @@ object NameMatcher {
         return if (fuzzy.isEmpty()) null else Match(Quality.FUZZY, fuzzy.map { it.first })
     }
 
-    private fun hasDevanagari(s: String): Boolean = s.any { it in '\u0900'..'\u097F' }
+    internal fun hasDevanagari(s: String): Boolean = s.any { it in '\u0900'..'\u097F' }
 
     internal fun toLatinSearchForm(s: String): String {
         val norm = normalize(s)
@@ -182,18 +182,13 @@ object NameMatcher {
         if (nextIndex < word.length && word[nextIndex] in LABIAL_CONSONANTS) 'm' else 'n'
 
     private fun phoneticFold(s: String): String = s
+        // Collapse 3+ elongated vowels/consonants first so e.g. "Poooja" folds cleanly to "pooja" -> "puja".
+        .replace(COLLAPSE_TRIPLE_OR_MORE, "$1$1")
         .replace("ksh", "x")
         .replace("ks", "x")
         .replace("chh", "ch")
         .replace("sh", "s")
         .replace("ph", "f")
-        .replace("bh", "b")
-        .replace("dh", "d")
-        .replace("gh", "g")
-        .replace("kh", "k")
-        .replace("th", "t")
-        .replace("jh", "j")
-        .replace("ck", "k")
         .replace("bh", "b")
         .replace("dh", "d")
         .replace("gh", "g")
@@ -208,9 +203,6 @@ object NameMatcher {
         .replace("ou", "o")
         .replace("ay", "ai")
         .replace("iy", "i")
-        .replace("au", "o")
-        .replace("ay", "ai")
-        .replace("iy", "i")
         .replace('w', 'v')
         .replace('z', 'j')
         .replace('q', 'k')
@@ -220,6 +212,7 @@ object NameMatcher {
 
     private val SOFT_C = Regex("c(?=[eiy])")
     private val HARD_C = Regex("c(?![heiy])")
+    private val COLLAPSE_TRIPLE_OR_MORE = Regex("([a-z])\\1{2,}")
     private val COLLAPSE_REPEAT = Regex("([a-z])\\1+")
     private val LABIAL_CONSONANTS = setOf('प', 'फ', 'ब', 'भ', 'म')
 

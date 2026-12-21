@@ -13,6 +13,8 @@ import com.daraza.app.domain.finance.LoanSnapshot
 import com.daraza.app.domain.model.CompoundingFrequency
 import com.daraza.app.domain.model.InterestCalculationType
 import com.daraza.app.domain.model.InterestConfiguration
+import com.daraza.app.domain.model.InterestPrincipalBasis
+import com.daraza.app.domain.model.InterestRatePeriod
 import com.daraza.app.domain.model.Loan
 import com.daraza.app.domain.model.LoanStatus
 import com.daraza.app.domain.model.LoanType
@@ -257,7 +259,23 @@ class ContextManager(
         val cleared = resolver.overrideStaleUnmatchedBorrower(i, userText)
         if (cleared.resolvedBorrowerId != null) return cleared
         val eName = cleared.entities.borrowerName?.trim().takeIf { !it.isNullOrEmpty() }
-        if (eName != null && (userText.isBlank() || NameMatcher.mentionsBorrower(userText, eName))) return cleared
+        if (eName != null && (userText.isBlank() || NameMatcher.mentionsBorrower(userText, eName))) {
+            // Preserve the user's Devanagari spelling (e.g. "इंडिया" instead of LLM-transliterated "India").
+            if (userText.isNotBlank() &&
+                !userText.contains(eName, ignoreCase = true) &&
+                eName.any { it in 'a'..'z' || it in 'A'..'Z' } &&
+                NameMatcher.hasDevanagari(userText)
+            ) {
+                val eKey = NameMatcher.phoneticKey(eName)
+                val devSurface = userText.trim().split(Regex("\\s+")).firstOrNull { tok ->
+                    NameMatcher.hasDevanagari(tok) && NameMatcher.phoneticKey(tok) == eKey
+                }
+                if (devSurface != null) {
+                    return cleared.copy(entities = cleared.entities.copy(borrowerName = devSurface))
+                }
+            }
+            return cleared
+        }
         for (turn in recentTurns) {
             if (turn.isBlank()) continue
             val recovered = resolver.recoverExplicitBorrower(
@@ -284,6 +302,9 @@ class ContextManager(
     ): Long? {
         if (userText.isBlank()) return i.entities.amountPaise ?: i.entities.principalPaise
         EntityExtractor.extractExplicitRupeesPaise(userText)?.let { return it }
+        // "पूरा पैसे" / "full money" means the loan's full balance, never a stale amount from an earlier chat turn,
+        // unless the user is directly replying to a remaining-vs-full interest basis prompt.
+        if (EntityExtractor.mentionsFullPayoff(userText) && !isAnsweringPrincipalBasisQuestion(userText, recentTurns)) return null
         val modelAmt = i.entities.amountPaise ?: i.entities.principalPaise
         if (modelAmt != null && modelAmt > 0 && (EntityExtractor.hasNumericCueForAmount(userText) || i.resolvedLoanId != null)) {
             return modelAmt
@@ -302,7 +323,7 @@ class ContextManager(
 
     /** Recovers a payment date embedded in the assistant's repayment clarification prompt when the user selects basis or a short reply. */
     fun inheritDateFromRepaymentPrompt(userText: String, recentTurns: List<String>): LocalDate? {
-        val basisPicked = EntityExtractor.parsePrincipalBasisFromText(userText) != null ||
+        val basisPicked = resolvePrincipalBasis(userText, recentTurns) != null ||
             userText.trim().split(Regex("\\s+")).size <= 4
         if (!basisPicked) return null
         for (turn in recentTurns) {
@@ -315,6 +336,18 @@ class ContextManager(
     /** Resolves (repaymentDate, optional projectionDate) for what-if simulations without letting small models invent `today`. */
     fun resolveWhatIfDates(i: Interpretation, userText: String, recentTurns: List<String>): Pair<LocalDate?, LocalDate?> {
         val carriedProj = i.entities.projectionDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: run {
+                var found: LocalDate? = null
+                for (turn in recentTurns) {
+                    if (!looksLikeWhatIfAssistantMessage(turn) && !GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(turn)) break
+                    val p = EntityExtractor.extractProjectionDateFromPrompt(turn)
+                    if (p != null) {
+                        found = p
+                        break
+                    }
+                }
+                found
+            }
         if (i.intent == IntentType.SIMULATE_REPAYMENT && i.resolvedLoanId != null && i.entities.date != null) {
             runCatching { LocalDate.parse(i.entities.date) }.getOrNull()?.let { ret ->
                 return ret to carriedProj?.takeIf { it.isAfter(ret) }
@@ -325,12 +358,15 @@ class ContextManager(
         if (textPay != null) {
             return textPay to (textProj ?: carriedProj)?.takeIf { it.isAfter(textPay) }
         }
+        if (textProj != null) {
+            return null to textProj
+        }
         val modelDate = i.entities.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: i.entities.month?.let { runCatching { YearMonth.parse(it).atEndOfMonth() }.getOrNull() }
         if (modelDate != null && modelDate != ledger.today && EntityExtractor.userTextContainsDateHint(userText)) {
             return modelDate to carriedProj?.takeIf { it.isAfter(modelDate) }
         }
-        if (EntityExtractor.parsePrincipalBasisFromText(userText) != null) {
+        if (resolvePrincipalBasis(userText, recentTurns) != null) {
             for (turn in recentTurns) {
                 if (!looksLikeWhatIfAssistantMessage(turn) && !GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(turn)) break
                 EntityExtractor.extractExactDateFromPrompt(turn)?.let { ret ->
@@ -379,6 +415,14 @@ class ContextManager(
         val baseDate = lendingDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?.takeIf { !it.isAfter(ledger.today) } ?: ledger.today
         val userTurns = recentTurns.filterNot(::looksLikeCreateLoanClarificationMessage)
+        val answeringRatePrompt = userText.isNotBlank() &&
+            !GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText) &&
+            recentTurns.firstOrNull { it.isNotBlank() }?.let(::isAskingInterestRateQuestion) == true
+        val bareRateReply = if (answeringRatePrompt) EntityExtractor.extractBareRateReply(userText) else null
+        if (answeringRatePrompt && !EntityExtractor.hasCurrencyCue(userText)) {
+            // Replying "6" to "What interest rate should I use?" is a percentage rate, NEVER ₹6.00 principal.
+            principalPaise = null
+        }
         val hasExplicitDateOrDur = userText.isNotBlank() && (
             EntityExtractor.hasExplicitDateOrDurationCue(userText) ||
                 userTurns.any { EntityExtractor.hasExplicitDateOrDurationCue(it) }
@@ -404,8 +448,14 @@ class ContextManager(
             }
         }
         if (userText.isNotBlank()) {
-            if (loanType == null) loanType = EntityExtractor.parseLoanTypeFromText(userText)
+            val textLoanType = EntityExtractor.parseLoanTypeFromText(userText)
             val textDue = EntityExtractor.extractLoanDueDateFromText(userText, baseDate, ledger.today)
+            if (textLoanType == LoanType.OPEN_ENDED && textDue == null) {
+                loanType = LoanType.OPEN_ENDED
+                maturityDate = null
+            } else if (loanType == null) {
+                loanType = textLoanType
+            }
             if (textDue != null) {
                 maturityDate = textDue.toString()
                 loanType = LoanType.FIXED_TERM
@@ -422,14 +472,30 @@ class ContextManager(
             val askingCompounding = recentTurns.any {
                 it.contains("added to the balance", ignoreCase = true) || it.contains("ब्याज कितनी बार जोड़ा जाए")
             }
-            if (!askingCompounding && (rate == null || ratePeriod == null)) {
-                EntityExtractor.extractRateFromText(userText)?.let { (r, p) ->
-                    if (rate == null) rate = r
-                    if (ratePeriod == null && p != null) ratePeriod = p
+            if (!askingCompounding) {
+                val replyRate = bareRateReply ?: EntityExtractor.extractRateFromText(userText)
+                if (bareRateReply != null) {
+                    rate = bareRateReply.first
+                    ratePeriod = bareRateReply.second
+                } else {
+                    replyRate?.let { (r, p) ->
+                        rate = r
+                        if (ratePeriod == null && p != null) ratePeriod = p
+                    }
+                    if (ratePeriod == null) ratePeriod = EntityExtractor.parseRatePeriodOnlyFromText(userText)
                 }
-                if (ratePeriod == null) ratePeriod = EntityExtractor.parseRatePeriodOnlyFromText(userText)
             }
-            if (interestType == null) interestType = EntityExtractor.parseInterestTypeFromText(userText)
+            val textInterestType = EntityExtractor.parseInterestTypeFromText(userText)
+            if (interestType == null) {
+                interestType = textInterestType
+            } else if (interestType == InterestCalculationType.COMPOUND &&
+                textInterestType != InterestCalculationType.COMPOUND &&
+                userTurns.none { EntityExtractor.parseInterestTypeFromText(it) == InterestCalculationType.COMPOUND }
+            ) {
+                // Prevent small local models from guessing compound interest when neither user text nor prior turns mentioned it.
+                interestType = null
+                compounding = null
+            }
             val textCompounding = EntityExtractor.parseExplicitCompoundingInStatement(userText)
             if (compounding == null) {
                 compounding = textCompounding
@@ -437,7 +503,7 @@ class ContextManager(
                 // Prevent small local models from guessing compounding frequency when the user did not specify one.
                 compounding = null
             }
-            if (principalPaise == null && !EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
+            if (principalPaise == null && !answeringRatePrompt && !EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
                 principalPaise = EntityExtractor.extractExplicitRupeesPaise(userText)
             }
             if (GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText)) {
@@ -479,7 +545,7 @@ class ContextManager(
                     resolvedBorrowerId = rec.resolvedBorrowerId
                 }
                 if (!isAssistantPrompt || !turn.contains("for example", ignoreCase = true)) {
-                    if (principalPaise == null && !EntityExtractor.userTextContainsRateOrDateOnly(turn)) {
+                    if (principalPaise == null && !isAskingInterestRateQuestion(turn) && !EntityExtractor.userTextContainsRateOrDateOnly(turn)) {
                         EntityExtractor.extractExplicitRupeesPaise(turn)?.let { principalPaise = it }
                     }
                     if (maturityDate == null && !isAssistantPrompt) {
@@ -511,10 +577,10 @@ class ContextManager(
             }
         }
 
-        // Guard against small local models copying the prompt example rate ("18") when no user turn stated 18%.
-        val currentRate = rate
-        if (userText.isNotBlank() && currentRate != null && currentRate == "18") {
-            val activeLoanUserTexts = buildList {
+        // Guard against small local models copying the prompt example rate ("18") when no user turn stated 18%,
+        // or hallucinating an interest_period (e.g. DAILY) when the user stated a rate without any period.
+        val activeLoanUserTexts = if (userText.isNotBlank()) {
+            buildList {
                 add(userText)
                 for (turn in recentTurns) {
                     val isAssistantPrompt = looksLikeCreateLoanClarificationMessage(turn)
@@ -523,9 +589,11 @@ class ContextManager(
                     if (!isAssistantPrompt) add(turn)
                 }
             }
-            val answeringRatePrompt = recentTurns.firstOrNull()?.let {
-                it.contains("interest rate should i use", ignoreCase = true) || it.contains("ब्याज दर रखनी है")
-            } == true
+        } else {
+            emptyList()
+        }
+        val currentRate = rate
+        if (userText.isNotBlank() && currentRate != null && currentRate == "18") {
             val rateStatedInUserText = activeLoanUserTexts.any { t ->
                 val hasInterestCue = EntityExtractor.mentionsRateWord(t) ||
                     t.contains("byaaj", ignoreCase = true) ||
@@ -542,6 +610,25 @@ class ContextManager(
                 ratePeriod = null
             }
         }
+        if (userText.isNotBlank() && ratePeriod != null &&
+            (rate == "0" || ratePeriod == InterestRatePeriod.DAILY || i.intent != IntentType.CREATE_LOAN || answeringRatePrompt)
+        ) {
+            val userExplicitlyStatedRate = bareRateReply != null || activeLoanUserTexts.any { EntityExtractor.extractRateFromText(it) != null }
+            val anyPeriodMentioned = activeLoanUserTexts.any { EntityExtractor.mentionsAnyRatePeriod(it) }
+            if (userExplicitlyStatedRate && !anyPeriodMentioned) {
+                ratePeriod = null
+            }
+        }
+
+        val cleanedInvalid = if (userText.isNotBlank()) {
+            e.invalidFields.filterNot { field ->
+                (field == "currency" && EntityExtractor.detectUnsupportedCurrency(userText) == null) ||
+                    ((field == "principal" || field == "amount") && principalPaise != null) ||
+                    (field == "interest_rate" && rate != null)
+            }
+        } else {
+            e.invalidFields
+        }
 
         return i.copy(
             intent = IntentType.CREATE_LOAN,
@@ -556,6 +643,7 @@ class ContextManager(
                 loanType = loanType,
                 maturityDate = maturityDate,
                 date = lendingDate,
+                invalidFields = cleanedInvalid,
             ),
             resolvedBorrowerId = resolvedBorrowerId,
         )
@@ -846,6 +934,11 @@ class ContextManager(
             "अनुमान (कुछ सेव नहीं हुआ)",
         )
 
+        private val PRINCIPAL_BASIS_QUESTION_CUE = listOf(
+            "on the remaining balance or the full original amount",
+            "बकाया मूलधन पर लगना चाहिए या पूरी मूल राशि पर",
+        )
+
         private val REPAYMENT_ASSISTANT_CUE = listOf(
             "on which date did",
             "किस तारीख को दिए",
@@ -865,7 +958,7 @@ class ContextManager(
             "यदि नियत अवधि वाला कर्ज़ देय तिथि पर बंद हो जाता है",
             "यदि बीच में कोई भुगतान न हो",
             "अनुमानित हैं",
-            "ब्याज बनेगा",
+            "ब्याज बनेगा (",
         )
 
         private val OPEN_OR_FIXED_WORD_CUE = Regex(
@@ -888,6 +981,11 @@ class ContextManager(
             return CREATE_LOAN_ASSISTANT_CUE.any { lower.contains(it) }
         }
 
+        fun isAskingInterestRateQuestion(text: String): Boolean {
+            val lower = text.lowercase()
+            return lower.contains("what interest rate should i use") || lower.contains("ब्याज दर रखनी है")
+        }
+
         fun looksLikeWhatIfAssistantMessage(text: String): Boolean {
             val lower = text.lowercase()
             return WHAT_IF_ASSISTANT_CUE.any { lower.contains(it) }
@@ -897,6 +995,28 @@ class ContextManager(
             val lower = text.lowercase()
             return REPAYMENT_ASSISTANT_CUE.any { lower.contains(it) }
         }
+
+        fun looksLikePrincipalBasisQuestion(text: String): Boolean {
+            val lower = text.lowercase()
+            return PRINCIPAL_BASIS_QUESTION_CUE.any { lower.contains(it) }
+        }
+
+        fun isAnsweringPrincipalBasisQuestion(userText: String, recentTurns: List<String>): Boolean {
+            if (userText.isBlank() || recentTurns.isEmpty()) return false
+            if (GrammaticalRoleAnalyzer.looksLikeExplicitRepaymentStatement(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText) ||
+                GrammaticalRoleAnalyzer.isFutureRepaymentPromise(userText)
+            ) return false
+            val prev = recentTurns.firstOrNull { it.isNotBlank() } ?: return false
+            return looksLikePrincipalBasisQuestion(prev) &&
+                EntityExtractor.parsePrincipalBasisFromText(userText, allowPayoffPhrase = true) != null
+        }
+
+        fun resolvePrincipalBasis(userText: String, recentTurns: List<String>): InterestPrincipalBasis? =
+            EntityExtractor.parsePrincipalBasisFromText(
+                userText,
+                allowPayoffPhrase = isAnsweringPrincipalBasisQuestion(userText, recentTurns),
+            )
 
         fun looksLikeLedgerSummaryMessage(text: String): Boolean {
             if (text.isBlank()) return false
@@ -959,7 +1079,8 @@ class ContextManager(
 
         fun isContinuingRepaymentConversation(userText: String, recentTurns: List<String>): Boolean {
             if (userText.isBlank() || recentTurns.isEmpty()) return false
-            if (GrammaticalRoleAnalyzer.hasAllLoansCue(userText) ||
+            if (GrammaticalRoleAnalyzer.isNegatedNonPaymentStatement(userText) ||
+                GrammaticalRoleAnalyzer.hasAllLoansCue(userText) ||
                 GrammaticalRoleAnalyzer.looksLikeInterestQuery(userText) ||
                 GrammaticalRoleAnalyzer.looksLikeLoanDetailsQuery(userText) ||
                 GrammaticalRoleAnalyzer.looksLikeRepaymentHistoryQuery(userText) ||
@@ -969,17 +1090,24 @@ class ContextManager(
             if (!looksLikeRepaymentClarificationMessage(prev)) return false
             return EntityExtractor.userTextContainsDateHint(userText) ||
                 EntityExtractor.hasNumericCueForAmount(userText) ||
-                EntityExtractor.parsePrincipalBasisFromText(userText) != null ||
+                resolvePrincipalBasis(userText, recentTurns) != null ||
                 userText.trim().split(Regex("\\s+")).size <= 5
         }
 
         fun isContinuingWhatIfConversation(userText: String, recentTurns: List<String>): Boolean {
             if (userText.isBlank() || recentTurns.isEmpty()) return false
+            val answeringBasis = isAnsweringPrincipalBasisQuestion(userText, recentTurns)
+            if (GrammaticalRoleAnalyzer.isNegatedNonPaymentHypothetical(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeExplicitRepaymentStatement(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText) ||
+                GrammaticalRoleAnalyzer.isFutureRepaymentPromise(userText) ||
+                (EntityExtractor.mentionsFullPayoff(userText) && !answeringBasis)
+            ) return false
             val prev = recentTurns.firstOrNull { it.isNotBlank() } ?: return false
             if (looksLikeLedgerSummaryMessage(prev)) return false
             val prevIsWhatIf = looksLikeWhatIfAssistantMessage(prev) || GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(prev)
             if (!prevIsWhatIf) return false
-            if (EntityExtractor.parsePrincipalBasisFromText(userText) != null) return true
+            if (resolvePrincipalBasis(userText, recentTurns) != null) return true
             if (GrammaticalRoleAnalyzer.hasAllLoansCue(userText) ||
                 GrammaticalRoleAnalyzer.looksLikePortfolioQuery(userText) ||
                 GrammaticalRoleAnalyzer.looksLikeInterestQuery(userText) ||

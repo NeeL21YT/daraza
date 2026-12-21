@@ -165,12 +165,20 @@ class NluValidator(
         forceHindi: Boolean? = null,
     ): Understanding {
         val hi = forceHindi ?: isHindi()
-        val (i, ctx) = context.buildContext(interpretation, userText, priorUserText, priorConversation, fromChoice)
-        val e = i.entities
-        if ("currency" in e.invalidFields) {
+        val (rawI, ctx) = context.buildContext(interpretation, userText, priorUserText, priorConversation, fromChoice)
+        val activeUserText = ctx.activeUserText
+        val unsupportedCurrencyInText = (userText.isNotBlank() && EntityExtractor.detectUnsupportedCurrency(userText) != null) ||
+            (activeUserText.isNotBlank() && EntityExtractor.detectUnsupportedCurrency(activeUserText) != null)
+        if (unsupportedCurrencyInText || (userText.isBlank() && activeUserText.isBlank() && "currency" in rawI.entities.invalidFields)) {
             return Understanding.Reject(AiStrings.tr(hi, "Daraza keeps records in Indian rupees (₹) only.", "Daraza केवल भारतीय रुपये (₹) में हिसाब रखता है।"))
         }
-        val activeUserText = ctx.activeUserText
+        // User spoke INR with no foreign currency: clear any hallucinated JSON `currency` flag before Choice buttons carry entities to Turn 2.
+        val i = if ((userText.isNotBlank() || activeUserText.isNotBlank()) && "currency" in rawI.entities.invalidFields) {
+            rawI.copy(entities = rawI.entities.copy(invalidFields = rawI.entities.invalidFields.filterNot { it == "currency" }))
+        } else {
+            rawI
+        }
+        val e = i.entities
         val activePriorUserText = ctx.activePriorUserText
         val recentTurns = ctx.recentTurns
         val activeGrammar = grammar ?: if (activeUserText.isNotBlank()) GrammaticalRoleAnalyzer.analyze(activeUserText) else null
@@ -190,6 +198,11 @@ class NluValidator(
         val isNewLoan = activeGrammar?.hasNewLoanCue == true
         val isRepayStmt = activeGrammar?.isExplicitRepaymentStatement == true
         val isWhatIfStmt = activeGrammar?.isHypotheticalRepayment == true
+        val isNegatedNoPay = activeGrammar?.isNegatedNonPaymentHypothetical == true
+        val isSpeakerBorrowed = activeGrammar?.isSpeakerBorrowedStatement == true
+        val isOutstandingObligation = activeGrammar?.isOutstandingObligation == true
+        val isHypotheticalRateCmp = activeGrammar?.isHypotheticalRateComparison == true
+        val isCloseLoanReq = activeGrammar?.isCloseLoanRequest == true
         val isFuturePromise = activeGrammar?.isFutureRepaymentPromise == true
         val isInterestQ = activeGrammar?.isInterestQuery == true
         val isBalanceQ = activeGrammar?.isBalanceQuery == true
@@ -198,8 +211,113 @@ class NluValidator(
         val isAllLoans = activeGrammar?.hasAllLoansCue == true
         val isQuestion = activeGrammar?.isQuestionOrInterrogative == true
 
-        val explicitEdit = isEditReq || (i.intent == IntentType.EDIT_LOAN && !isCreateStmt)
-        val explicitAddBorrower = i.intent == IntentType.ADD_BORROWER && !isCreateStmt
+        val explicitEdit = (isEditReq || (i.intent == IntentType.EDIT_LOAN && !isCreateStmt)) &&
+            !isRepayStmt && !isHypotheticalRateCmp && !isCloseLoanReq && !isSpeakerBorrowed && !isOutstandingObligation
+        val explicitAddBorrower = i.intent == IntentType.ADD_BORROWER && !isCreateStmt && !isSpeakerBorrowed
+        if (!fromChoice && pendingProposal == null && activeUserText.isNotBlank()) {
+            val multiClauses = EntityExtractor.extractMultipleLoanClauses(activeUserText, ledger.today)
+            if (multiClauses.size < 2 && !isWhatIfStmt && !isFuturePromise) {
+                val multiRepays = EntityExtractor.extractMultipleRepaymentClauses(activeUserText, ledger.today)
+                if (multiRepays.size >= 2) {
+                    val choices = multiRepays.map { c ->
+                        val amtLabel = Money.ofPaise(c.amountPaise).formatInr()
+                        Choice(
+                            "$amtLabel (${c.borrowerName})",
+                            Interpretation(
+                                IntentType.RECORD_REPAYMENT,
+                                Entities(
+                                    borrowerName = c.borrowerName,
+                                    amountPaise = c.amountPaise,
+                                    date = c.paymentDate?.toString(),
+                                ),
+                            ),
+                        )
+                    }
+                    return Understanding.Clarify(
+                        AiStrings.tr(
+                            hi,
+                            "You mentioned ${multiRepays.size} repayments in one message. Daraza records one repayment at a time — which one should we record first?",
+                            "आपने एक साथ ${multiRepays.size} भुगतान बताए हैं। एक बार में एक ही भुगतान दर्ज किया जा सकता है — पहले किसका भुगतान दर्ज करना है चुनें:",
+                        ),
+                        choices,
+                    )
+                }
+            }
+            if (multiClauses.size >= 2) {
+                val choices = multiClauses.map { c ->
+                    val amtLabel = Money.ofPaise(c.principalPaise).formatInr()
+                    val label = if (c.rate != null) "${c.borrowerName} — $amtLabel (${c.rate}%)" else "${c.borrowerName} — $amtLabel"
+                    Choice(
+                        label,
+                        Interpretation(
+                            intent = IntentType.CREATE_LOAN,
+                            resolvedLoanId = IntentValidator.NEW_LOAN,
+                            entities = Entities(
+                                borrowerName = c.borrowerName,
+                                principalPaise = c.principalPaise,
+                                rate = c.rate,
+                                ratePeriod = c.ratePeriod,
+                                interestType = c.interestType,
+                                compounding = c.compounding,
+                                loanType = c.loanType,
+                                maturityDate = c.maturityDate?.toString(),
+                                date = c.lendingDate?.toString(),
+                            ),
+                        ),
+                    )
+                }
+                return Understanding.Clarify(
+                    AiStrings.tr(
+                        hi,
+                        "You mentioned ${multiClauses.size} loans in one message. Daraza confirms one loan at a time — which one should we create first?",
+                        "आपने एक साथ ${multiClauses.size} कर्ज़ बताए हैं। एक बार में एक ही कर्ज़ बनाया जा सकता है — पहले किसके लिए कर्ज़ बनाना है चुनें:",
+                    ),
+                    choices,
+                )
+            }
+        }
+        if (!fromChoice && isSpeakerBorrowed) {
+            return Understanding.Reject(
+                AiStrings.tr(
+                    hi,
+                    "Daraza tracks money you lent to borrowers, not money you borrowed from someone else. No loan was recorded.",
+                    "Daraza केवल आपके द्वारा दूसरों को उधार दिए गए पैसों का हिसाब रखता है, किसी से उधार लिए गए पैसों का नहीं। कोई कर्ज़ दर्ज नहीं किया गया।",
+                ),
+            )
+        }
+        if (!fromChoice && isOutstandingObligation && !isCreateStmt && !isRepayStmt) {
+            return outstandingQuery(i, activeUserText, ctx.topicPriorUserText, resolveQueryAsOfDate(i, activeUserText, ctx.topicPriorUserText), hi)
+        }
+        if (!fromChoice && isHypotheticalRateCmp) {
+            val borrowerResolved = context.resolveContextualBorrower(i, activeUserText, recentTurns)
+            val targetRate = EntityExtractor.extractRateFromText(activeUserText)
+            val choices = if (borrowerResolved.entities.borrowerName != null && targetRate != null) {
+                val r = targetRate.first
+                listOf(
+                    Choice(
+                        AiStrings.tr(hi, "Change rate to $r% from today", "आज से ब्याज दर $r% करें"),
+                        borrowerResolved.copy(
+                            intent = IntentType.EDIT_LOAN,
+                            entities = borrowerResolved.entities.copy(rate = r, ratePeriod = targetRate.second, date = ledger.today.toString()),
+                        ),
+                    ),
+                )
+            } else {
+                emptyList()
+            }
+            return Understanding.Clarify(
+                AiStrings.tr(
+                    hi,
+                    "I didn't change the interest rate because that sounds like a what-if comparison. Automatic rate-comparison preview isn't built into chat yet — tap below only if you want to edit the rate going forward.",
+                    "यह अनुमानित तुलना जैसा सवाल है, इसलिए मैंने ब्याज दर नहीं बदली। चैट में स्वतः ब्याज-दर तुलना अभी उपलब्ध नहीं है — आगे से दर बदलने के लिए नीचे चुनें।",
+                ),
+                choices,
+            )
+        }
+        if (!fromChoice && isCloseLoanReq && !isCreateStmt) {
+            return recordRepayment(i.copy(intent = IntentType.RECORD_REPAYMENT, entities = e.copy(amountPaise = null)), activeUserText, recentTurns, hi)
+        }
+
         if (!fromChoice &&
             (isCreateStmt || ContextManager.isContinuingCreateLoanConversation(activeUserText, recentTurns)) &&
             !explicitEdit &&
@@ -227,10 +345,21 @@ class NluValidator(
             }
         }
 
+        if (!fromChoice &&
+            isNegatedNoPay &&
+            !isNewLoan && !isCreateStmt && !isEditReq && !isRepayStmt
+        ) {
+            return if (isInterestQ || ctx.carriedInterest) {
+                interestSummaryQuery(i, activeUserText, topicPriorUserText, hi)
+            } else {
+                outstandingQuery(i, activeUserText, topicPriorUserText, resolveQueryAsOfDate(i, activeUserText, topicPriorUserText), hi)
+            }
+        }
+
         val priorWhatIf = !fromChoice && ContextManager.isContinuingWhatIfConversation(activeUserText, recentTurns)
         if (!fromChoice &&
             (i.intent == IntentType.SIMULATE_REPAYMENT || isWhatIfStmt || priorWhatIf) &&
-            !isNewLoan && !isCreateStmt && !isEditReq
+            !isNewLoan && !isCreateStmt && !isEditReq && !(isRepayStmt && !isWhatIfStmt)
         ) {
             return simulateRepayment(i, activeUserText, recentTurns, hi)
         }
@@ -248,12 +377,12 @@ class NluValidator(
             return clarifyFuturePromise(i, activeUserText, recentTurns, hi)
         }
 
-        val hasExplicitBasis = activeUserText.isNotBlank() && EntityExtractor.parsePrincipalBasisFromText(activeUserText) != null
+        val hasExplicitBasis = activeUserText.isNotBlank() && ContextManager.resolvePrincipalBasis(activeUserText, recentTurns) != null
         val continuingRepayment = !fromChoice && ContextManager.isContinuingRepaymentConversation(activeUserText, recentTurns)
         if (!fromChoice &&
             (isRepayStmt || continuingRepayment) &&
             !isNewLoan && !isCreateStmt && !isEditReq &&
-            !isInterestQ && !isLoanDetailsQ && (!isBalanceQ || (hasExplicitBasis && !isQuestion))
+            ((isRepayStmt && !isQuestion) || (!isInterestQ && !isLoanDetailsQ && (!isBalanceQ || (hasExplicitBasis && !isQuestion))))
         ) {
             return recordRepayment(i, activeUserText, recentTurns, hi)
         }
@@ -567,6 +696,9 @@ class NluValidator(
 
     private fun resolveQueryAsOfDate(i: Interpretation, userText: String, priorUserText: String = ""): LocalDate? {
         EntityExtractor.resolveTextDate(userText, ledger.today, priorUserText)?.let { return it }
+        if (userText.isNotBlank()) {
+            EntityExtractor.resolveFutureRelativeDurationDate(userText, ledger.today)?.let { return it }
+        }
         if ((userText.isNotBlank() || priorUserText.isNotBlank()) &&
             !EntityExtractor.hasExplicitDateOrDurationCue(userText) &&
             !EntityExtractor.hasExplicitDateOrDurationCue(priorUserText)
@@ -927,7 +1059,8 @@ class NluValidator(
 
     private fun mergeEditFromUserText(i: Interpretation, userText: String): Interpretation {
         val e = i.entities
-        val extractedRate = EntityExtractor.extractRateFromText(userText)
+        val targetRate = EntityExtractor.extractRateChangeTarget(userText)
+        val extractedRate = targetRate ?: EntityExtractor.extractRateFromText(userText)
         val extractedPeriod = extractedRate?.second ?: EntityExtractor.parseRatePeriodOnlyFromText(userText)
         val extractedAmount = if (!EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
             EntityExtractor.extractExplicitRupeesPaise(userText)
@@ -944,8 +1077,8 @@ class NluValidator(
         return i.copy(
             intent = IntentType.EDIT_LOAN,
             entities = e.copy(
-                rate = e.rate ?: extractedRate?.first,
-                ratePeriod = e.ratePeriod ?: extractedPeriod,
+                rate = targetRate?.first ?: e.rate ?: extractedRate?.first,
+                ratePeriod = targetRate?.second ?: e.ratePeriod ?: extractedPeriod,
                 principalPaise = e.principalPaise ?: e.amountPaise ?: extractedAmount,
                 loanType = e.loanType ?: extractedType,
                 interestType = parsedInterestType,
@@ -960,7 +1093,13 @@ class NluValidator(
         recentTurns: List<String> = emptyList(),
         hi: Boolean = false,
     ): Understanding {
-        val resolvedInput = if (userText.isNotBlank()) context.resolveContextualBorrower(i, userText, recentTurns) else i
+        val explicitTargetRate = if (userText.isNotBlank()) EntityExtractor.extractRateChangeTarget(userText) else null
+        val adjustedInput = if (explicitTargetRate != null) {
+            i.copy(entities = i.entities.copy(rate = explicitTargetRate.first, ratePeriod = explicitTargetRate.second ?: i.entities.ratePeriod))
+        } else {
+            i
+        }
+        val resolvedInput = if (userText.isNotBlank()) context.resolveContextualBorrower(adjustedInput, userText, recentTurns) else adjustedInput
         val e = resolvedInput.entities
         if ("principal" in e.invalidFields || "amount" in e.invalidFields) {
             return Understanding.Reject(AiStrings.tr(hi, "That loan amount isn't valid.", "कर्ज़ की यह राशि मान्य नहीं है।"))
@@ -1199,7 +1338,7 @@ class NluValidator(
     ): Understanding {
         val borrowerResolved = context.resolveContextualBorrower(i, userText, recentTurns)
         val rawAmount = context.resolveContextualAmountPaise(borrowerResolved, userText, recentTurns, forWhatIf = false)
-        val basis = borrowerResolved.entities.interestBasis ?: EntityExtractor.parsePrincipalBasisFromText(userText)
+        val basis = borrowerResolved.entities.interestBasis ?: ContextManager.resolvePrincipalBasis(userText, recentTurns)
         val base = borrowerResolved.copy(
             intent = IntentType.RECORD_REPAYMENT,
             entities = borrowerResolved.entities.copy(amountPaise = rawAmount, principalPaise = null, interestBasis = basis),
@@ -1207,6 +1346,33 @@ class NluValidator(
         return resolver.withBorrower(base, mutating = true, hi = hi, userText = userText) { bs ->
             val amount = base.entities.amountPaise
             if ("amount" in i.entities.invalidFields || amount == null) {
+                val wantsFullPayoff = EntityExtractor.mentionsFullPayoff(userText) || GrammaticalRoleAnalyzer.isCloseLoanRequest(userText)
+                if (wantsFullPayoff) {
+                    val openLoans = bs.loans.filter { it.isOpen }
+                    if (openLoans.size == 1) {
+                        val loan = openLoans.single()
+                        val full = loan.balance?.totalOutstanding
+                        if (full != null && full.isPositive) {
+                            return@withBorrower Understanding.Clarify(
+                                AiStrings.tr(
+                                    hi,
+                                    "Confirm settling ${bs.borrower.name}'s loan? The full balance due today (${DateFormatter.format(ledger.today, false)}) is ${full.formatInr()}. Nothing is saved until you confirm.",
+                                    "क्या ${bs.borrower.name} का कर्ज़ बंद (चुकता) करना है? आज (${DateFormatter.format(ledger.today, true)}) पूरा बकाया ${full.formatInr()} है। पुष्टि करने तक कुछ सेव नहीं होगा।",
+                                ),
+                                listOf(
+                                    Choice(
+                                        AiStrings.tr(hi, "Settle full balance (${full.formatInr()})", "पूरा बकाया चुकता करें (${full.formatInr()})"),
+                                        base.copy(
+                                            resolvedBorrowerId = bs.borrower.id,
+                                            resolvedLoanId = loan.loan.id,
+                                            entities = base.entities.copy(amountPaise = full.paise, date = ledger.today.toString()),
+                                        ),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                }
                 return@withBorrower clarifyMissingField(base, "amount", AiStrings.tr(hi, "How much did ${bs.borrower.name} pay?", "${bs.borrower.name} ने कितना भुगतान किया?"))
             }
             if (amount <= 0) {
@@ -1215,9 +1381,47 @@ class NluValidator(
             resolver.chooseLoan(base, bs, open = true, hi = hi) { loan ->
                 val today = ledger.today
                 val hasResolvedChoiceDate = i.intent == IntentType.RECORD_REPAYMENT && i.resolvedLoanId != null && i.entities.date != null
-                val vagueMonth = !hasResolvedChoiceDate && EntityExtractor.hasVagueMonthWithoutDay(userText)
+                val repeatCount = if (!hasResolvedChoiceDate && userText.isNotBlank()) EntityExtractor.extractSameDayRepeatCount(userText) else null
+                if (repeatCount != null && repeatCount in 2..3) {
+                    val singleText = Money.ofPaise(amount).formatInr()
+                    val totalPaise = amount * repeatCount
+                    val totalText = Money.ofPaise(totalPaise).formatInr()
+                    val dateForChoice = EntityExtractor.resolveExplicitPastOrTodayDateFromText(userText, today, recentTurns.firstOrNull().orEmpty()) ?: today
+                    return@chooseLoan Understanding.Clarify(
+                        AiStrings.tr(
+                            hi,
+                            "You mentioned $repeatCount separate $singleText payments from ${bs.borrower.name} on the same day. Daraza records one payment at a time to prevent accidental duplicates — how should we record it?",
+                            "आपने एक ही दिन में ${bs.borrower.name} से $singleText के $repeatCount अलग भुगतान बताए हैं। गलती से दोहराव रोकने के लिए Daraza एक बार में एक भुगतान दर्ज करता है — इसे कैसे दर्ज करें?",
+                        ),
+                        listOf(
+                            Choice(
+                                AiStrings.tr(hi, "Record one $singleText payment first", "पहले एक $singleText भुगतान दर्ज करें"),
+                                base.copy(
+                                    resolvedBorrowerId = bs.borrower.id,
+                                    resolvedLoanId = loan.loan.id,
+                                    entities = base.entities.copy(amountPaise = amount, date = dateForChoice.toString()),
+                                ),
+                            ),
+                            Choice(
+                                AiStrings.tr(hi, "Record combined $totalText payment", "कुल $totalText एक भुगतान में दर्ज करें"),
+                                base.copy(
+                                    resolvedBorrowerId = bs.borrower.id,
+                                    resolvedLoanId = loan.loan.id,
+                                    entities = base.entities.copy(amountPaise = totalPaise, date = dateForChoice.toString()),
+                                ),
+                            ),
+                        ),
+                    )
+                }
+                val unambiguousFutureDate = if (!hasResolvedChoiceDate) {
+                    EntityExtractor.resolveUnambiguousFutureDateFromText(userText, today, recentTurns.firstOrNull().orEmpty())
+                } else {
+                    null
+                }
+                val vagueMonth = !hasResolvedChoiceDate && unambiguousFutureDate == null && EntityExtractor.hasVagueMonthWithoutDay(userText)
                 val date = when {
                     hasResolvedChoiceDate -> runCatching { LocalDate.parse(i.entities.date) }.getOrNull() ?: today
+                    unambiguousFutureDate != null -> unambiguousFutureDate
                     vagueMonth -> null
                     else -> EntityExtractor.resolveExplicitPastOrTodayDateFromText(userText, ledger.today, recentTurns.firstOrNull().orEmpty())
                         ?: context.inheritDateFromRepaymentPrompt(userText, recentTurns)
@@ -1280,7 +1484,13 @@ class NluValidator(
                                 entities = base.entities.copy(amountPaise = amount, date = date.toString()),
                             )
                             val origAmt = loan.loan.principal.formatInr()
+                            val beforePrin = v.outstandingPrincipalBefore.formatInr()
+                            val beforeInt = v.outstandingInterestBefore.formatInr()
+                            val beforeTotal = (v.outstandingPrincipalBefore + v.outstandingInterestBefore).formatInr()
+                            val toInt = v.toInterest.formatInr()
+                            val toPrin = v.toPrincipal.formatInr()
                             val remAmt = v.remainingPrincipal.formatInr()
+                            val policy = AiStrings.allocationPolicyLabel(v.allocationPolicy, hi)
                             val choices = listOf(
                                 Choice(
                                     AiStrings.tr(hi, "Remaining balance ($remAmt)", "बकाया मूलधन पर ($remAmt)"),
@@ -1294,8 +1504,8 @@ class NluValidator(
                             return@chooseLoan Understanding.Clarify(
                                 AiStrings.tr(
                                     hi,
-                                    "This partial payment on ${DateFormatter.format(date)} reduces ${bs.borrower.name}'s principal from $origAmt to $remAmt. After this payment, should interest be calculated on the remaining balance or the full original amount?",
-                                    "${DateFormatter.format(date, true)} को इस आंशिक भुगतान के बाद ${bs.borrower.name} का मूलधन $origAmt से घटकर $remAmt हो जाएगा। इसके बाद ब्याज बकाया मूलधन पर लगना चाहिए या पूरी मूल राशि पर?",
+                                    "On ${DateFormatter.format(date)}, total due on ${bs.borrower.name}'s loan is $beforeTotal ($beforePrin principal + $beforeInt accrued interest). Under this loan's $policy rule, $toInt goes to interest and $toPrin reduces ${bs.borrower.name}'s principal from $beforePrin to $remAmt. After this payment, should interest be calculated on the remaining balance or the full original amount?",
+                                    "${DateFormatter.format(date, true)} को ${bs.borrower.name} के कर्ज़ पर कुल बकाया $beforeTotal है (मूलधन $beforePrin + अर्जित ब्याज $beforeInt)। इस कर्ज़ के $policy नियम से $toInt ब्याज में जाएगा और $toPrin से ${bs.borrower.name} का मूलधन $beforePrin से घटकर $remAmt हो जाएगा। इसके बाद ब्याज बकाया मूलधन पर लगना चाहिए या पूरी मूल राशि पर?",
                                 ),
                                 choices,
                             )
@@ -1359,7 +1569,7 @@ class NluValidator(
         val borrowerResolved = context.resolveContextualBorrower(i, userText, recentTurns)
         val rawAmount = context.resolveContextualAmountPaise(borrowerResolved, userText, recentTurns, forWhatIf = true)
         val (resolvedDate, projectionDate) = context.resolveWhatIfDates(borrowerResolved, userText, recentTurns)
-        val basis = borrowerResolved.entities.interestBasis ?: EntityExtractor.parsePrincipalBasisFromText(userText)
+        val basis = borrowerResolved.entities.interestBasis ?: ContextManager.resolvePrincipalBasis(userText, recentTurns)
         val base = borrowerResolved.copy(
             intent = IntentType.SIMULATE_REPAYMENT,
             entities = borrowerResolved.entities.copy(
@@ -1430,34 +1640,51 @@ class NluValidator(
                     val amtText = Money.ofPaise(rawAmount).formatInr()
                     val oneMonth = today.plusMonths(1)
                     val endNextMonth = YearMonth.from(today).plusMonths(1).atEndOfMonth()
+                    val proj = projectionDate?.takeIf { it.isAfter(today) }
                     val choices = mutableListOf(
                         Choice(
                             AiStrings.tr(hi, "Today (${DateFormatter.format(today, false)})", "आज (${DateFormatter.format(today, true)})"),
                             withAmount.copy(entities = withAmount.entities.copy(date = today.toString())),
                         ),
-                        Choice(
+                    )
+                    if (proj == null || oneMonth.isBefore(proj)) {
+                        choices += Choice(
                             AiStrings.tr(hi, "In 1 month (${DateFormatter.format(oneMonth, false)})", "1 महीने बाद (${DateFormatter.format(oneMonth, true)})"),
                             withAmount.copy(entities = withAmount.entities.copy(date = oneMonth.toString())),
-                        ),
-                        Choice(
+                        )
+                    }
+                    if (proj == null || endNextMonth.isBefore(proj)) {
+                        choices += Choice(
                             AiStrings.tr(hi, "End of next month (${DateFormatter.format(endNextMonth, false)})", "अगले महीने के अंत (${DateFormatter.format(endNextMonth, true)})"),
                             withAmount.copy(entities = withAmount.entities.copy(date = endNextMonth.toString())),
-                        ),
-                    )
-                    loan.loan.maturityDate?.takeIf { it.isAfter(today) && it != oneMonth && it != endNextMonth }?.let { due ->
+                        )
+                    }
+                    if (proj != null) {
+                        choices += Choice(
+                            AiStrings.tr(hi, "On ${DateFormatter.format(proj, false)}", "${DateFormatter.format(proj, true)} को"),
+                            withAmount.copy(entities = withAmount.entities.copy(date = proj.toString(), projectionDate = null)),
+                        )
+                    }
+                    loan.loan.maturityDate?.takeIf { it.isAfter(today) && it != oneMonth && it != endNextMonth && it != proj }?.let { due ->
                         choices += Choice(
                             AiStrings.tr(hi, "On due date (${DateFormatter.format(due, false)})", "अंतिम तिथि (${DateFormatter.format(due, true)})"),
                             withAmount.copy(entities = withAmount.entities.copy(date = due.toString())),
                         )
                     }
-                    return@chooseLoan Understanding.Clarify(
+                    val prompt = if (proj != null) {
+                        AiStrings.tr(
+                            hi,
+                            "If ${bs.borrower.name} returns $amtText, when would the payment be made? I'll project interest up to ${DateFormatter.format(proj, false)} from there. Pick a date below or tell me.",
+                            "यदि ${bs.borrower.name} $amtText लौटाते हैं, तो यह भुगतान कब होगा? उसके बाद मैं ${DateFormatter.format(proj, true)} तक का ब्याज दिखाऊँगा। नीचे से तारीख चुनें या लिखें।",
+                        )
+                    } else {
                         AiStrings.tr(
                             hi,
                             "If ${bs.borrower.name} returns $amtText, when would the payment be made? Pick a date below or tell me (for example, \"15 Feb 2027\" or \"after 2 months\").",
-                            "यदि ${bs.borrower.name} $amtText लौटाते हैं, तो यह भुगतान कब होगा? नीचे से चुनें या तारीख बताएँ (जैसे \"15 Feb 2027\" या \"2 महीने बाद\")।",
-                        ),
-                        choices,
-                    )
+                            "यदि ${bs.borrower.name} $amtText लौटाते हैं, तो यह भुगतान कब होगा? नीचे से चुनें या तारीख बताएँ (जैसे \"15 फ़र॰ 2027\" या \"2 महीने बाद\")।",
+                        )
+                    }
+                    return@chooseLoan Understanding.Clarify(prompt, choices)
                 }
 
                 if (resolvedDate.isBefore(loan.loan.lendingDate)) {
@@ -1484,7 +1711,13 @@ class NluValidator(
                         hasRate
                     ) {
                         val origAmt = loan.loan.principal.formatInr()
+                        val beforePrin = simPreview.outstandingPrincipalBefore.formatInr()
+                        val beforeInt = simPreview.outstandingInterestBefore.formatInr()
+                        val beforeTotal = (simPreview.outstandingPrincipalBefore + simPreview.outstandingInterestBefore).formatInr()
+                        val toInt = simPreview.toInterest.formatInr()
+                        val toPrin = simPreview.toPrincipal.formatInr()
                         val remAmt = simPreview.remainingPrincipal.formatInr()
+                        val policy = AiStrings.allocationPolicyLabel(simPreview.allocationPolicy, hi)
                         val withDate = base.copy(resolvedBorrowerId = bs.borrower.id, resolvedLoanId = loan.loan.id)
                         val choices = listOf(
                             Choice(
@@ -1499,8 +1732,8 @@ class NluValidator(
                         return@chooseLoan Understanding.Clarify(
                             AiStrings.tr(
                                 hi,
-                                "If ${bs.borrower.name} returns ${Money.ofPaise(rawAmount).formatInr()} on ${DateFormatter.format(resolvedDate)}, principal drops from $origAmt to $remAmt. After that, should future interest be on the remaining balance or the full original amount?",
-                                "यदि ${bs.borrower.name} ${DateFormatter.format(resolvedDate, true)} को ${Money.ofPaise(rawAmount).formatInr()} लौटाते हैं, तो मूलधन $origAmt से घटकर $remAmt रह जाएगा। इसके बाद ब्याज बकाया मूलधन पर लगना चाहिए या पूरी मूल राशि पर?",
+                                "If ${bs.borrower.name} returns ${Money.ofPaise(rawAmount).formatInr()} on ${DateFormatter.format(resolvedDate)}, total due on that date is $beforeTotal ($beforePrin principal + $beforeInt accrued interest). Under this loan's $policy rule, $toInt covers accrued interest and $toPrin reduces principal from $beforePrin to $remAmt. After that, should future interest be on the remaining balance or the full original amount?",
+                                "यदि ${bs.borrower.name} ${DateFormatter.format(resolvedDate, true)} को ${Money.ofPaise(rawAmount).formatInr()} लौटाते हैं, तो उस तारीख तक कुल बकाया $beforeTotal होगा (मूलधन $beforePrin + अर्जित ब्याज $beforeInt)। इस कर्ज़ के $policy नियम से $toInt ब्याज में जाएगा और $toPrin से मूलधन $beforePrin से घटकर $remAmt रह जाएगा। इसके बाद ब्याज बकाया मूलधन पर लगना चाहिए या पूरी मूल राशि पर?",
                             ),
                             choices,
                         )
