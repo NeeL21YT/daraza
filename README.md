@@ -17,7 +17,7 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 | **Platform** | Android 8.0+ (`minSdk 26`, `compileSdk`/`targetSdk 37`) |
 | **Stack** | Kotlin, Jetpack Compose, Material 3, Room, DataStore |
 | **Interface languages** | English and Hindi |
-| **APK size** | Debug build about 51 MB, mostly the native llama.cpp runtime (arm64-v8a and x86_64). The model files are not bundled; they are downloaded on request. A release build was last measured at about 2.6 MB, before the on-device AI runtime was added. |
+| **APK size** | Debug build about 33.6 MB, mostly the native llama.cpp runtime (`arm64-v8a` and `x86_64`). Model files are not bundled; they are downloaded on request. An earlier release build measured about 2.6 MB before the on-device AI runtime was added. |
 | **License** | [MIT](LICENSE) |
 
 > **Accuracy before AI convenience.** Every number in Daraza comes from a deterministic, unit-tested interest engine. The AI only *proposes*. It never calculates a balance, never writes to the database, and nothing is saved until you tap **Confirm**.
@@ -111,27 +111,30 @@ The visual design (emerald fintech palette, pastel KPI tiles, pill tabs, vector 
 
 ## The assistant
 
-The assistant is a thin, **confirmation-first** layer over the same repositories the manual screens use.
+The assistant is a thin, **confirmation-first** layer over the same repositories the manual screens use (full pipeline documentation: [`docs/NLU_ARCHITECTURE.md`](docs/NLU_ARCHITECTURE.md)).
 
 ```
  typed text or speech transcript
               │
-              ▼
-   Local on-device model or Gemini (your key): returns JSON only
-              │
-              ▼
-   IntentParser           reject anything malformed (read-only questions
-                          are still understood from keywords, see below)
-              │
-              ▼
-   IntentValidator        match borrowers (NameMatcher), re-derive missing fields,
-                          ask when a name is ambiguous, compute every figure locally
-              │
-              ▼
-   Proposal card          what will happen, with figures from the Stage 2 engine
-              │
-        you tap Confirm   ← the ONLY path to a write
-              ▼
+              ├──────────────────────────────┐
+              ▼                              ▼
+   Single LLM call                  Concurrent Pre-Extraction
+   (Local GGUF or Gemini BYOK)      (EntityExtractor + GrammaticalRoleAnalyzer
+   returns structured JSON           on Dispatchers.Default)
+              │                              │
+              └──────────────┬───────────────┘
+                             ▼
+   IntentParser              repair/parse JSON; read-only KeywordIntent fallback when needed
+                             │
+                             ▼
+   NluValidator              grammar/tense guards, EntityResolver + NameMatcher,
+   (IntentValidator facade)  ContextManager, IntentRegistry, domain validation & math
+                             │
+                             ▼
+   Proposal card             all editable fields shown, figures from the engine
+                             │
+                       you tap Confirm   ← the ONLY path to a write
+                             ▼
    FinancialActionCoordinator → existing repositories (idempotent)
 ```
 
@@ -140,27 +143,30 @@ The assistant is a thin, **confirmation-first** layer over the same repositories
 | Request | Result |
 |---|---|
 | "Add Ravi Sharma, 98xxxxxx10" | Proposal to create a borrower |
-| "Ravi ko 5000 diye 2% monthly" | Proposal to create a loan (the "X ko ... diye" form means a loan) |
+| "Ravi ko 5000 diye 2% monthly" | Proposal to create a loan (the "X ko ... diye" or "X took from me" forms mean a loan) |
 | "Ravi ne 1000 diye" | Proposal to record a repayment (the "X ne ... diye" form means a repayment) |
-| "Change Ravi's loan rate" / edit a loan | Edit proposal (principal, maturity date or rate, with the rate's effective date) on an editable card |
+| "Woh kal 1000 lauta dega" | Future-promise clarification (asks whether to simulate, mark already paid, or ignore — never records a completed repayment silently) |
+| "Change Ravi's loan rate" / edit a loan | Edit proposal (principal, maturity date on pre-history loans, or forward-dated interest rate) with all fields editable before confirming |
 | "Who owes me the most?", "How much is overdue?", "By June 2027 how much will I earn?" | Read-only answer from the engine |
-| "How much interest am I getting per day from Laxmi?", then "per month?" | Interest earned per day, week, month and year, from the engine; the follow-up keeps Laxmi |
-| "What if Laxmi repays ₹2,000?" | What-if simulation: how the payment would split and what the loan looks like a month later and at maturity; nothing is saved |
+| "How much interest am I getting per day from Laxmi?", then "per month?" | Interest earned per day, week, month and year, from the engine; the follow-up keeps Laxmi (or switches to everyone on "what about all?") |
+| "What if Laxmi repays ₹2,000?" | What-if simulation (asks return date and partial-repayment basis if missing): split and balances one month later and at maturity; nothing is saved |
 
 **Safety rules built into the code**
 
 - The model (local or Gemini) **never** writes to Room, runs SQL or calculates balances.
-- **A borrower name nobody said is never trusted.** Small models sometimes copy a name from their own prompt examples; such a name is discarded, so a follow-up keeps the person you were just discussing and an invented name can never become a loan proposal.
-- **Weak models degrade gracefully.** If a model returns unusable output twice (or says "unknown"), plain read-only questions are still understood from keywords. That fallback can only return read-only questions; it can never create or change a record.
+- **Grammatical role and tense guards (`GrammaticalRoleAnalyzer`)**: distinguishes giving (`ko`) vs receiving (`ne` / `mere se`) and completed payments vs future repayment promises or hypothetical questions.
+- **A borrower name nobody said is never trusted.** Small models sometimes copy a name from their own prompt examples; such a name is discarded, and `NameMatcher` enforces word boundaries plus an initial-sound guard (for example `"Riya"` never fuzzily collapses into `"Priya"`).
+- **Weak models degrade gracefully.** If a model returns unusable output twice (or says "unknown"), plain read-only questions are still understood from `KeywordIntent`. That fallback can only return read-only queries; it can never create or change a record.
 - An **`AmountGuard`** discards any Gemini wording that contains an amount the local engine did not compute.
-- Existing-vs-new borrower and create-vs-edit ambiguity is resolved by asking, not guessing. Name matching handles Latin and Devanagari spellings (for example "Priyaa" does not silently match "Priya").
+- Existing-vs-new borrower and create-vs-edit ambiguity is resolved by asking, not guessing. Cross-script matching links Latin and Devanagari spellings (for example `"लक्ष्मी"` ↔ `"Laxmi"`).
+- **Editable proposals and quick resend**: tapping **Edit** on a proposal opens the full field editor (`EditProposalDialog`, re-validating every change through `NluValidator`), and a **Copy previous** chip lets you reuse your last prompt immediately.
 - Every proposal has a stable id, which is reused as the loan request id, repayment id or borrower id. Tapping Confirm twice, or retrying after a timeout, **cannot create duplicates**.
 - A financial mutation is **never retried automatically** after an AI timeout.
 - Conversation history is stored locally in Room (and is therefore included in your encrypted backups).
 
-**Model handling.** The default model is `gemini-3.8-flash`, and the model id is configurable in settings (presets: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`). If the primary model is busy or unavailable, Daraza can fall back through the other presets in order, with short timeouts on the fallback attempts and a per-model cooldown. This is on by default and can be switched off. A key counts as **Connected** only after a real test request succeeds.
+**Model handling.** The default Gemini model is `gemini-3.8-flash`, and the model id is configurable in settings (presets: `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`). If the primary model is busy or unavailable, Daraza can fall back through the other presets in order, with short timeouts on the fallback attempts and a per-model cooldown. This is on by default and can be switched off. A key counts as **Connected** only after a real test request succeeds.
 
-**On-device AI (default).** The chat provider defaults to **Local AI**. Models are never bundled: from Settings you download one profile (Gemma 3 270M IT, about 250 MB; Qwen3 0.6B, about 640 MB; or Qwen3 1.7B, about 1.8 GB) from Hugging Face. The download resumes if interrupted and is verified against the published SHA-256 before use. Inference runs through an embedded **llama.cpp** runtime (arm64 and x86_64), and a compact prompt keeps requests inside a small context window. With a local model, answers are shown as Daraza's own verified sentence rather than being reworded by the model. Switch to Gemini any time in Settings.
+**On-device AI (default).** The chat provider defaults to **Local AI** and automatically reloads your last active downloaded model when the app restarts (unless disabled). Models are never bundled: from Settings you download one profile (Gemma 3 270M IT, about 253 MB; Qwen3 0.6B, about 639 MB; or Qwen3 1.7B, about 1.83 GB) from Hugging Face (`n_ctx=2048`, `n_batch=256`, `n_threads=4`, greedy decoding; see [`docs/local-ai-models.md`](docs/local-ai-models.md)). The download resumes if interrupted and is verified against the published SHA-256 before use. Inference runs through an embedded **llama.cpp** runtime (arm64 and x86_64), and a manually tuned compact prompt keeps requests small (`IntentRegistry` is never auto-expanded into it). With a local model, answers are shown as Daraza's own verified sentence rather than being reworded by the model. Switch to Gemini any time in Settings.
 
 **Using the assistant with no internet (remote areas).** Everything in the lending app already works offline. The AI chat can too:
 
@@ -172,17 +178,20 @@ The model must fit your phone's memory: roughly 3 GB phones can run Gemma 270M, 
 
 ---
 
-### Assistant benchmark (measured on real on-device models)
+### Assistant benchmark (measured on real on-device models & NLU corpus)
 
-The assistant is benchmarked on a corpus of 50 real phrasings in English, Hinglish and Hindi (typos, spoken style, follow-ups such as "what about Amit" and "per year?"). Each phrase must produce the right read-only answer from the ledger. The three downloadable models were run through the app's own llama.cpp runtime on an Android 17 arm64 emulator (8 GB RAM), and their raw replies are stored in `app/src/test/resources/eval/` and replayed through the full pipeline by a JVM test.
+The NLU pipeline is evaluated across two complementary suites (full breakdown in [`docs/NLU_ARCHITECTURE.md`](docs/NLU_ARCHITECTURE.md)):
 
-| Model | Right intent from the model alone | Answered correctly through Daraza | Average time per phrase |
-|---|---|---|---|
-| Gemma 3 270M IT | 0 / 50 (37 empty replies) | **50 / 50** | 1.8 s |
-| Qwen3 0.6B | 22 / 50 | **49 / 50** | 2.2 s |
-| Qwen3 1.7B | 18 / 50 | **50 / 50** | 6.3 s |
+1. **Versioned JVM regression corpus** (`app/src/test/resources/corpus/nlu_corpus.json`, **`v1.0`**, **251** reviewed cases across English, Hindi Devanagari, and Hinglish): `251/251 (100%)` intent/outcome accuracy, `55/55` entity extraction, `14/14` missing-field detection, `168/168` grammatical direction/tense accuracy, `4/4` malformed JSON recovery, and `0` unsafe mutations.
+2. **Curated on-device GGUF suite** (`EvalCorpus v2.0`, **68** phrases including `14` grammatical-role, direction, tense, ambiguity, and mutation safety checks). All three downloadable models were run through the app's `llama.cpp` JNI runtime on an Android 17 `arm64-v8a` emulator (`Daraza_8GB`, `8,039 MB` RAM), and raw replies are stored in `app/src/test/resources/eval/` for deterministic JVM replay:
 
-How to read it: the small models are weak interpreters. On their own they get the intent right in at most 44% of cases and sometimes invent a borrower name. Daraza's own layers (a guard against invented names, keyword understanding of plain questions, follow-up handling) carry the result, and a model can never turn a plain question into an action. The one remaining miss is intentional: for "Lakshmi" Daraza asks "Did you mean Laxmi?" instead of guessing. Timings are from an emulator on a Mac, not a phone; the 1.7B model did not fit in a 3 GB emulator, which matches the app's own 6 GB requirement. Simulated failure modes (correct output, "unknown", invented name, wrong intent, broken JSON) score 50 / 50 as well.
+| Model (`Quantization File`) | Raw intent (raw exact entities) | Invalid JSON | End-to-end through Daraza | Grammar & safety (`14`) | Median / mean latency | Peak PSS memory |
+|---|---|---|---|---|---|---|
+| Gemma 3 270M IT (`gemma-3-270m-it.gguf`) | 13 / 68 (4 / 68) | 10 / 68 | **67 / 68** | 13 / 14 | 1.95 s / 2.17 s | 623 MB |
+| Qwen3 0.6B (`qwen3-0.6b.gguf`) | 27 / 68 (13 / 68) | 1 / 68 | **68 / 68** | 14 / 14 | 2.07 s / 2.16 s | 1,623 MB |
+| Qwen3 1.7B (`qwen3-1.7b.gguf`) | 35 / 68 (16 / 68) | 0 / 68 | **68 / 68** | 14 / 14 | 5.76 s / 5.89 s | 3,905 MB |
+
+How to read it: small 270M–1.7B models get raw intent/entities right in at most 51% / 24% of utterances on their own and occasionally hallucinate borrower names (`gemma-3-270m-it` invented `9` names) or invalid fields. Daraza's deterministic extraction, grammatical-role guards, ambiguity clarification, and context management carry Qwen 0.6B and Qwen 1.7B to **68 / 68** and Gemma 3 270M to **67 / 68** with zero crashes or timeouts. The single remaining miss (`gemma-3-270m-it`) occurs when the 270M model hallucinates a foreign `currency` field, which Daraza safely rejects (`"Daraza keeps records in Indian rupees (₹) only."`) rather than guessing. Simulated failure modes (`v2.0`) score `CORRECT 68/68`, `UNKNOWN 67/67`, `INVENTED_NAME 61/61`, `WRONG_INTENT 67/67`, `MALFORMED 56/56`. Timings were captured on an Android 17 emulator on a Mac; earlier tests confirmed Qwen 1.7B is correctly gated off on 3 GB low-RAM emulators, matching the app's 6 GB requirement.
 
 To re-record on your own device (never through Gradle's connected-test task, which uninstalls the app and its downloaded models): build and install the app and test APK, then run `adb shell am instrument -w -e class com.daraza.app.ai.LocalModelEvalTest -e models gemma-3-270m-it,qwen3-0.6b,qwen3-1.7b com.daraza.app.test/androidx.test.runner.AndroidJUnitRunner` and copy the `eval-*.json` files from the app's external files directory into `app/src/test/resources/eval/`.
 
@@ -193,7 +202,7 @@ To re-record on your own device (never through Gradle's connected-test task, whi
 **Input: Android's own speech recognition is the default.** It needs no extra key, uses the phone's default recognition service and runs on-device where the phone supports it.
 
 - A `SpeechInputManager` runs one recognizer at a time, shows live partial text, enforces start and stop timeouts and a 60-second cap, and releases the microphone immediately. Late or duplicate callbacks are ignored.
-- **Hinglish is the default speech language** (Hindi with English words, the way many people actually speak). Other choices: automatic detection, English or Hindi. Recognition options are applied only where the Android version supports them.
+- **Hindi + English (`hi-en`) is the default speech setting**, prioritizing `hi-IN` + `en-IN` together (with a quick script toggle in the assistant composer). Other choices: Hinglish (Romanized Hindi + English), automatic detection, English or Hindi. Recognition options are applied only where the Android version supports them.
 - You can edit the transcript before sending, and the original is preserved. Transcripts are never translated or transliterated.
 - The Voice settings screen reports what *this phone* offers: whether recognition is available, whether on-device recognition is supported, and which languages are installed or can be downloaded.
 - **Sarvam (Saaras v4) is optional.** It is used only if you choose it, or if you turn on "use Sarvam as a fallback" (off by default) and have saved a key. That path uploads your recording to Sarvam, and the app says so.
@@ -268,9 +277,9 @@ The full contract is in **[FINANCIAL_ENGINE.md](FINANCIAL_ENGINE.md)**: formulas
 
 | Area | English | Hindi | Notes |
 |---|---|---|---|
-| App interface | Yes (default) | Yes | Switch in Settings → App language; about 860 strings in each, Dates are locale-aware. |
+| App interface | Yes (default) | Yes | Switch in Settings → App language; over 1,020 resource strings in each (`1,029` English / `1,021` Hindi). Dates are locale-aware. |
 | Assistant replies | Yes | Yes | Follows your choice; Hindi responses are generated locally (`AiStrings`) for engine-computed answers. |
-| Speech input | Yes | Yes | Plus **Hinglish** (default) and automatic detection. |
+| Speech input | Yes | Yes | **Hindi + English** (default), plus Hinglish, automatic detection, English and Hindi. |
 | Spoken answers | Yes | Yes | Sarvam voice, or an installed Android voice. |
 
 The assistant's internals also carry Bengali and Assamese language rows (Assamese speech output is not supported by Sarvam and falls back to an Android voice or text), but the Settings screen offers English and Hindi only.
@@ -300,7 +309,7 @@ Dependency versions are pinned in [`gradle/libs.versions.toml`](gradle/libs.vers
 
 ## Architecture
 
-Clean Architecture Lite, organized by feature. About 25,000 lines of Kotlin in the main source set.
+Clean Architecture Lite, organized by feature. About 34,160 lines of Kotlin across 189 files in the main source set.
 
 ```
 app/src/main/java/com/daraza/app/
@@ -316,7 +325,7 @@ app/src/main/java/com/daraza/app/
 │   ├── model/                             Money, Borrower, Loan, InterestConfiguration, Repayment,
 │   │                                      FinancialTransaction, LoanBalance, Portfolio, AppLanguage, ...
 │   ├── finance/                           THE interest engine, balance calculator, allocator,
-│   │                                      settlement, estimator, portfolio calculator
+│   │                                      settlement, estimator, portfolio calculator, collection schedule
 │   ├── validation/                        borrower, loan and interest-configuration validators
 │   ├── error/                             DomainError, DomainResult
 │   └── repository/                        repository interfaces
@@ -328,12 +337,17 @@ app/src/main/java/com/daraza/app/
 ├── ai/
 │   ├── provider/                          provider interfaces, settings, languages
 │   ├── gemini/  sarvam/  http/            REST clients, retry policy, model fallback
-│   ├── local/                             downloadable GGUF models, llama.cpp inference, local provider
+│   ├── local/                             downloadable GGUF models, llama.cpp inference, auto-load provider
 │   ├── security/                          credential vault, PIN, biometric gate, secure clipboard
-│   ├── intent/  action/  query/           JSON schema + parser, keyword fallback, validator, coordinator, ledger queries
+│   ├── intent/                            Intents, IntentSchema, IntentRegistry, EntityExtractor,
+│   │                                      GrammaticalRoleAnalyzer, KeywordIntent
+│   ├── action/                            NluValidator, IntentValidator (facade), EntityResolver,
+│   │                                      ContextManager, NameMatcher, Actions,
+│   │                                      FinancialActionCoordinator, LedgerGateway
+│   ├── query/                             LedgerQueryService
 │   ├── speech/  voice/                    SpeechInputManager, recognizer config, TTS, recording
 │   ├── conversation/                      local chat history
-│   └── AssistantEngine.kt, AiServices.kt  orchestration and wiring
+│   └── AssistantEngine.kt, AiServices.kt  concurrent NLU orchestration and wiring
 ├── feature/                               screens, ViewModels, immutable UiState
 │   ├── dashboard/  analytics/  borrower/  loan/  repayment/  notifications/
 │   ├── assistant/  ai/  settings/         assistant chat, AI and voice settings, backup, import/export
@@ -392,10 +406,10 @@ Or open the project in Android Studio and press Run.
 
 | Suite | Count | Covers |
 |---|---|---|
-| **JVM unit tests** | **575** (all passing at the time of this README update) | Engine amounts in exact paise (simple and compound interest across every rate period, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, validation); currency and amount formatting; theme, text-size and language preferences; navigation routes; credentials and PIN; Gemini and Sarvam clients against a mock server; intent parsing and validation; assistant behavior; speech provider selection and session lifecycle. |
-| **On-device tests** | **285** test methods defined | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3 validated against the exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows with scripted Gemini and fake speech, CSV/XLSX round-trips and PNG sharing, and Compose UI tests that drive the real app (loan wizard, repayments, settlement, corrections, dashboard, ledger, AI settings). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
+| **JVM unit tests** | **609** (all passing) | `278` financial/schedule/validation tests (exact paise across all rate periods, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, collection reminders); `269` AI/NLU/security/speech tests (including modular `EntityExtractor`, `EntityResolver`, `ContextManager`, `GrammaticalRoleAnalyzer`, `IntentRegistry`, the `251`-case `nlu_corpus.json` suite, `68`-case device replay, Gemini/Sarvam MockWebServer tests, PIN & Keystore logic); `62` core/data/domain/util tests. |
+| **On-device tests** | **286** `@Test` methods defined (**109** verified passing in Phase 7 + **68**-case `LocalModelEvalTest`) | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3→4 validated against exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows (`AssistantFlowTest`), CSV/XLSX round-trips and PNG sharing, and Compose UI tests (`AiUiTest`, `WorkflowUiTest`, etc.). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
 
-The on-device suite was last run in full at the Stage 4.1 milestone (251 tests at that time, passing). It has grown since and **has not been re-run in full for this README update**, so treat the 266 as a count of tests that exist, not a fresh pass result.
+The `109`-test on-device verification subset (`MigrationAndPersistenceTest`, `AssistantFlowTest`, `AiUiTest`, `Stage4StorageTest`, `164.271s`) and the `68`-phrase `LocalModelEvalTest` (`gemma-3-270m-it`, `qwen3-0.6b`, `qwen3-1.7b`) passed on an Android 17 `arm64-v8a` emulator (`Daraza_8GB`) after the NLU refactoring; the remaining suites among the `286` defined methods (`LendingRepositoryTest`, `PortfolioAndWorkflowTest`, `WorkflowUiTest`, `LoanWizardViewModelTest`, `WorkflowViewModelTest`, `LedgerSpreadsheetAndShareTest`, `OnboardingUiTest`, `RemindersAndCalendarUiTest`) were not re-run in this pass.
 
 ---
 
@@ -416,7 +430,7 @@ Free-tier keys are rate limited. If the primary Gemini model reports it is busy,
 
 Stated plainly so nobody has to guess:
 
-- **Verified:** the financial engine against an independent oracle; migrations 1→2, 2→3 and 3→4; the 575 JVM tests (passing now); the 44 assistant end-to-end tests on an emulator; the three downloadable on-device models run on an emulator against a 50-phrase benchmark; the Stage 4.1 on-device suite on an Android 17 emulator; installation and launch on a physical Realme RMX3461 (Android 13).
+- **Verified:** the financial engine against `tools/financial-oracle/oracle.py`; migrations 1→2, 2→3 and 3→4; **609 / 609** JVM unit tests (including `251 / 251` on `nlu_corpus.json`); **109 / 109** core persistence/assistant/UI/security instrumented tests on an Android 17 `arm64-v8a` emulator (`Daraza_8GB`); **68**-case curated GGUF evaluation across `gemma-3-270m-it` (`67/68`), `qwen3-0.6b` (`68/68`), and `qwen3-1.7b` (`68/68`) on `Daraza_8GB`. Installation and launch on a physical Realme RMX3461 (Android 13) were verified at an earlier stage; the latest post-refactor build was not installed onto a physical phone (none attached during verification).
 - **Backup:** manual only. The Stage 6 notes list what still needs tests (corrupted or interrupted files, storage exhaustion, restore rollback, large datasets).
 - **Release build:** unsigned, and no signing keys or secrets are in this repository.
 
@@ -450,6 +464,10 @@ Development has used two overlapping "Stage" numbering schemes. The first (capab
 | `e5d16cc`, `78b31fa` | | Follow-ups such as "what about Amit" keep the question; interest per week |
 | `246133a` | | Benchmark of the real on-device models (50 phrases, recorded answers replayed in tests); fixes it found; verified model downloads with correct sizes |
 | `78bfc41` | 0.6.2 | Three-page first-run onboarding (English and Hindi), shown once and persisted in preferences |
+| `77d5d5b` | | Typed amount/rate precedence over garbled model output; speaker-word stripping from names |
+| `0782e23`, `40db08c`, `96abe60` | | Local AI default with startup auto-load; expanded `EditProposalDialog`; `"Copy previous"` composer button; Hindi + English default speech mode; borrow-from-me & relative-month date fixes |
+| `7db8c2a`–`f531e79`, `9b78a87`, `929d209`, `dd2063b` | | **Incremental NLU Refactor (Phases 1–7):** extracted `EntityExtractor`, `EntityResolver`, `ContextManager`, `GrammaticalRoleAnalyzer`, `IntentRegistry`, and `NluValidator` behind `IntentValidator` facade; `251`-case JVM regression corpus (`v1.0`); `68`-case on-device GGUF eval (`v2.0`); [`docs/NLU_ARCHITECTURE.md`](docs/NLU_ARCHITECTURE.md) |
+| `3020897` | | Wrapped maturity quick-choice pills in `CreateLoanScreen` using `FlowRow` |
 
 ---
 
@@ -459,8 +477,14 @@ Development has used two overlapping "Stage" numbering schemes. The first (capab
 .
 ├── app/                     the Android application (sources, resources, tests, exported Room schemas)
 │   ├── src/sharedTest/      the assistant phrase corpus shared by the JVM and on-device tests
-│   └── src/test/resources/eval/  recorded answers of the real on-device models, replayed by a JVM test
-├── docs/                    stage6-backup-recovery.md (backup design, safety and limits)
+│   └── src/test/resources/
+│       ├── corpus/          versioned 251-case JVM NLU regression corpus (nlu_corpus.json)
+│       └── eval/            recorded answers of the real on-device models, replayed by a JVM test
+├── docs/
+│   ├── NLU_ARCHITECTURE.md      modular NLU pipeline, IntentSpec guide, and benchmarks
+│   ├── local-ai-models.md       on-device model profiles and llama.cpp runtime configuration
+│   ├── llama-android-research.md
+│   └── stage6-backup-recovery.md  backup design, safety and limits
 ├── mockup/                  13 reference UI designs
 ├── tools/
 │   ├── financial-oracle/    independent exact-arithmetic oracle used to produce expected engine values

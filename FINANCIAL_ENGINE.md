@@ -46,12 +46,14 @@ domain/                       pure Kotlin: no Android, no Room, no Compose, no c
 │   ├── CompoundingSchedule       capitalisation dates
 │   ├── InterestCalculator        SimpleInterestCalculator, CompoundInterestCalculator
 │   ├── InterestAccrualEngine     replays a loan to any date
+│   ├── LoanSnapshot              snapshot of a loan and its event history for deterministic valuation
 │   ├── LoanBalanceCalculator     THE balance API
 │   ├── LoanMaturityCalculator    status as of a date
 │   ├── RepaymentAllocator        interest-first / principal-first / proportional
 │   ├── LoanSettlementCalculator  what it takes to close a loan
 │   ├── LoanEstimator             the preview shown before a loan is confirmed
 │   ├── PortfolioCalculator       values every loan on one date and sums the dashboard / analytics totals
+│   ├── CollectionScheduleCalculator  pure reminder/collect-day feed derived from PortfolioView
 │   └── LoanOperations            validated, allocated repayments & adjustments; reversal rules
 └── repository/               interfaces only
 
@@ -69,8 +71,9 @@ Dependency rules, enforced by the package layout:
   `Clock` (for "today" in validation), fixed to `Asia/Kolkata` (see §11).
 * There is **one** balance API, `LoanBalanceCalculator.calculate(snapshot, asOfDate)` (exposed as
   `LoanRepository.getLoanBalance`). The dashboard, analytics, assistant, exports and any future client must all use it.
-* AI never touches balances. All financial mutations go through `LoanOperations` validation and are
-  appended to the ledger.
+* AI never touches balances or mutates storage directly. Queries run through `LedgerQueryService` / `LoanBalanceCalculator`,
+  and every proposed mutation is validated by `NluValidator` and confirmed by the user before `FinancialActionCoordinator`
+  calls `LoanOperations` and the repositories (see [`docs/NLU_ARCHITECTURE.md`](docs/NLU_ARCHITECTURE.md)).
 
 ## 2. Money
 
@@ -475,7 +478,7 @@ Decisions made while implementing (change here and in the tests if you disagree)
 
 ## 18. Test coverage
 
-**575 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing when this section was last updated). The 274 below cover the engine, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
+**609 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing). The **278** below cover the engine, schedule calculation, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
 
 | suite | tests | covers |
 |---|---|---|
@@ -488,18 +491,19 @@ Decisions made while implementing (change here and in the tests if you disagree)
 | `ValidationTest` | 23 | configuration, loan and borrower validation |
 | `MoneyTest` / `SnapshotAndResultTest` / `MetadataCodecTest` | 21 / 8 / 9 | value object, event ordering & result helpers, ledger JSON |
 | `PortfolioCalculatorTest` | 24 | portfolio totals, status counting, borrower summaries, filters and search |
+| `CollectionScheduleCalculatorTest` | 4 | overdue, due-today, due-soon and collect-day reminder feed, daily-loan exclusion |
 
-The other 301 JVM tests cover the surrounding app rather than the engine: currency and amount formatting, theme, text-size and language preferences, navigation routes, credentials and PIN, the Gemini and Sarvam clients (against a mock server), intent parsing and validation, the assistant engine, and speech input and output.
+The other **331** JVM tests cover the surrounding app: extracted NLU modules (`EntityExtractorTest`, `EntityResolverTest`, `ContextManagerTest`, `GrammaticalRoleAndRegistryTest`, `NluCorpusEvalTest` with 251 labeled cases, `AssistantPhraseEvalTest` replaying 68 device recordings), intent validation and assistant orchestration, Gemini and Sarvam HTTP clients against MockWebServer, local model capability selection, encrypted credentials and PIN, speech lifecycle, theme/text/language settings, routes and formatting utilities.
 
 The independent reference implementation is included as `tools/financial-oracle/oracle.py` so the expected values can be reproduced. I also mutation-tested the engine: switching `HALF_UP` to `DOWN`, shifting the 30E day count, or drifting the monthly boundary makes 11, 3 and 15 tests fail respectively.
 
-**On-device tests on real SQLite** (`./gradlew :app:connectedDebugAndroidTest`; run it on an emulator, never a phone holding real data, because Gradle uninstalls the app afterwards). The data-layer files alone (`LendingRepositoryTest`, `PortfolioAndWorkflowTest`, `MigrationAndPersistenceTest`) hold 82 test methods; the whole on-device suite defines 285, including ViewModel, assistant, storage, spreadsheet and Compose UI tests. The full suite was last run end to end at the Stage 4.1 milestone (251 tests, passing); it has grown since and has not been re-run in full for this update. The data-layer tests cover: borrower archival; foreign keys (raw SQL);
+**On-device tests on real SQLite** (`./gradlew :app:connectedDebugAndroidTest`; run on an emulator, never a phone holding real data, because Gradle uninstalls the app afterwards). Across `app/src/androidTest/` (`16` test files), **286 `@Test` methods** are defined (**83** in the three core data-layer suites: `LendingRepositoryTest` 50, `PortfolioAndWorkflowTest` 24, `MigrationAndPersistenceTest` 9). After the final NLU refactor, **109 on-device tests** (`MigrationAndPersistenceTest`, `AssistantFlowTest`, `AiUiTest`, `Stage4StorageTest`, `164.271s`) and the **68-phrase** `LocalModelEvalTest` suite across all three GGUF profiles passed on an Android 17 `arm64-v8a` emulator (`Daraza_8GB`); the remaining instrumented suites were not re-run in this pass. The data-layer tests cover: borrower archival; foreign keys (raw SQL);
 append-only ledger and repayment immutability triggers; atomic rollback on mid-operation failure; duplicate ids; reversal and replacement;
 settlement; maturity/overdue events written once; rate changes; adjustments; as-known-at reconstruction; compound loans end-to-end;
 migrations 1→2, 2→3 and 3→4 (schema validation, data kept, triggers present, no destructive fallback); idempotent creation; and persistence after closing and reopening a file database.
 
 ## 19. Who uses the engine, and known limits
 
-Every consumer goes through the same interfaces: `BorrowerRepository`, `InterestRepository`, `LoanRepository`, `RepaymentRepository`, `PortfolioRepository` and `LoanBalance`, all available from `AppContainer`, with `DomainError.message` for user-facing text and `Flow`s for lists. The manual screens, the analytics dashboard, spreadsheet export and the assistant's confirmation flow all read and write through them; none contains interest arithmetic.
+Every consumer goes through the same interfaces: `BorrowerRepository`, `InterestRepository`, `LoanRepository`, `RepaymentRepository`, `PortfolioRepository` and `LoanBalance`, all available from `AppContainer`, with `DomainError.message` for user-facing text and `Flow`s for lists. The manual screens, the analytics dashboard, notification scheduler, spreadsheet export and the assistant (`NluValidator` + `FinancialActionCoordinator`) all read and write through these domain contracts and validators (`LoanValidator`, `InterestConfigurationValidator`, historical edit locks); none contains separate interest arithmetic.
 
 Known limits (documented, not hidden): only the latest entry can be reversed or have older-dated siblings inserted before it; no overpayment or principal write-off; one currency; `observe*` flows do not catch corrupt rows.
