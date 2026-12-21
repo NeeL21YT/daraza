@@ -514,4 +514,31 @@ class AiUiTest : UiTestBase() {
             runCatching { rule.onNodeWithTag("assistant_input").assertTextEquals("is this loan open ended or a fixed loan"); true }.getOrDefault(false)
         }
     }
+
+    @Test fun editingCreateLoanSupportsAllFieldsAndBorrowerReResolution() {
+        addBorrower("Laxmi"); useGemini()
+        ai.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Sakshi","principal":10000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED"}}""")
+        launchApp(); openTab("Assistant")
+        askAssistant("I lent Sakshi 10000 at 2% per month open ended")
+        waitForText("Create this loan?")
+        assertShown("Sakshi (new)")
+
+        tap("Edit")
+        assertShown("Change the details")
+        replaceText("Borrower", "Laxmi")
+        replaceText("Interest rate (% per month)", "5")
+        tap("Per year")
+        tap("Compound")
+        tap("Fixed-term")
+        tap("Review")
+
+        waitForText("5% per year, compounded monthly")
+        assertShown("Fixed-term")
+        assertShown("Replaced by an edited version below.")
+        assertNotShown("Laxmi (new)")
+        assertEquals(0, count("loans"))
+        tapLast("Confirm")
+        waitForText("Loan created.")
+        assertEquals(1, count("loans"))
+    }
 }

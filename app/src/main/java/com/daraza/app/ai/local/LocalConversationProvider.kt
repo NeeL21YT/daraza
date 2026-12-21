@@ -33,18 +33,19 @@ class LocalConversationProvider(private val engine: LocalInferenceEngine) : Conv
             baseSystem
         }
         val recent = messages.takeLast(MAX_LOCAL_TURNS)
-        val conversation = if (recent.size == 1 && recent[0].role == ChatRole.USER) {
-            recent[0].text
-        } else {
-            val prior = recent.dropLast(1).joinToString("\n") { message ->
-                val role = if (message.role == ChatRole.USER) "User" else "Assistant"
-                "$role: ${message.text}"
-            }
-            val latest = recent.last()
-            "Previous turns:\n$prior\n\nLatest User message (keep prior borrower/topic if this is a short follow-up):\n${latest.text}"
-        }.takeLast(MAX_LOCAL_USER_CHARS)
+        val conversation = formatConversationPrompt(recent).takeLast(MAX_LOCAL_USER_CHARS)
         val cappedTokens = options.maxOutputTokens.coerceAtMost(if (options.jsonSchema != null) MAX_JSON_TOKENS else MAX_REPLY_TOKENS)
         val result = engine.generate(system, conversation, cappedTokens)
+        val initialText = result.getOrNull()?.let { THINK_BLOCK_REGEX.replace(it, "").trim() }
+        if (initialText != null && initialText.isEmpty() && options.jsonSchema != null) {
+            val nudge = "$conversation\n\nReturn ONLY a single valid JSON object starting with {."
+            val retryResult = engine.generate(system, nudge.takeLast(MAX_LOCAL_USER_CHARS), cappedTokens)
+            val retryText = retryResult.getOrNull()?.let { THINK_BLOCK_REGEX.replace(it, "").trim() }
+            if (!retryText.isNullOrEmpty()) {
+                Log.w("LocalConversationProvider", "${readyState.model.id} retry output (${retryText.length} chars): ${retryText.take(240)}")
+                return AiResult.Success(ChatResponse(retryText))
+            }
+        }
         return result.fold(
             onSuccess = { text ->
                 val cleaned = THINK_BLOCK_REGEX.replace(text, "").trim()
@@ -68,14 +69,60 @@ class LocalConversationProvider(private val engine: LocalInferenceEngine) : Conv
         )
     }
 
-    private companion object {
-        const val MAX_FULL_SYSTEM_CHARS = 1500
-        const val MAX_LOCAL_TURNS = 4
-        const val MAX_LOCAL_USER_CHARS = 2800
-        const val MAX_JSON_TOKENS = 220
-        const val MAX_REPLY_TOKENS = 192
-        val TODAY_REGEX = Regex("""Today's date is (\d{4}-\d{2}-\d{2})""")
-        val LANG_REGEX = Regex("""in ([A-Za-z]+) \(or the user's language\)""")
-        val THINK_BLOCK_REGEX = Regex("""(?is)<think>.*?</think>\s*""")
+    internal companion object {
+        private const val MAX_FULL_SYSTEM_CHARS = 1500
+        private const val MAX_LOCAL_TURNS = 4
+        private const val MAX_LOCAL_PRIOR_MESSAGES = 2
+        private const val MAX_LOCAL_USER_CHARS = 2800
+        private const val MAX_JSON_TOKENS = 220
+        private const val MAX_REPLY_TOKENS = 192
+        private val TODAY_REGEX = Regex("""Today's date is (\d{4}-\d{2}-\d{2})""")
+        private val LANG_REGEX = Regex("""in ([A-Za-z]+) \(or the user's language\)""")
+        private val THINK_BLOCK_REGEX = Regex("""(?is)<think>.*?</think>\s*""")
+        private val EXPLICIT_NAMED_TRANSACTION = Regex(
+            """(?<!\p{L})[A-Za-z\u0900-\u097F]{2,}\s+(?:ko|को|ne|ने|paid|returned|repaid)(?!\p{L})|\b(?:lent|lend|gave)\s+[A-Za-z\u0900-\u097F]{2,}\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val EXPLICIT_NAMED_QUERY = Regex(
+            """\b(?:from|of)\s+[A-Za-z\u0900-\u097F]{2,}|[A-Za-z\u0900-\u097F]{2,}'s\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val STANDALONE_PORTFOLIO_OR_CONCEPT = Regex(
+            """\b(?:who\s+owes|overdue|how\s+many|total\s+lent|all\s+loans|everyone|what\s+is\s+(?:simple|compound))\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val FOLLOW_UP_PREFIX = Regex(
+            """^(?:what about|how about|and |aur |और |or |then |what if\b|if |suppose\b|agar\b|अगर|क्या अगर)""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val PRONOUN_CUE = Regex(
+            """\b(he|him|his|she|her|hers|they|them|their|it|uska|uski|uske|unse|unka|unki|unke|this loan|that loan|the loan)\b|वह|उसका|उसकी|उसके|उनका|उनसे""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * Small local GGUF models bleed prior borrowers/amounts from earlier unrelated turns when given full chat history.
+         * Send prior turns ONLY when the latest message is actually a short follow-up, clarification answer, or pronoun reference.
+         */
+        internal fun formatConversationPrompt(recent: List<AiChatMessage>): String {
+            val latest = recent.lastOrNull() ?: return ""
+            if (recent.size <= 1 || !needsPriorContext(latest.text)) return latest.text
+            val prior = recent.dropLast(1).takeLast(MAX_LOCAL_PRIOR_MESSAGES).joinToString("\n") { message ->
+                val role = if (message.role == ChatRole.USER) "User" else "Assistant"
+                "$role: ${message.text}"
+            }
+            return "Recent turns:\n$prior\n\nLatest User message (use recent turns ONLY if this latest message omits who or refers to 'he/she/uska'):\n${latest.text}"
+        }
+
+        internal fun needsPriorContext(latestText: String): Boolean {
+            val trimmed = latestText.trim()
+            if (trimmed.isEmpty()) return false
+            if (STANDALONE_PORTFOLIO_OR_CONCEPT.containsMatchIn(trimmed)) return false
+            if (FOLLOW_UP_PREFIX.containsMatchIn(trimmed)) return true
+            if (EXPLICIT_NAMED_TRANSACTION.containsMatchIn(trimmed) || EXPLICIT_NAMED_QUERY.containsMatchIn(trimmed)) return false
+            val words = trimmed.split(Regex("\\s+"))
+            if (words.size <= 6) return true
+            return PRONOUN_CUE.containsMatchIn(trimmed)
+        }
     }
 }

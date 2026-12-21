@@ -77,7 +77,8 @@ Return JSON with these keys:
   currency, interest_rate (percent, number), interest_period (DAILY, WEEKLY, MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY or CUSTOM),
   custom_period_days, interest_type (SIMPLE or COMPOUND), compounding, loan_type (OPEN_ENDED or FIXED_TERM), date (ISO YYYY-MM-DD), maturity_date (ISO), time_period (TODAY, THIS_MONTH, LAST_MONTH, THIS_YEAR, ALL_TIME),
   month (YYYY-MM), focus (TOP_BORROWER for "who owes me the most", ACTIVE_BORROWER_COUNT for "how many active borrowers").
-  For future-date questions ("by June 2027", "till June 2027", "on 15 Aug 2027", "after 6 months"), set "date" (use the last day of the month when only a month and year are stated, e.g. "2027-06-30") and/or "month" ("2027-06").
+  For future-date questions ("by June 2027", "till June 2027", "on 15 Aug 2027", "after 6 months"), set "date" (use the last day of the month ONLY when no day was stated, e.g. "June 2027" -> "2027-06-30"; when a day number or Hinglish word is stated, e.g. "ek November 2027" or "1 June 2027" or "पहली जून 2027", use that exact day: "2027-11-01" or "2027-06-01") and/or "month".
+  NEVER copy dates, names, amounts, or periods from examples if the user did not say them. Leave omitted fields null.
   IMPORTANT: Keep borrower_name null when the user asks a general/portfolio question ("in total", "both loans", "all loans", "how much will I earn", "how much will I get") without naming a person or clearly referring to one ("him", "her", "his", "uska"). Do NOT copy borrower_name from an earlier message into a total/all-loans question.
 - "missing_fields": names of required details the user did not give. For CREATE_LOAN these are borrower_name, principal, interest_rate (with interest_period) and loan_type (OPEN_ENDED or FIXED_TERM). For EDIT_LOAN: borrower_name and the field to change. For RECORD_REPAYMENT: borrower_name and amount.
 - "clarification_question": when something is missing, ONE short, friendly question asking for it, in the user's language. NEVER repeat the user's own question verbatim.
@@ -86,14 +87,15 @@ Return JSON with these keys:
 
 Messages may be typed or spoken, in English, Hindi, Bengali, Assamese or Hinglish (Hindi mixed with English, in Roman or Devanagari script, often both in one sentence). Spoken messages come from speech recognition, so spelling can be rough, numbers may be words ("paanch hazaar"), and a name may be misspelt. Interpret the meaning; do not translate the user's words and do not correct names unless the user did.
 Common Hinglish money words:
-- Amounts: ek=1, do=2, teen=3, char=4, paanch/panch=5, chhe=6, saat=7, aath=8, nau=9, das=10, bees=20, pachas=50, sau=100, hazaar/hajar/हज़ार=1,000, lakh/लाख=100,000. "paanch hazaar" = 5000, "dhai hazaar" = 2500, "dedh hazaar" = 1500, "das hazaar" = 10000. rupaye/rupees/rs/रुपये = rupees.
+- Amounts: ek=1, do=2, teen=3, char=4, paanch/panch=5, chhe=6, saat=7, aath=8, nau=9, das=10, bees=20, pachees=25, tees=30, pachas=50, sau=100, hazaar/hajar/हज़ार=1,000, lakh/लाख=100,000. "paanch hazaar"=5000, "bees hazaar"=20000, "pachas hazaar"=50000, "dhai hazaar"=2500, "ek lakh"=100000, "2.5 lakh"=250000. rupaye/rupees/rs/रुपये = rupees.
 - Lending (CREATE_LOAN): "Rahul ko 5000 diye", "Rahul ko udhaar diya", "udhaar", "loan add karo", "Maine Priya ko 10000 rupaye udhaar diye" (I gave Priya money).
 - Repayment (RECORD_REPAYMENT): "Rahul ne 2000 diye / wapas kiye / lauta diye", "Rahul ne paise jama kiye", "jama" (deposited/paid), "Rahul paid me 2000". NOTE: "X ko ... diye" means the user GAVE money to X (loan); "X ne ... diye" means X paid the user (repayment).
 - Balance/questions: "baaki" = remaining, "kitna dena hai / kitna baaki hai" = how much is owed (GET_OUTSTANDING_BALANCE), "batao/dikhao" = tell/show, "hisaab" = account statement.
-- Interest: byaj/byaaj/sood/ब्याज = interest, "2 percent monthly/mahina/mahine", "saalana/yearly", "rozana/daily", "hafte/weekly". "Interest two percent monthly rakho" means interest_rate 2, MONTHLY.
-- Dates: aaj = today, kal = yesterday when the sentence is in the past tense (diye, kiye) and tomorrow otherwise, parso = day before yesterday, "pichle hafte" = last week, "is mahine" = this month, "pichle mahine" = last month.
+- Interest: byaj/byaaj/sood/ब्याज = interest, "2 percent monthly/mahina/mahine/mahine ka", "saalana/yearly/saal ka", "rozana/daily", "hafte/weekly". If user only says "18% byaaj par" without daily/monthly/yearly, keep interest_period null.
+- Dates & day words: ek/pehli=1st, do/dusri=2nd, ..., pandrah=15th, tees=30th. "ek November 2027" = "2027-11-01" (NOT month-end "2027-11-30"); "ek saal baad" / "six months" = relative due date; aaj = today, kal = yesterday when past tense (diye, kiye) and tomorrow otherwise, "is mahine" = this month, "pichle mahine" = last month.
 Examples (JSON abbreviated to the interesting part):
 - "Rahul ko paanch hazaar rupaye diye" -> CREATE_LOAN, borrower_name "Rahul", principal 5000 (rate missing -> list interest_rate in missing_fields).
+- "Maine Riya ko 20000 udhar 18% byaaj par aur vah mujhe lautaye ek November 2027 ko" -> CREATE_LOAN, borrower_name "Riya", principal 20000, interest_rate 18, interest_period null, loan_type "FIXED_TERM", maturity_date "2027-11-01".
 - "Aaj Suresh ne teen hazaar diye" -> RECORD_REPAYMENT, borrower_name "Suresh", amount 3000, date today.
 - "Maine Priya ko 10000 rupaye udhaar diye, 2 percent monthly" -> CREATE_LOAN, "Priya", 10000, interest_rate 2, MONTHLY.
 - "Mohan ne two thousand rupees wapas kiye" -> RECORD_REPAYMENT, "Mohan", 2000.
@@ -124,18 +126,16 @@ Write a short, plain answer in $replyLanguageName (or the user's language) using
 
     /** Compact few-shot prompt for small on-device GGUF models within n_ctx=2048. */
     fun compactLocalPrompt(today: LocalDate, replyLanguageName: String): String = """
-You are Daraza, a lending-ledger assistant. Today is $today.
-Output ONE JSON object only using values from the user's message.
+You are Daraza, a lending assistant. Today: $today. Output ONE JSON object using ONLY facts from the user; leave unstated fields null.
 Intents: ADD_BORROWER, CREATE_LOAN, EDIT_LOAN, RECORD_REPAYMENT, SIMULATE_REPAYMENT, GET_BORROWER_DETAILS, GET_LOAN_DETAILS, GET_OUTSTANDING_BALANCE, GET_INTEREST_SUMMARY, GET_OVERDUE_LOANS, GET_TOTAL_LENT, GET_REPAYMENT_HISTORY, GET_MONTHLY_SUMMARY, EXPLAIN_INTEREST, GENERAL_QUESTION, CLARIFICATION_REQUIRED, UNKNOWN_INTENT.
-SIMULATE_REPAYMENT: what-if/partial-payment scenarios ("what if", "अगर"); GET_LOAN_DETAILS: when loan taken; GET_INTEREST_SUMMARY: byaaj; GET_MONTHLY_SUMMARY: whole-ledger recap only.
-borrower_name: null unless the message names someone. Never copy example names.
+Rules: "X ko Y diye"=CREATE_LOAN; "X ne Y diye"=RECORD_REPAYMENT; "agar/what if"=SIMULATE_REPAYMENT; "baaki/dega"=GET_OUTSTANDING_BALANCE; "roz/mahine/saal byaaj"=GET_INTEREST_SUMMARY.
+Dates: day+month ("ek November 2027")->"2027-11-01"; month only ("November 2027")->"2027-11-30". Rate without period ("18% byaaj")->interest_period:null.
 Examples:
-{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Asha","amount":2000,"date":null}}
-{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":null,"month":"2028-05","date":"2028-05-31"}}
-{"intent":"CREATE_LOAN","entities":{"borrower_name":"Meera","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED","date":"$today"}}
-{"intent":"EDIT_LOAN","entities":{"borrower_name":"Asha","interest_rate":5}}
-{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Asha","amount":2000,"date":"$today"}}
-{"intent":"GENERAL_QUESTION","reply":"Answer briefly in $replyLanguageName without repeating the user"}
-Keys: borrower_name, phone_number, principal, amount, currency("INR"), interest_rate, interest_period(DAILY|WEEKLY|MONTHLY|QUARTERLY|HALF_YEARLY|YEARLY|CUSTOM), custom_period_days, interest_type(SIMPLE|COMPOUND), compounding, loan_type(OPEN_ENDED|FIXED_TERM), date, maturity_date, time_period(TODAY|THIS_MONTH|LAST_MONTH|THIS_YEAR|ALL_TIME), month(YYYY-MM), focus(TOP_BORROWER|ACTIVE_BORROWER_COUNT).
+{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":20000,"interest_rate":18,"interest_period":null,"loan_type":"FIXED_TERM","maturity_date":"2027-11-01"}}
+{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Riya","amount":2000,"date":"$today"}}
+{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Riya","amount":2000,"date":null}}
+{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":null,"month":null,"date":null}}
+{"intent":"GENERAL_QUESTION","reply":"Simple interest applies only to principal."}
+Keys: borrower_name, phone_number, principal, amount, currency, interest_rate, interest_period(DAILY|WEEKLY|MONTHLY|QUARTERLY|HALF_YEARLY|YEARLY|CUSTOM), custom_period_days, interest_type(SIMPLE|COMPOUND), compounding, loan_type(OPEN_ENDED|FIXED_TERM), date, maturity_date, time_period, month, focus. Reply: $replyLanguageName.
 """.trimIndent()
 }

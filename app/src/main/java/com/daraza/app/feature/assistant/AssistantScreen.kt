@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -389,6 +390,20 @@ private fun Welcome(state: AssistantUiState, nav: AssistantNav, actions: Assista
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.padding(top = Spacing.sm).defaultMinSize(minHeight = Size.minTouchTarget),
                     ) { Text(stringResource(R.string.asst_setup_button)) }
+                }
+            } else if (state.localModelLoading) {
+                DarazaCard(Modifier.fillMaxWidth()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(
+                            stringResource(R.string.ai_local_loading),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             } else {
                 DarazaCard(Modifier.fillMaxWidth().testTag("local_setup_card")) {

@@ -249,8 +249,16 @@ object NameMatcher {
         'क' to "q", 'ख' to "kh", 'ग' to "gh", 'ज' to "z", 'ड' to "d", 'ढ' to "dh", 'फ' to "f", 'य' to "y",
     )
 
+    private fun sameInitialSound(a: Char, b: Char): Boolean =
+        (a in "vbw" && b in "vbw") ||
+            (a in "ckq" && b in "ckq") ||
+            (a in "sc" && b in "sc") ||
+            (a in "jz" && b in "jz")
+
     private fun close(a: String, b: String): Boolean {
         if (minOf(a.length, b.length) < 4) return false
+        // Distinct short names with different opening sounds (e.g. "Riya" vs "Priya") must not collide fuzzily.
+        if (maxOf(a.length, b.length) <= 6 && a[0] != b[0] && !sameInitialSound(a[0], b[0])) return false
         val allowed = if (maxOf(a.length, b.length) >= 8) 2 else 1
         return distance(a, b) <= allowed
     }

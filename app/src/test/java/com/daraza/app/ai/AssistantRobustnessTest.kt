@@ -200,4 +200,30 @@ class AssistantRobustnessTest {
         assertEquals("3", action.rate)
         assertEquals("2027-06-01", action.maturityDate)
     }
+
+    @Test fun `hinglish ek November 2027 with lending date and vague rate period resolves both dates accurately`() = runTest {
+        val text = "Maine Riya ko 1 December 2026 ko ₹20000 Udhar 18% byaaj per aur vah mujhe lautaye ek November 2027 ko"
+        val first = engine(ScriptedProvider(text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000}}""")))
+            .handle(listOf(user(text))) as EngineResult.Clarification
+        assertTrue(first.question.contains("18%"))
+        val second = engine(ScriptedProvider(text("""{"intent":"CLARIFICATION_REQUIRED","entities":{}}""")))
+            .handle(listOf(user(text), bot(first.question), user("mahine ka"))) as EngineResult.Proposal
+        val loan = second.action as com.daraza.app.ai.action.CreateLoanAction
+        assertEquals("Riya", loan.newBorrowerName)
+        assertEquals(2_000_000L, loan.principalPaise)
+        assertEquals("18", loan.rate)
+        assertEquals(InterestRatePeriod.MONTHLY, loan.ratePeriod)
+        assertEquals("2026-12-01", loan.lendingDate)
+        assertEquals("2027-11-01", loan.maturityDate)
+    }
+
+    @Test fun `hallucinated future date copied from prompt examples is ignored when user asked a plain rate query`() = runTest {
+        val provider = ScriptedProvider(
+            text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Laxmi","month":"2028-05","date":"2028-05-31"}}"""),
+        )
+        val r = engine(provider).handle(listOf(user("Laxmi se har mahine kitna byaaj milega"))).answer()
+        val perMonth = com.daraza.app.util.CurrencyFormatter.formatInr(earned("l-lx", ledger.today.plusMonths(1)).paise)
+        assertEquals(perMonth, r.line("Per month"))
+        assertFalse(r.text.contains("2028"))
+    }
 }

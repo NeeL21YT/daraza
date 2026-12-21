@@ -53,13 +53,26 @@ std::string format_chat_prompt(const char * system_raw, const char * user_raw) {
     const std::string usr = user_raw ? user_raw : "";
     const char * tmpl = g_model ? llama_model_chat_template(g_model, nullptr) : nullptr;
     if (tmpl && tmpl[0] != '\0') {
+        // Gemma-family templates (<start_of_turn>) omit or reject separate system roles; fold instructions into the user turn.
+        const bool fold_into_user = std::strstr(tmpl, "<start_of_turn>") != nullptr;
+        const std::string primary_user = (!sys.empty() && fold_into_user) ? (sys + "\n\n" + usr) : usr;
         std::vector<llama_chat_message> msgs;
-        if (!sys.empty()) msgs.push_back({"system", sys.c_str()});
-        msgs.push_back({"user", usr.c_str()});
+        if (!sys.empty() && !fold_into_user) msgs.push_back({"system", sys.c_str()});
+        msgs.push_back({"user", primary_user.c_str()});
         std::vector<char> buf(std::max<size_t>(4096, (sys.size() + usr.size()) * 2 + 256));
         int32_t written = llama_chat_apply_template(
             tmpl, msgs.data(), msgs.size(), true, buf.data(), static_cast<int32_t>(buf.size()));
-        if (written > static_cast<int32_t>(buf.size())) {
+        if (written < 0 && !sys.empty() && !fold_into_user) {
+            const std::string combined = sys + "\n\n" + usr;
+            std::vector<llama_chat_message> user_only = {{"user", combined.c_str()}};
+            written = llama_chat_apply_template(
+                tmpl, user_only.data(), user_only.size(), true, buf.data(), static_cast<int32_t>(buf.size()));
+            if (written > static_cast<int32_t>(buf.size())) {
+                buf.resize(static_cast<size_t>(written) + 1);
+                written = llama_chat_apply_template(
+                    tmpl, user_only.data(), user_only.size(), true, buf.data(), static_cast<int32_t>(buf.size()));
+            }
+        } else if (written > static_cast<int32_t>(buf.size())) {
             buf.resize(static_cast<size_t>(written) + 1);
             written = llama_chat_apply_template(
                 tmpl, msgs.data(), msgs.size(), true, buf.data(), static_cast<int32_t>(buf.size()));

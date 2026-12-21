@@ -11,6 +11,7 @@ import com.daraza.app.ai.intent.Entities
 import com.daraza.app.ai.intent.IntentParser
 import com.daraza.app.ai.intent.IntentType
 import com.daraza.app.ai.intent.Interpretation
+import com.daraza.app.ai.intent.KeywordIntent
 import com.daraza.app.ai.intent.ParseOutcome
 import com.daraza.app.ai.query.LedgerQuery
 import com.daraza.app.ai.query.LedgerQueryService
@@ -647,5 +648,139 @@ class IntentValidatorTest {
         val q = res.query as LedgerQuery.Interest
         assertEquals(null, q.borrowerId)
         assertEquals(java.time.LocalDate.of(2028, 6, 30), q.asOfDate)
+    }
+
+    @Test fun `hinglish and hindi day words resolve to exact day instead of month end`() = runTest {
+        val raw = "Maine Riya ko ₹20000 Udhar 18% byaaj per aur vah mujhe lautaye ek November 2027 ko"
+        val askPeriod = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":20000,"interest_rate":18,"loan_type":"FIXED_TERM"}}"""),
+            userText = raw,
+        ) as Understanding.Clarify
+        val prop = validator.validate(
+            askPeriod.choices[0].interpretation,
+            userText = raw,
+            fromChoice = true,
+        ) as Understanding.Propose
+        val loan = prop.action as CreateLoanAction
+        assertEquals(LoanType.FIXED_TERM, loan.loanType)
+        assertEquals("2027-11-01", loan.maturityDate)
+
+        // Hindi word date + bare month check
+        val pehli = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"FIXED_TERM"}}"""),
+            userText = "Riya ko 5000 2% pehli June 2027 ko wapas karegi",
+        ) as Understanding.Propose
+        assertEquals("2027-06-01", (pehli.action as CreateLoanAction).maturityDate)
+
+        val hindiWord = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"FIXED_TERM"}}"""),
+            userText = "रिया को 5000 2% पर एक नवंबर 2027 को लौटाएगी",
+        ) as Understanding.Propose
+        assertEquals("2027-11-01", (hindiWord.action as CreateLoanAction).maturityDate)
+
+        // Verb "kar do November 2027" does not confuse auxiliary "do" with day 2
+        val verbDo = validator.validate(
+            parse("""{"intent":"GET_OUTSTANDING_BALANCE","entities":{}}"""),
+            userText = "total bata do November 2027",
+        ) as Understanding.Query
+        assertEquals(java.time.LocalDate.of(2027, 11, 30), (verbDo.query as LedgerQuery.Outstanding).asOfDate)
+
+        // Month-first ("November 1, 2027"), Indian DMY numeric ("01/11/2027"), Devanagari digits & word durations ("six months", "ek saal")
+        val monthFirst = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"FIXED_TERM"}}"""),
+            userText = "Riya will return on November 1, 2027",
+        ) as Understanding.Propose
+        assertEquals("2027-11-01", (monthFirst.action as CreateLoanAction).maturityDate)
+
+        val numericDmy = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"FIXED_TERM"}}"""),
+            userText = "Riya 5000 at 2% monthly due 01/11/2027",
+        ) as Understanding.Propose
+        assertEquals("2027-11-01", (numericDmy.action as CreateLoanAction).maturityDate)
+
+        val devDigits = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"FIXED_TERM"}}"""),
+            userText = "रिया को ५००० दिए २% माह पर १ नवंबर २०२७ को वापस",
+        ) as Understanding.Propose
+        assertEquals("2027-11-01", (devDigits.action as CreateLoanAction).maturityDate)
+
+        val wordDuration = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY"}}"""),
+            userText = "Lent Riya 5000 at 2% monthly for six months",
+        ) as Understanding.Propose
+        assertEquals(ledger.today.plusMonths(6).toString(), (wordDuration.action as CreateLoanAction).maturityDate)
+
+        // Lakh and larger Hinglish word amounts + "may" modal verb safety
+        val lakhLoan = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","loan_type":"OPEN_ENDED","interest_rate":0}}"""),
+            userText = "Maine Riya ko 2.5 lakh diye bina byaaj open ended",
+        ) as Understanding.Propose
+        assertEquals(25_000_000L, (lakhLoan.action as CreateLoanAction).principalPaise)
+
+        val modalMay = validator.validate(
+            parse("""{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Priya Das","amount":1000}}"""),
+            userText = "what if someone may pay 1000 later",
+        ) as Understanding.Clarify
+        assertTrue(modalMay.question.contains("when would the payment be made", ignoreCase = true))
+
+        // Hallucinated FIXED_TERM + maturity_date are cleared when user neither stated a date/duration nor "fixed";
+        // "10% byaaj per aur mahine" also resolves directly as MONTHLY without asking period again.
+        val rekhaAsk = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rekha","principal":10000,"interest_rate":10,"loan_type":"FIXED_TERM","maturity_date":"2027-11-02"}}"""),
+            userText = "Maine Rekha ko ₹10000 Udhar Diye 10% byaaj per aur mahine",
+        ) as Understanding.Clarify
+        assertTrue(rekhaAsk.question.contains("open-ended or a fixed-term", ignoreCase = true))
+        val openChoice = rekhaAsk.choices.first().interpretation
+        val rekhaOpen = validator.validate(openChoice) as Understanding.Propose
+        val rekhaAction = rekhaOpen.action as CreateLoanAction
+        assertEquals(InterestRatePeriod.MONTHLY, rekhaAction.ratePeriod)
+        assertEquals(LoanType.OPEN_ENDED, rekhaAction.loanType)
+        assertEquals(null, rekhaAction.maturityDate)
+
+        // Definitional questions ("what is simple interest?") are left as GENERAL_QUESTION, not hijacked into ledger interest summaries.
+        assertEquals(null, KeywordIntent.interpret("what is simple interest?"))
+        assertEquals(null, KeywordIntent.interpret("साधारण ब्याज क्या है?"))
+        assertEquals(IntentType.GET_INTEREST_SUMMARY, KeywordIntent.interpret("what is my total interest?")?.intent)
+
+        // EditLoanAction.toInterpretation preserves clearMaturityDate -> OPEN_ENDED
+        val clearedEdit = EditLoanAction(
+            id = "e1",
+            loanId = "l-pd",
+            borrowerId = "b-pd",
+            borrowerName = "Priya Das",
+            expectedVersion = 1L,
+            lendingDate = "2027-01-01",
+            termsEditable = true,
+            currentPrincipalPaise = 10_000_00L,
+            currentLoanType = LoanType.FIXED_TERM,
+            currentMaturityDate = "2028-06-01",
+            currentRate = "2",
+            currentRatePeriod = InterestRatePeriod.MONTHLY,
+            card = com.daraza.app.ai.action.ConfirmationCard("Edit?", emptyList()),
+            clearMaturityDate = true,
+        ).toInterpretation()
+        assertEquals(LoanType.OPEN_ENDED, clearedEdit.entities.loanType)
+        assertEquals(null, clearedEdit.entities.maturityDate)
+    }
+
+    @Test fun `standalone lending sentence drops unrelated stale borrower from old chat and parses word rate`() = runTest {
+        ledger.borrower("b-lx", "Laxmi")
+        ledger.loan("l-lx", "b-lx", 5_000, lending = "2026-12-01", rate = "6")
+        val askPeriod = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Meena Lakshmi","principal":2000,"interest_rate":1}}"""),
+            userText = "Maine Rekha ko ek percent byaaj per ₹2000 Udhar diye aur vah mujhe lautayegi ek August 2027 ko",
+            priorUserText = "No user named Meena Lakshmi found.",
+            priorConversation = listOf("No user named \"Meena Lakshmi\" found. Did you mean Laxmi?", "Meena Lakshmi ne 500 diye"),
+        ) as Understanding.Clarify
+        assertTrue(askPeriod.question.contains("1%"))
+        val proposed = validator.validate(askPeriod.choices[0].interpretation) as Understanding.Propose
+        val created = proposed.action as CreateLoanAction
+        assertEquals("Rekha", created.borrowerName)
+        assertEquals("Rekha", created.newBorrowerName)
+        assertEquals(null, created.borrowerId)
+        assertEquals(200_000L, created.principalPaise)
+        assertEquals("1", created.rate)
+        assertEquals(LoanType.FIXED_TERM, created.loanType)
+        assertEquals("2027-08-01", created.maturityDate)
     }
 }

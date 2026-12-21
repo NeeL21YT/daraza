@@ -70,13 +70,16 @@ class AssistantEngine(
         val latest = userTurns.lastOrNull()?.text.orEmpty()
         val prior = userTurns.dropLast(1).lastOrNull()?.text.orEmpty()
         val priorConversation = recent.dropLast(1).asReversed().map { it.text }
-        return when (parsed) {
-            is Step.Failed -> EngineResult.Failed(parsed.error)
-            // The model answered twice with unusable output. A plain read-only question is still understood from its own words;
-            // anything else (above all, anything that would change data) fails honestly instead of being guessed.
-            is Step.Malformed -> KeywordIntent.interpret(latest, prior)
+        val canFallback = parsed is Step.Malformed ||
+            (parsed is Step.Failed && parsed.error == AiError.InvalidResponse)
+        if (canFallback) {
+            return KeywordIntent.interpret(latest, prior)
                 ?.let { resolve(it, latest, prior, priorConversation, pendingProposal) }
                 ?: EngineResult.Failed(AiError.InvalidResponse)
+        }
+        return when (parsed) {
+            is Step.Failed -> EngineResult.Failed(parsed.error)
+            is Step.Malformed -> EngineResult.Failed(AiError.InvalidResponse)
             is Step.Ok -> {
                 var interpretation = parsed.interpretation
                 if (pendingProposal == null) {

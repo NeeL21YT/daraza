@@ -462,4 +462,50 @@ class AssistantEngineTest {
         assertEquals("2027-03", parsed.entities.month)
         assertEquals("2027-03-31", parsed.entities.date)
     }
+
+    @Test fun `local conversation prompt strips unrelated prior turns from self-contained messages`() {
+        val standalone = "Maine Rekha ko ek percent byaaj per ₹2000 Udhar diye aur vah mujhe lautayegi ek August 2027 ko"
+        val history = listOf(
+            AiChatMessage(ChatRole.USER, "Meena Lakshmi ne kab loan liya"),
+            AiChatMessage(ChatRole.MODEL, "No user named \"Meena Lakshmi\" found. Did you mean Laxmi?"),
+            AiChatMessage(ChatRole.USER, standalone),
+        )
+        val promptForStandalone = com.daraza.app.ai.local.LocalConversationProvider.formatConversationPrompt(history)
+        assertEquals(standalone, promptForStandalone)
+        assertFalse(promptForStandalone.contains("Meena Lakshmi"))
+
+        val followUpHistory = history.dropLast(1) + AiChatMessage(ChatRole.USER, "क्या अगर वह मुझे ₹2000 आगे ही लौटा दिया तो")
+        val promptForFollowUp = com.daraza.app.ai.local.LocalConversationProvider.formatConversationPrompt(followUpHistory)
+        assertTrue(promptForFollowUp.contains("Recent turns:"))
+        assertTrue(promptForFollowUp.contains("Meena Lakshmi"))
+    }
+
+    @Test fun `local InvalidResponse falls back cleanly for projected interest query and explicit lending statement`() = runTest {
+        ledger.borrower("b-lx", "Laxmi")
+        ledger.loan("l-lx", "b-lx", 5_000, lending = "2026-12-01", rate = "6")
+        settings.setChatProvider(ChatProvider.LOCAL)
+
+        // When local model returns empty / InvalidResponse on a clear projected query, keyword fallback still answers accurately.
+        val failingProvider = object : ConversationProvider {
+            override suspend fun sendMessage(messages: List<AiChatMessage>, options: ChatOptions) = AiResult.Failure(AiError.InvalidResponse)
+            override suspend fun testConnection() = ConnectionResult.Connected
+        }
+        val eng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, failingProvider)
+
+        val interestAns = eng.handle(user("from Laxmi how much we will I get interest till March 2027")) as EngineResult.Answer
+        assertTrue(interestAns.text.contains("Laxmi"))
+        assertTrue(interestAns.text.contains("31 Mar 2027"))
+
+        // If a small model misclassifies an explicit "Udhar De" lending sentence into a query, IntentValidator recovers it cleanly.
+        val askPeriod = IntentValidator(ledger, CountingIds()).validate(
+            com.daraza.app.ai.intent.Interpretation(com.daraza.app.ai.intent.IntentType.GET_MONTHLY_SUMMARY),
+            userText = "Maine Rekha ko 1% byaaj per ₹2000 Udhar De aur vah mujhe lautayegi ek August 2027 ko",
+        ) as com.daraza.app.ai.action.Understanding.Clarify
+        assertTrue(askPeriod.question.contains("1%"))
+        val proposed = eng.resolve(askPeriod.choices[0].interpretation, fromChoice = true) as EngineResult.Proposal
+        val loan = proposed.action as com.daraza.app.ai.action.CreateLoanAction
+        assertEquals("Rekha", loan.borrowerName)
+        assertEquals(200_000L, loan.principalPaise)
+        assertEquals("2027-08-01", loan.maturityDate)
+    }
 }

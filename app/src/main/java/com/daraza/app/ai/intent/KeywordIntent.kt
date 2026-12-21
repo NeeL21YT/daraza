@@ -65,9 +65,18 @@ object KeywordIntent {
         return if (followUp) interpret(priorText) else null
     }
 
+    private val DEFINITIONAL_QUESTION = re(
+        """^(?:what\s+(?:is|are|does|do)\s+(?!i\b|my\b|we\b|our\b|they\b|he\b|she\b|the\s+(?:total|interest|balance|amount|due|pending|overdue|loan))|what'?s\s+(?:simple|compound)\b|difference\s+between\b|explain\b|define\b|how\s+(?:does|is)\s+(?:simple|compound)\s+interest)""",
+    )
+    private val PERSONAL_LEDGER_CUE = re("""\b(my|me|i|owe|owes|owed|borrower|ledger|loan\s+\w+|from\s+[A-Za-z]|to\s+[A-Za-z])\b""")
+    private val HINDI_DEFINITIONAL = listOf("क्या है", "किसे कहते", "मतलब क्या", "अंतर क्या", "समझाओ")
+    private val HINDI_PERSONAL_CUE = listOf("मेरा", "मेरे", "मेरी", "मुझे", "कुल", "बाकी", "बकाया")
+
     fun interpret(text: String): Interpretation? {
         val t = text.trim()
         if (t.isEmpty()) return null
+        if (DEFINITIONAL_QUESTION.containsMatchIn(t) && !PERSONAL_LEDGER_CUE.containsMatchIn(t)) return null
+        if (HINDI_DEFINITIONAL.any { t.contains(it) } && HINDI_PERSONAL_CUE.none { t.contains(it) }) return null
         fun any(r: Regex, h: List<String>) = r.containsMatchIn(t) || h.any { t.contains(it) }
         return when {
             any(TOP, TOP_HINDI) -> Interpretation(IntentType.GET_OUTSTANDING_BALANCE, Entities(focus = QueryFocus.TOP_BORROWER))

@@ -48,6 +48,8 @@ data class ProviderState(val status: ProviderStatus = ProviderStatus.NOT_CONFIGU
 
 data class AiSettings(
     val chatProvider: ChatProvider = ChatProvider.LOCAL,
+    val activeLocalModelId: String? = null,
+    val localModelAutoLoadDisabled: Boolean = false,
     val geminiModel: String = GeminiModels.DEFAULT,
     val geminiFallbackEnabled: Boolean = true,
     val voice: VoicePreferences = VoicePreferences(),
@@ -63,6 +65,7 @@ interface AiProviderSettings {
     val settings: Flow<AiSettings>
     suspend fun current(): AiSettings
     suspend fun setChatProvider(provider: ChatProvider)
+    suspend fun setActiveLocalModelId(modelId: String?, disableAutoLoad: Boolean = false)
     suspend fun setGeminiModel(model: String)
     suspend fun setGeminiFallbackEnabled(enabled: Boolean)
     suspend fun setVoice(transform: (VoicePreferences) -> VoicePreferences)
@@ -76,6 +79,8 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
 
     private val model = stringPreferencesKey("gemini_model")
     private val chatProvider = stringPreferencesKey("chat_provider")
+    private val activeLocalModel = stringPreferencesKey("active_local_model")
+    private val localModelAutoDisabled = booleanPreferencesKey("local_model_auto_disabled")
     private val fallbackEnabled = booleanPreferencesKey("gemini_fallback_enabled")
     private val replyLang = stringPreferencesKey("reply_language")
     private val speechLang = stringPreferencesKey("speech_language")
@@ -96,6 +101,8 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
         val defaults = VoicePreferences()
         AiSettings(
             chatProvider = p[chatProvider]?.let { value -> ChatProvider.entries.firstOrNull { it.name == value } } ?: ChatProvider.LOCAL,
+            activeLocalModelId = p[activeLocalModel]?.takeIf { it.isNotBlank() },
+            localModelAutoLoadDisabled = p[localModelAutoDisabled] ?: false,
             geminiModel = p[model]?.takeIf(GeminiModels::isValidId) ?: GeminiModels.DEFAULT,
             geminiFallbackEnabled = p[fallbackEnabled] ?: true,
             voice = VoicePreferences(
@@ -123,6 +130,13 @@ class DataStoreAiProviderSettings(private val store: DataStore<Preferences>) : A
 
     override suspend fun setChatProvider(provider: ChatProvider) {
         store.edit { it[chatProvider] = provider.name }
+    }
+
+    override suspend fun setActiveLocalModelId(modelId: String?, disableAutoLoad: Boolean) {
+        store.edit {
+            if (modelId != null) it[activeLocalModel] = modelId else it.remove(activeLocalModel)
+            it[localModelAutoDisabled] = disableAutoLoad
+        }
     }
 
     override suspend fun setGeminiModel(model: String) {
@@ -161,6 +175,9 @@ class InMemoryAiProviderSettings(initial: AiSettings = AiSettings()) : AiProvide
     override val settings: Flow<AiSettings> = state
     override suspend fun current() = state.value
     override suspend fun setChatProvider(provider: ChatProvider) { state.value = state.value.copy(chatProvider = provider) }
+    override suspend fun setActiveLocalModelId(modelId: String?, disableAutoLoad: Boolean) {
+        state.value = state.value.copy(activeLocalModelId = modelId, localModelAutoLoadDisabled = disableAutoLoad)
+    }
     override suspend fun setGeminiModel(model: String) { state.value = state.value.copy(geminiModel = model) }
     override suspend fun setGeminiFallbackEnabled(enabled: Boolean) { state.value = state.value.copy(geminiFallbackEnabled = enabled) }
     override suspend fun setVoice(transform: (VoicePreferences) -> VoicePreferences) {

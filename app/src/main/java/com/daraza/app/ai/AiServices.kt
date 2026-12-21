@@ -7,6 +7,7 @@ import com.daraza.app.ai.action.LedgerGateway
 import com.daraza.app.ai.action.RepositoryLedgerGateway
 import com.daraza.app.ai.local.LocalConversationProvider
 import com.daraza.app.ai.local.LocalInferenceEngine
+import com.daraza.app.ai.local.LocalModelManager
 import com.daraza.app.ai.conversation.ConversationRepository
 import com.daraza.app.ai.conversation.RoomConversationRepository
 import com.daraza.app.ai.gemini.GeminiConversationProvider
@@ -91,6 +92,7 @@ class AiServices(
     private val clock: Clock,
     val isHindi: suspend () -> Boolean = { false },
     val localInferenceEngine: LocalInferenceEngine? = null,
+    val localModelManager: LocalModelManager? = null,
 ) {
     /**
      * What to show for a provider right now. Saving a key makes it CONFIGURED, never CONNECTED: only a successful live test
@@ -141,6 +143,7 @@ class AiServices(
             today: () -> LocalDate,
             isHindi: suspend () -> Boolean = { false },
             localInferenceEngine: LocalInferenceEngine? = null,
+            localModelManager: LocalModelManager? = null,
         ): AiServices {
             val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val http: OkHttpClient = AiHttp.newClient()
@@ -174,7 +177,7 @@ class AiServices(
             )
             return AiServices(
                 credentials, pin, CredentialRevealService(credentials, pin), AndroidBiometricAuthenticator(context), settings, gemini, stt, tts,
-                ledger, engine, coordinator, RoomConversationRepository(conversationDao, clock), speechInput, nativeSpeech, speech, clock, isHindi, localInferenceEngine,
+                ledger, engine, coordinator, RoomConversationRepository(conversationDao, clock), speechInput, nativeSpeech, speech, clock, isHindi, localInferenceEngine, localModelManager,
             )
         }
     }

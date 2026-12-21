@@ -5,11 +5,16 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import java.io.File
+import com.daraza.app.ai.provider.AiProviderSettings
+import com.daraza.app.ai.provider.AiSettings
+import com.daraza.app.ai.provider.ChatProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal object NativeLlama {
@@ -78,11 +83,39 @@ class LocalInferenceEngine(
     private val memory = appContext.getSystemService(ActivityManager::class.java)
     private val _state = MutableStateFlow<LocalInferenceState>(LocalInferenceState.Uninitialized)
     val state: StateFlow<LocalInferenceState> = _state.asStateFlow()
+    private val loadMutex = Mutex()
     private var loaded: LocalModelProfile? = null
     private var loadedFile: File? = null
     private var initialized = false
 
-    suspend fun load(profile: LocalModelProfile, file: File): Result<Unit> = withContext(Dispatchers.Default) {
+    suspend fun load(profile: LocalModelProfile, file: File): Result<Unit> = loadMutex.withLock {
+        loadLocked(profile, file)
+    }
+
+    /**
+     * Loads the remembered local model on app launch (or when resuming Local AI) without disturbing user-unloaded state.
+     * Protected by [loadMutex], so concurrent startup and message-send callers await the same load instead of racing.
+     */
+    suspend fun restoreSavedModel(
+        manager: LocalModelManager,
+        settings: AiProviderSettings,
+    ): Result<LocalModelProfile?> = loadMutex.withLock {
+        val currentState = _state.value
+        if (currentState is LocalInferenceState.Ready) return@withLock Result.success(currentState.model)
+        if (currentState is LocalInferenceState.Generating) return@withLock Result.success(loaded)
+        val cfg = settings.current()
+        val candidate = selectSavedModelCandidate(cfg, ::capability) { profile ->
+            manager.installedFile(profile) != null
+        } ?: return@withLock Result.success(null)
+        val file = manager.installedFile(candidate) ?: return@withLock Result.success(null)
+        loadLocked(candidate, file).map { candidate }.also { res ->
+            if (res.isSuccess && (cfg.activeLocalModelId != candidate.id || cfg.localModelAutoLoadDisabled)) {
+                settings.setActiveLocalModelId(candidate.id, disableAutoLoad = false)
+            }
+        }
+    }
+
+    private suspend fun loadLocked(profile: LocalModelProfile, file: File): Result<Unit> = withContext(Dispatchers.Default) {
         val capability = capability(profile)
         if (!capability.supported) {
             _state.value = LocalInferenceState.Failed(capability.reason ?: "Device cannot run this model")
@@ -132,14 +165,16 @@ class LocalInferenceEngine(
 
     fun cancel() { NativeLlama.nativeCancel() }
 
-    suspend fun unload() = withContext(Dispatchers.Default) {
-        if (loaded != null) {
-            _state.value = LocalInferenceState.Unloading
-            NativeLlama.nativeUnload()
-            loaded = null
-            loadedFile = null
+    suspend fun unload() = loadMutex.withLock {
+        withContext(Dispatchers.Default) {
+            if (loaded != null) {
+                _state.value = LocalInferenceState.Unloading
+                NativeLlama.nativeUnload()
+                loaded = null
+                loadedFile = null
+            }
+            _state.value = LocalInferenceState.Uninitialized
         }
-        _state.value = LocalInferenceState.Uninitialized
     }
 
     fun deviceCapability(): DeviceAiCapability {
@@ -228,6 +263,24 @@ class LocalInferenceEngine(
                 recommendedProfile = best,
                 supportsLocalInference = true,
             )
+        }
+
+        /** Picks which installed supported model should auto-load on startup, honoring manual unload. */
+        fun selectSavedModelCandidate(
+            settings: AiSettings,
+            capability: (LocalModelProfile) -> LocalInferenceCapability,
+            isInstalled: (LocalModelProfile) -> Boolean,
+        ): LocalModelProfile? {
+            if (settings.chatProvider != ChatProvider.LOCAL) return null
+            val saved = settings.activeLocalModelId?.let { id -> LocalModelProfile.entries.firstOrNull { it.id == id } }
+            val candidate = when {
+                saved != null -> saved
+                settings.localModelAutoLoadDisabled -> null
+                else -> LocalModelProfile.entries.reversed().firstOrNull { p ->
+                    capability(p).supported && isInstalled(p)
+                }
+            } ?: return null
+            return candidate.takeIf { capability(it).supported && isInstalled(it) }
         }
     }
 }

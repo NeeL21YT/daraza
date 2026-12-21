@@ -27,6 +27,7 @@ class DarazaApplication : Application() {
                 container.reminderNotifier.ensureChannel()
                 val prefs = container.settingsRepository.notificationPreferences.first()
                 container.reminderNotifier.syncSchedule(prefs)
+                container.localInferenceEngine.restoreSavedModel(container.localModelManager, container.ai.settings)
             } catch (error: Exception) {
                 Log.w(TAG, "Local initialization failed", error)
             }

@@ -1,5 +1,7 @@
 package com.daraza.app.ai.local
 
+import com.daraza.app.ai.provider.AiSettings
+import com.daraza.app.ai.provider.ChatProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -60,6 +62,51 @@ class LocalModelCapabilityTest {
         LocalModelProfile.entries.forEach { profile ->
             assertTrue(LocalInferenceEngine.evaluateCapability(profile, eightGb).supported)
         }
+    }
+
+    @Test fun `saved local model selection restores remembered model, skips manually unloaded, and upgrades single install`() {
+        val eightGb = DeviceAiCapability(totalRamMb = 7307L, isLowRamDevice = false, supportedAbi = true, cpuCores = 8)
+        val capFn: (LocalModelProfile) -> LocalInferenceCapability = { LocalInferenceEngine.evaluateCapability(it, eightGb) }
+        val installedGemmaOnly: (LocalModelProfile) -> Boolean = { it == LocalModelProfile.GEMMA_270M }
+        val installedBoth: (LocalModelProfile) -> Boolean = { it == LocalModelProfile.GEMMA_270M || it == LocalModelProfile.QWEN_1_7B }
+
+        // Explicit user selection is remembered across restarts even if another model is also installed.
+        assertEquals(
+            LocalModelProfile.GEMMA_270M,
+            LocalInferenceEngine.selectSavedModelCandidate(
+                AiSettings(chatProvider = ChatProvider.LOCAL, activeLocalModelId = LocalModelProfile.GEMMA_270M.id),
+                capFn,
+                installedBoth,
+            ),
+        )
+
+        // Manual Unload / Delete disables auto-load on restart.
+        assertNull(
+            LocalInferenceEngine.selectSavedModelCandidate(
+                AiSettings(chatProvider = ChatProvider.LOCAL, activeLocalModelId = null, localModelAutoLoadDisabled = true),
+                capFn,
+                installedGemmaOnly,
+            ),
+        )
+
+        // Existing upgraded user with an installed supported model and no manual unload restores automatically.
+        assertEquals(
+            LocalModelProfile.GEMMA_270M,
+            LocalInferenceEngine.selectSavedModelCandidate(
+                AiSettings(chatProvider = ChatProvider.LOCAL, activeLocalModelId = null, localModelAutoLoadDisabled = false),
+                capFn,
+                installedGemmaOnly,
+            ),
+        )
+
+        // Does not auto-load when user selected Gemini.
+        assertNull(
+            LocalInferenceEngine.selectSavedModelCandidate(
+                AiSettings(chatProvider = ChatProvider.GEMINI, activeLocalModelId = LocalModelProfile.GEMMA_270M.id),
+                capFn,
+                installedBoth,
+            ),
+        )
     }
 }
 

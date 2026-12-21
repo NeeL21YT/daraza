@@ -70,6 +70,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             financialClock, today = { todayTicker.today.value },
             isHindi = { settingsRepository.appLanguage.first() == AppLanguage.HINDI },
             localInferenceEngine = localInferenceEngine,
+            localModelManager = localModelManager,
         )
     }
 }

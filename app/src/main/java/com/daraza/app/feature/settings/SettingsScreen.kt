@@ -106,7 +106,9 @@ fun SettingsRoute(
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val notificationPrefs by viewModel.notificationPreferences.collectAsStateWithLifecycle()
     val localModelStates by container.localModelManager.states.collectAsStateWithLifecycle()
-    val chatProvider by container.ai.settings.settings.map { it.chatProvider }.collectAsStateWithLifecycle(initialValue = ChatProvider.LOCAL)
+    val aiSettings by container.ai.settings.settings.collectAsStateWithLifecycle(initialValue = com.daraza.app.ai.provider.AiSettings())
+    val chatProvider = aiSettings.chatProvider
+    val activeLocalModelId = aiSettings.activeLocalModelId
     val settingsScope = rememberCoroutineScope()
     val appInfo = remember { AppInfo.current() }
     SettingsScreen(
@@ -132,8 +134,21 @@ fun SettingsRoute(
         localModelStates = localModelStates,
         localInferenceEngine = container.localInferenceEngine,
         chatProvider = chatProvider,
+        activeLocalModelId = activeLocalModelId,
         geminiReady = aiStatuses[ProviderId.GEMINI] in setOf(ProviderStatus.CONFIGURED, ProviderStatus.CONNECTED),
-        onChatProviderSelected = { provider -> settingsScope.launch { container.ai.settings.setChatProvider(provider) } },
+        onChatProviderSelected = { provider ->
+            settingsScope.launch {
+                container.ai.settings.setChatProvider(provider)
+                if (provider == ChatProvider.LOCAL) {
+                    container.localInferenceEngine.restoreSavedModel(container.localModelManager, container.ai.settings)
+                }
+            }
+        },
+        onLocalModelSelected = { modelId, disableAutoLoad ->
+            settingsScope.launch {
+                container.ai.settings.setActiveLocalModelId(modelId, disableAutoLoad)
+            }
+        },
     )
 }
 
@@ -161,8 +176,10 @@ fun SettingsScreen(
     localModelStates: Map<LocalModelProfile, LocalModelState> = emptyMap(),
     localInferenceEngine: LocalInferenceEngine? = null,
     chatProvider: ChatProvider = ChatProvider.LOCAL,
+    activeLocalModelId: String? = null,
     geminiReady: Boolean = false,
     onChatProviderSelected: (ChatProvider) -> Unit = {},
+    onLocalModelSelected: (String?, Boolean) -> Unit = { _, _ -> },
 ) {
     val ext = DarazaTheme.colors
     LazyColumn(
@@ -320,7 +337,7 @@ fun SettingsScreen(
                     )
                 }
                 if (localModelManager != null) {
-                    LocalAiDownloadCard(localModelManager, localModelStates, localInferenceEngine, chatProvider, geminiReady, onChatProviderSelected)
+                    LocalAiDownloadCard(localModelManager, localModelStates, localInferenceEngine, chatProvider, activeLocalModelId, geminiReady, onChatProviderSelected, onLocalModelSelected)
                 }
             }
         }
@@ -447,8 +464,10 @@ private fun LocalAiDownloadCard(
     states: Map<LocalModelProfile, LocalModelState>,
     inferenceEngine: LocalInferenceEngine?,
     chatProvider: ChatProvider,
+    activeLocalModelId: String?,
     @Suppress("UNUSED_PARAMETER") geminiReady: Boolean,
     onChatProviderSelected: (ChatProvider) -> Unit,
+    onLocalModelSelected: (String?, Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val ext = DarazaTheme.colors
@@ -604,6 +623,7 @@ private fun LocalAiDownloadCard(
                                         onClick = {
                                             scope.launch {
                                                 inferenceEngine?.unload()
+                                                onLocalModelSelected(null, true)
                                             }
                                         },
                                         enabled = !modelBusy,
@@ -616,6 +636,7 @@ private fun LocalAiDownloadCard(
                                             manager.installedFile(profile)?.let { file ->
                                                 scope.launch {
                                                     if (inferenceEngine.load(profile, file).isSuccess) {
+                                                        onLocalModelSelected(profile.id, false)
                                                         onChatProviderSelected(ChatProvider.LOCAL)
                                                     }
                                                 }
@@ -631,6 +652,9 @@ private fun LocalAiDownloadCard(
                                         scope.launch {
                                             if (active) {
                                                 inferenceEngine?.unload()
+                                            }
+                                            if (active || activeLocalModelId == profile.id) {
+                                                onLocalModelSelected(null, true)
                                             }
                                             manager.delete(profile)
                                         }

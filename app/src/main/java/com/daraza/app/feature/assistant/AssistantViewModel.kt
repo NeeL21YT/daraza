@@ -121,6 +121,7 @@ data class AssistantUiState(
     val chatProvider: ChatProvider = ChatProvider.LOCAL,
     val geminiReady: Boolean = false,
     val localReady: Boolean = false,
+    val localModelLoading: Boolean = false,
     val sarvamReady: Boolean = false,
     val recommendedLocalModel: LocalModelProfile? = LocalModelProfile.QWEN_600M,
     val deviceRamGb: Int = 0,
@@ -177,6 +178,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         val geminiReady: Boolean,
         val geminiAutoRetryReady: Boolean,
         val localReady: Boolean,
+        val localLoading: Boolean,
         val sarvamReady: Boolean,
     ) {
         val activeAutoRetryReady: Boolean
@@ -216,15 +218,17 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         val hasGemini = ProviderId.GEMINI in present
         val geminiInvalid = s.gemini.status == ProviderStatus.KEY_UNRECOVERABLE || s.gemini.status == ProviderStatus.INVALID_KEY
         val geminiAutoRetry = hasGemini && (s.gemini.status == ProviderStatus.CONFIGURED || s.gemini.status == ProviderStatus.CONNECTED)
-        val localReady = localState is LocalInferenceState.Ready
+        val localReady = localState is LocalInferenceState.Ready || localState is LocalInferenceState.Generating
+        val localLoading = localState is LocalInferenceState.Loading
         val sarvamReady = ProviderId.SARVAM in present && s.sarvam.status != ProviderStatus.KEY_UNRECOVERABLE
-        Capabilities(s, geminiReady = hasGemini && !geminiInvalid, geminiAutoRetryReady = geminiAutoRetry, localReady = localReady, sarvamReady = sarvamReady)
+        Capabilities(s, geminiReady = hasGemini && !geminiInvalid, geminiAutoRetryReady = geminiAutoRetry, localReady = localReady, localLoading = localLoading, sarvamReady = sarvamReady)
     }
 
     val state: StateFlow<AssistantUiState> = combine(local, storedMessages, capabilities, ai.speechInput.state) { l, stored, caps, speech ->
         val settings = caps.settings
         val gemini = caps.geminiReady
         val localReady = caps.localReady
+        val localLoading = caps.localLoading
         val sarvam = caps.sarvamReady
         val older = stored.size > l.limit
         val page = if (older) stored.takeLast(l.limit) else stored
@@ -264,7 +268,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             messages = shown, hasOlder = older, input = l.input, phase = phase,
             recordingMillis = speech.elapsedMillis, recordingLevel = speech.level, partialText = speech.partial, voiceProvider = speech.provider,
             detectedLanguage = speech.detectedLanguage, heardText = l.heard, voiceInfo = l.info,
-            checkingTranscript = l.checking, chatProvider = settings.chatProvider, geminiReady = gemini, localReady = localReady, sarvamReady = sarvam,
+            checkingTranscript = l.checking, chatProvider = settings.chatProvider, geminiReady = gemini, localReady = localReady, localModelLoading = localLoading, sarvamReady = sarvam,
             recommendedLocalModel = if (localRecommendation != null) localRecommendation.recommendedProfile else LocalModelProfile.QWEN_600M,
             deviceRamGb = localRecommendation?.capability?.effectiveRamGb ?: 0,
             localModelSupported = localRecommendation?.supportsLocalInference ?: true,
@@ -379,10 +383,22 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
                         ai.conversations.append(conv, NewMessage(MessageKind.ERROR, "", payload = AiError.KeyUnrecoverable::class.simpleName))
                     }
                 }
-                ChatProvider.LOCAL -> if (ai.localInferenceEngine?.state?.value is LocalInferenceState.Ready) runEngine(conv)
+                ChatProvider.LOCAL -> if (ensureLocalReady()) runEngine(conv)
                 else ai.conversations.append(conv, NewMessage(MessageKind.ERROR, "", payload = AiError.NotConfigured::class.simpleName))
             }
         }
+    }
+
+    private suspend fun ensureLocalReady(): Boolean {
+        val engine = ai.localInferenceEngine ?: return false
+        val current = engine.state.value
+        if (current is LocalInferenceState.Ready || current is LocalInferenceState.Generating) return true
+        val manager = ai.localModelManager
+        if (manager != null) {
+            engine.restoreSavedModel(manager, ai.settings)
+        }
+        val after = engine.state.value
+        return after is LocalInferenceState.Ready || after is LocalInferenceState.Generating
     }
 
     /** Re-asks the last question after an AI failure. Never touches the ledger. */
@@ -406,7 +422,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
                             return@launch
                         }
                     }
-                    ChatProvider.LOCAL -> if (ai.localInferenceEngine?.state?.value is LocalInferenceState.Ready) ai.conversations.deleteMessage(errorMessageId)
+                    ChatProvider.LOCAL -> if (ensureLocalReady()) ai.conversations.deleteMessage(errorMessageId)
                     else {
                         ai.conversations.updateMessage(errorMessageId, null, AiError.NotConfigured::class.simpleName)
                         return@launch
@@ -440,7 +456,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
                     }
                     CredentialLoad.Missing -> Unit
                 }
-                ChatProvider.LOCAL -> if (ai.localInferenceEngine?.state?.value is LocalInferenceState.Ready) {
+                ChatProvider.LOCAL -> if (ensureLocalReady()) {
                     ai.conversations.deleteMessage(errorMessageId)
                     runEngine(conv)
                 }
@@ -587,9 +603,18 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             if (msg.status != ActionStatus.PENDING.name) return@launch
             val action = msg.payload?.let(ActionCodec::decode) ?: return@launch
             val base = action.toInterpretation()
+            val edited = change(base.entities)
+            val borrowerChanged = action is CreateLoanAction &&
+                !edited.borrowerName.isNullOrBlank() &&
+                com.daraza.app.ai.action.NameMatcher.normalize(edited.borrowerName) != com.daraza.app.ai.action.NameMatcher.normalize(action.borrowerName)
             local.update { it.copy(busy = Busy.THINKING) }
             try {
-                val r = ai.engine.resolve(base.copy(entities = change(base.entities)))
+                val r = ai.engine.resolve(
+                    base.copy(
+                        entities = edited,
+                        resolvedBorrowerId = if (borrowerChanged) null else base.resolvedBorrowerId,
+                    ),
+                )
                 withContext(NonCancellable) {
                     if (local.value.busy == Busy.THINKING) local.update { it.copy(busy = null) }
                     when (r) {
