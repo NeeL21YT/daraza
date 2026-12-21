@@ -145,5 +145,24 @@ class EntityExtractorTest {
         )
         assertFalse(EntityExtractor.hasVagueMonthWithoutDay("अक्टूबर 13 तारीख तक"))
     }
+
+    @Test fun `recovers Hindi ASR homophone मैं for मई only in unambiguous date contexts`() {
+        assertEquals(
+            LocalDate.of(2027, 5, 19),
+            EntityExtractor.resolveTextDate("मुझे मैं 19 तारीख तक राहुल से कितना ब्याज मिलेगा", dec21),
+        )
+        assertEquals(
+            LocalDate.of(2027, 5, 19),
+            EntityExtractor.resolveTextDate("19 मैं तक कितना ब्याज मिलेगा", dec21),
+        )
+        assertEquals(
+            LocalDate.of(2027, 5, 31),
+            EntityExtractor.resolveTextDate("मैं 2027 तक", dec21),
+        )
+        // Normal pronoun "मैं" must never be rewritten to "मई".
+        assertNull(EntityExtractor.resolveTextDate("मैं राहुल को 5000 दिए", dec21))
+        assertNull(EntityExtractor.resolveTextDate("मैं 19 तारीख को ₹2000 दूंगा", dec21))
+        assertNull(EntityExtractor.resolveTextDate("मुझे मैं 5000 रुपये दिए", dec21))
+    }
 }
 

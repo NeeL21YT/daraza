@@ -497,6 +497,14 @@ class IntentValidatorTest {
             forceHindi = true,
         ) as Understanding.Query).query as LedgerQuery.Interest
         assertEquals(java.time.LocalDate.of(2027, 10, 13), oct13Query.asOfDate)
+
+        // Hindi ASR homophone "मुझे मैं 19 तारीख तक" resolves to 19 May 2027 instead of dropping the date to ALL_TIME.
+        val may19Query = (validator.validate(
+            parse("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Rahul Sharma"}}"""),
+            "मुझे मैं 19 तारीख तक Rahul Sharma से कितना ब्याज मिलेगा",
+            forceHindi = true,
+        ) as Understanding.Query).query as LedgerQuery.Interest
+        assertEquals(java.time.LocalDate.of(2027, 5, 19), may19Query.asOfDate)
     }
 
     @Test fun `repayment statement misclassified as monthly summary with isi mahine asks date then remaining vs full basis`() = runTest {

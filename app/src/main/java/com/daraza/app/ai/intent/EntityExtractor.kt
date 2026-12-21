@@ -105,7 +105,7 @@ object EntityExtractor {
     }
 
     fun extractExplicitRupeesPaise(rawText: String): Long? {
-        val text = normalizeDigits(rawText)
+        val text = normalizeDateText(rawText)
         if (text.isBlank()) return null
         LAKH_UNIT_AMOUNT.find(text)?.groupValues?.getOrNull(1)?.let { raw ->
             val bd = raw.replace(",", "").toBigDecimalOrNull() ?: return@let
@@ -166,7 +166,7 @@ object EntityExtractor {
     }
 
     fun extractRateFromText(rawText: String): Pair<String, InterestRatePeriod?>? {
-        val text = normalizeDigits(rawText)
+        val text = normalizeDateText(rawText)
         val m = RATE_EXTRACT_REGEX.find(text) ?: return null
         val rawRate = m.groupValues[1].trim()
         val rate = (rawRate.toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString()
@@ -314,7 +314,7 @@ object EntityExtractor {
     }
 
     fun findAllTextDateHits(rawText: String, today: LocalDate, priorUserText: String = ""): List<TextDateHit> {
-        val userText = normalizeDigits(rawText)
+        val userText = normalizeDateText(rawText)
         if (userText.isBlank()) return emptyList()
         val specific = mutableListOf<TextDateHit>()
 
@@ -558,7 +558,7 @@ object EntityExtractor {
         }
 
     fun hasExplicitDateOrDurationCue(rawText: String): Boolean {
-        val text = normalizeDigits(rawText)
+        val text = normalizeDateText(rawText)
         if (text.isBlank()) return false
         if (ISO_DATE_IN_TEXT.containsMatchIn(text) ||
             DMY_NUMERIC_IN_TEXT.containsMatchIn(text) ||
@@ -590,7 +590,8 @@ object EntityExtractor {
         }
     }
 
-    fun hasVagueMonthWithoutDay(text: String): Boolean {
+    fun hasVagueMonthWithoutDay(rawText: String): Boolean {
+        val text = normalizeDateText(rawText)
         if (text.isBlank()) return false
         if (ISO_DATE_IN_TEXT.containsMatchIn(text) ||
             TODAY_CUE.containsMatchIn(text) ||
@@ -796,8 +797,35 @@ object EntityExtractor {
     private val HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT = Regex(
         """([0-3]?\d|$HINDI_DAY_WORD_ALT)\s+(?:(?:तारीख|ता\.?)\s+)?($HINDI_MONTH_NAME_ALT)""",
     )
+    private fun normalizeDateText(rawText: String): String = normalizeHindiMayHomophone(normalizeDigits(rawText))
+
+    /**
+     * Android Hindi speech recognition frequently transcribes "मई" (May) as the homophone "मैं".
+     * Rewrite "मैं" -> "मई" only where the surrounding grammar rules out the pronoun "I".
+     */
+    internal fun normalizeHindiMayHomophone(text: String): String {
+        if (!text.contains("मैं")) return text
+        var out = HINDI_DOUBLE_PRONOUN_MAY.replace(text) { "${it.groupValues[1]} मई " }
+        out = HINDI_DAY_THEN_MAY.replace(out) { "${it.groupValues[1]} मई${it.groupValues[2]}" }
+        out = HINDI_MAY_BEFORE_YEAR.replace(out) { "मई ${it.groupValues[1]}" }
+        out = HINDI_MAY_KE_MAHINE.replace(out, "मई के महीने")
+        return out
+    }
+
     private val HINDI_MONTH_DAY_WITHOUT_YEAR_IN_TEXT = Regex(
         """($HINDI_MONTH_NAME_ALT)\s+(?:(?:की|तारीख|ता\.?)\s+)?([0-3]?\d|$HINDI_DAY_WORD_ALT)(?![\d\p{L}\p{M}])""",
+    )
+    private val HINDI_DOUBLE_PRONOUN_MAY = Regex(
+        """(?<![\p{L}\p{M}])(मुझे|मेरा|मेरे|मेरी)\s+मैं\s+(?=(?:की\s+|तारीख\s+|ता\.?\s*)?(?:[0-3]?\d|$HINDI_DAY_WORD_ALT|20\d{2}|के\s+महीने)(?![\d\p{L}\p{M}]))""",
+    )
+    private val HINDI_DAY_THEN_MAY = Regex(
+        """(?<![\d\p{L}\p{M}])([0-3]?\d|$HINDI_DAY_WORD_ALT)\s+(?:तारीख\s+)?मैं(\s+(?:को|तक|तारीख|ता\.?|20\d{2})|\s*$)""",
+    )
+    private val HINDI_MAY_BEFORE_YEAR = Regex(
+        """(?<![\p{L}\p{M}])मैं\s+(20\d{2})(?!\d)""",
+    )
+    private val HINDI_MAY_KE_MAHINE = Regex(
+        """(?<![\p{L}\p{M}])मैं\s+के\s+महीने(?![\p{L}\p{M}])""",
     )
     private val HINDI_MONTH_YEAR_IN_TEXT = Regex(
         """(?:([0-3]?\d|$HINDI_DAY_WORD_ALT)\s+(?:(?:तारीख|ता\.?)\s+)?)?($HINDI_MONTH_NAME_ALT)\s*,?\s*(20\d{2})""",
