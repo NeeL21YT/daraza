@@ -2,6 +2,7 @@ package com.daraza.app.ai.action
 
 import com.daraza.app.ai.AiStrings
 import com.daraza.app.ai.intent.Entities
+import com.daraza.app.ai.intent.EntityExtractor
 import com.daraza.app.ai.intent.Interpretation
 import com.daraza.app.ai.intent.IntentType
 import com.daraza.app.ai.intent.QueryFocus
@@ -98,7 +99,7 @@ class IntentValidator(
         val topicPriorUserText = if (fromChoice) {
             ""
         } else if (activePriorUserText.isNotBlank() &&
-            (looksLikeInterestQuery(activePriorUserText) || looksLikeEarningQuery(activePriorUserText) || looksLikeBalanceQuery(activePriorUserText) || looksLikeLoanDetailsQuery(activePriorUserText) || looksLikeRepaymentHistoryQuery(activePriorUserText) || resolveTextDate(activePriorUserText) != null)
+            (looksLikeInterestQuery(activePriorUserText) || EntityExtractor.looksLikeEarningQuery(activePriorUserText) || looksLikeBalanceQuery(activePriorUserText) || looksLikeLoanDetailsQuery(activePriorUserText) || looksLikeRepaymentHistoryQuery(activePriorUserText) || resolveTextDate(activePriorUserText) != null)
         ) {
             activePriorUserText
         } else {
@@ -109,7 +110,7 @@ class IntentValidator(
                     !looksLikeCreateLoanStatement(turn) &&
                     !looksLikeExplicitRepaymentStatement(turn) &&
                     !looksLikeHypotheticalRepayment(turn) &&
-                    (looksLikeInterestQuery(turn) || looksLikeEarningQuery(turn) || looksLikeBalanceQuery(turn) || looksLikeLoanDetailsQuery(turn) || looksLikeRepaymentHistoryQuery(turn) || resolveTextDate(turn) != null)
+                    (looksLikeInterestQuery(turn) || EntityExtractor.looksLikeEarningQuery(turn) || looksLikeBalanceQuery(turn) || looksLikeLoanDetailsQuery(turn) || looksLikeRepaymentHistoryQuery(turn) || resolveTextDate(turn) != null)
             }.orEmpty()
             listOf(activePriorUserText, fallbackTurn).filter { it.isNotBlank() }.joinToString(" ")
         }
@@ -359,11 +360,11 @@ class IntentValidator(
     /** "Per day / per month / per year" asked about interest earned, in English, Hinglish or Hindi. Null when it is not that question. */
     private fun interestRateUnit(text: String, priorText: String): InterestUnit? {
         // "what is the interest RATE per month" asks for the rate itself, not for the earnings.
-        if (RATE_WORD.containsMatchIn(text) || RATE_WORD_HINDI.any { text.contains(it) }) return null
-        val unit = rateUnitIn(text) ?: return carriedRateUnit(text, priorText)
-        val interestish = looksLikeInterestQuery(text) || looksLikeEarningQuery(text)
+        if (EntityExtractor.mentionsRateWord(text)) return null
+        val unit = EntityExtractor.rateUnitIn(text) ?: return carriedRateUnit(text, priorText)
+        val interestish = looksLikeInterestQuery(text) || EntityExtractor.looksLikeEarningQuery(text)
         val shortFollowUp = priorText.isNotBlank() && text.trim().split(Regex("\\s+")).size <= 8 &&
-            (looksLikeInterestQuery(priorText) || looksLikeEarningQuery(priorText))
+            (looksLikeInterestQuery(priorText) || EntityExtractor.looksLikeEarningQuery(priorText))
         return unit.takeIf { interestish || shortFollowUp }
     }
 
@@ -375,8 +376,8 @@ class IntentValidator(
         if (text.isBlank() || priorText.isBlank()) return null
         if (looksLikeHypotheticalRepayment(text) || looksLikeExplicitRepaymentStatement(text) || hasNewLoanCue(text)) return null
         if (looksLikeNonInterestSwitch(text) || looksLikeBalanceQuery(text) || looksLikeLoanDetailsQuery(text) || looksLikeRepaymentHistoryQuery(text)) return null
-        val priorUnit = rateUnitIn(priorText) ?: return null
-        if (!(looksLikeInterestQuery(priorText) || looksLikeEarningQuery(priorText))) return null
+        val priorUnit = EntityExtractor.rateUnitIn(priorText) ?: return null
+        if (!(looksLikeInterestQuery(priorText) || EntityExtractor.looksLikeEarningQuery(priorText))) return null
         val words = text.trim().split(Regex("\\s+")).size
         return priorUnit.takeIf { words <= 6 && (FOLLOW_UP_PREFIX_CUE.containsMatchIn(text.trim()) || hasAllLoansCue(text)) }
     }
@@ -618,181 +619,11 @@ class IntentValidator(
         return null
     }
 
-    private data class TextDateHit(val start: Int, val end: Int, val date: LocalDate)
-
-    private fun resolveFutureYearForMonthDay(month: Int, day: Int, priorUserText: String): Int {
-        val inheritedYear = YEAR_IN_TEXT.find(normalizeDigits(priorUserText))?.value?.toIntOrNull()
-        if (inheritedYear != null) return inheritedYear
-        val candidate = runCatching { LocalDate.of(ledger.today.year, month, day) }.getOrNull()
-        return if (candidate != null && !candidate.isBefore(ledger.today)) ledger.today.year else ledger.today.year + 1
-    }
-
-    private fun findAllTextDateHits(rawText: String, priorUserText: String = ""): List<TextDateHit> {
-        val userText = normalizeDigits(rawText)
-        if (userText.isBlank()) return emptyList()
-        val specific = mutableListOf<TextDateHit>()
-
-        ISO_DATE_IN_TEXT.findAll(userText).forEach { m ->
-            runCatching { LocalDate.parse(m.value) }.getOrNull()?.let { d ->
-                specific += TextDateHit(m.range.first, m.range.last + 1, d)
-            }
-        }
-        DMY_NUMERIC_IN_TEXT.findAll(userText).forEach { m ->
-            val day = m.groupValues[1].toIntOrNull()
-            val month = m.groupValues[2].toIntOrNull()
-            val year = m.groupValues[3].toIntOrNull()?.let { if (it < 100) 2000 + it else it }
-            if (day != null && month != null && year != null) {
-                runCatching { LocalDate.of(year, month, day) }.getOrNull()?.let { d ->
-                    specific += TextDateHit(m.range.first, m.range.last + 1, d)
-                }
-            }
-        }
-        MONTH_YEAR_IN_TEXT.findAll(userText).forEach { m ->
-            val rawDay = m.groupValues[1]
-            val day = parseDayToken(rawDay, prefix = userText.substring(0, m.range.first))
-            val month = parseMonthName(m.groupValues[2])
-            val year = m.groupValues[3].toIntOrNull()
-            if (month != null && year != null) {
-                val d = when {
-                    rawDay.isNotBlank() && day != null -> runCatching { LocalDate.of(year, month, day) }.getOrNull()
-                    rawDay.isBlank() -> runCatching { YearMonth.of(year, month).atEndOfMonth() }.getOrNull()
-                    else -> null
-                }
-                if (d != null) specific += TextDateHit(m.range.first, m.range.last + 1, d)
-            }
-        }
-        MONTH_DAY_YEAR_IN_TEXT.findAll(userText).forEach { m ->
-            val month = parseMonthName(m.groupValues[1]) ?: parseHindiMonthName(m.groupValues[1])
-            val day = parseDayToken(m.groupValues[2])
-            val year = m.groupValues[3].toIntOrNull()
-            if (month != null && day != null && year != null) {
-                runCatching { LocalDate.of(year, month, day) }.getOrNull()?.let { d ->
-                    specific += TextDateHit(m.range.first, m.range.last + 1, d)
-                }
-            }
-        }
-        HINDI_MONTH_YEAR_IN_TEXT.findAll(userText).forEach { m ->
-            val rawDay = m.groupValues[1]
-            val day = parseDayToken(rawDay)
-            val month = parseHindiMonthName(m.groupValues[2])
-            val year = m.groupValues[3].toIntOrNull()
-            if (month != null && year != null) {
-                val d = when {
-                    rawDay.isNotBlank() && day != null -> runCatching { LocalDate.of(year, month, day) }.getOrNull()
-                    rawDay.isBlank() -> runCatching { YearMonth.of(year, month).atEndOfMonth() }.getOrNull()
-                    else -> null
-                }
-                if (d != null) specific += TextDateHit(m.range.first, m.range.last + 1, d)
-            }
-        }
-        DAY_MONTH_WITHOUT_YEAR_IN_TEXT.findAll(userText).forEach { m ->
-            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
-            val rawMonth = m.groupValues[2]
-            if (isModalMay(rawMonth, userText, m.range.last + 1)) return@forEach
-            val day = parseDayToken(m.groupValues[1], prefix = userText.substring(0, m.range.first))
-            val month = parseMonthName(rawMonth)
-            if (day != null && month != null) {
-                val year = resolveFutureYearForMonthDay(month, day, priorUserText)
-                runCatching { LocalDate.of(year, month, day) }.getOrNull()?.let { d ->
-                    specific += TextDateHit(m.range.first, m.range.last + 1, d)
-                }
-            }
-        }
-        MONTH_DAY_WITHOUT_YEAR_IN_TEXT.findAll(userText).forEach { m ->
-            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
-            val rawMonth = m.groupValues[1]
-            if (isModalMay(rawMonth, userText, m.range.last + 1)) return@forEach
-            val month = parseMonthName(rawMonth) ?: parseHindiMonthName(rawMonth)
-            val day = parseDayToken(m.groupValues[2])
-            if (month != null && day != null) {
-                val year = resolveFutureYearForMonthDay(month, day, priorUserText)
-                runCatching { LocalDate.of(year, month, day) }.getOrNull()?.let { d ->
-                    specific += TextDateHit(m.range.first, m.range.last + 1, d)
-                }
-            }
-        }
-        HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT.findAll(userText).forEach { m ->
-            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
-            val day = parseDayToken(m.groupValues[1])
-            val month = parseHindiMonthName(m.groupValues[2])
-            if (day != null && month != null) {
-                val year = resolveFutureYearForMonthDay(month, day, priorUserText)
-                runCatching { LocalDate.of(year, month, day) }.getOrNull()?.let { d ->
-                    specific += TextDateHit(m.range.first, m.range.last + 1, d)
-                }
-            }
-        }
-        MONTH_WITHOUT_YEAR_IN_TEXT.findAll(userText).forEach { m ->
-            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
-            val rawMonth = m.groupValues[1]
-            if (isModalMay(rawMonth, userText, m.range.last + 1)) return@forEach
-            val month = parseMonthName(rawMonth) ?: parseHindiMonthName(rawMonth)
-            if (month != null) {
-                val inheritedYear = YEAR_IN_TEXT.find(normalizeDigits(priorUserText))?.value?.toIntOrNull()
-                val year = inheritedYear ?: run {
-                    val candidate = YearMonth.of(ledger.today.year, month).atEndOfMonth()
-                    if (!candidate.isBefore(ledger.today)) ledger.today.year else ledger.today.year + 1
-                }
-                runCatching { YearMonth.of(year, month).atEndOfMonth() }.getOrNull()?.let { d ->
-                    specific += TextDateHit(m.range.first, m.range.last + 1, d)
-                }
-            }
-        }
-        REL_DAY_THEN_MONTH_IN_TEXT.findAll(userText).forEach { m ->
-            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
-            val rawDay = listOf(1, 2, 3).firstNotNullOfOrNull { idx -> m.groupValues.getOrNull(idx)?.takeIf { it.isNotBlank() } } ?: return@forEach
-            val relMonth = m.groupValues[4]
-            resolveRelativeMonthDate(ledger.today, relMonth, rawDay)?.let { d ->
-                specific += TextDateHit(m.range.first, m.range.last + 1, d)
-            }
-        }
-        REL_MONTH_THEN_DAY_IN_TEXT.findAll(userText).forEach { m ->
-            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
-            val relMonth = m.groupValues[1]
-            val rawDay = m.groupValues[2]
-            resolveRelativeMonthDate(ledger.today, relMonth, rawDay)?.let { d ->
-                specific += TextDateHit(m.range.first, m.range.last + 1, d)
-            }
-        }
-        NEXT_MONTH_CUE.findAll(userText).forEach { m ->
-            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
-            specific += TextDateHit(m.range.first, m.range.last + 1, ledger.today.plusMonths(1))
-        }
-        NEXT_MONTH_HINDI.forEach { token ->
-            var start = 0
-            while (true) {
-                val idx = userText.indexOf(token, start)
-                if (idx < 0) break
-                val end = idx + token.length
-                if (specific.none { idx < it.end && end > it.start }) {
-                    specific += TextDateHit(idx, end, ledger.today.plusMonths(1))
-                }
-                start = end
-            }
-        }
-        RELATIVE_DURATION_IN_TEXT.findAll(userText).forEach { m ->
-            addDuration(ledger.today, parseDurationCount(m.groupValues[1]), m.groupValues[2])?.let { d ->
-                specific += TextDateHit(m.range.first, m.range.last + 1, d)
-            }
-        }
-        DURATION_LATER_IN_TEXT.findAll(userText).forEach { m ->
-            addDuration(ledger.today, parseDurationCount(m.groupValues[1]), m.groupValues[2])?.let { d ->
-                specific += TextDateHit(m.range.first, m.range.last + 1, d)
-            }
-        }
-        HINDI_RELATIVE_DURATION_IN_TEXT.findAll(userText).forEach { m ->
-            addDuration(ledger.today, parseDurationCount(m.groupValues[1]), m.groupValues[2])?.let { d ->
-                specific += TextDateHit(m.range.first, m.range.last + 1, d)
-            }
-        }
-        NEXT_YEAR_CUE.find(userText)?.let { m ->
-            specific += TextDateHit(m.range.first, m.range.last + 1, ledger.today.plusYears(1))
-        }
-        return specific.sortedBy { it.start }
-    }
+    private fun findAllTextDateHits(rawText: String, priorUserText: String = ""): List<EntityExtractor.TextDateHit> =
+        EntityExtractor.findAllTextDateHits(rawText, ledger.today, priorUserText)
 
     private fun resolveTextDate(userText: String, priorUserText: String = ""): LocalDate? =
-        findAllTextDateHits(userText, priorUserText).firstOrNull()?.date
+        EntityExtractor.resolveTextDate(userText, ledger.today, priorUserText)
 
     // ------------------------------------------------------------------ add borrower
 
@@ -1780,12 +1611,8 @@ class IntentValidator(
         return null
     }
 
-    private fun resolveExplicitPastOrTodayDateFromText(userText: String, priorText: String): LocalDate? {
-        if (userText.isBlank()) return null
-        if (TODAY_CUE.containsMatchIn(userText) || TODAY_HINDI.any { userText.contains(it) }) return ledger.today
-        if (YESTERDAY_CUE.containsMatchIn(userText) || YESTERDAY_HINDI.any { userText.contains(it) }) return ledger.today.minusDays(1)
-        return resolveTextDate(userText, priorText)
-    }
+    private fun resolveExplicitPastOrTodayDateFromText(userText: String, priorText: String): LocalDate? =
+        EntityExtractor.resolveExplicitPastOrTodayDateFromText(userText, ledger.today, priorText)
 
     private fun inheritDateFromRepaymentPrompt(userText: String, recentTurns: List<String>): LocalDate? {
         val basisPicked = parsePrincipalBasisFromText(userText) != null ||
@@ -1793,18 +1620,10 @@ class IntentValidator(
         if (!basisPicked) return null
         for (turn in recentTurns) {
             if (!looksLikeRepaymentClarificationMessage(turn)) break
-            extractExactDateFromPrompt(turn)?.let { return it }
+            EntityExtractor.extractExactDateFromPrompt(turn)?.let { return it }
         }
         return null
     }
-
-    private fun extractExactDateFromPrompt(text: String): LocalDate? =
-        MONTH_YEAR_IN_TEXT.find(text)?.let { m ->
-            val day = parseDayToken(m.groupValues[1]) ?: return@let null
-            val month = parseMonthName(m.groupValues[2]) ?: return@let null
-            val year = m.groupValues[3].toIntOrNull() ?: return@let null
-            runCatching { LocalDate.of(year, month, day) }.getOrNull()
-        }
 
     private fun buildVagueMonthDateChoices(userText: String, lendingDate: LocalDate, today: LocalDate): List<LocalDate> {
         val lower = userText.lowercase()
@@ -1834,39 +1653,14 @@ class IntentValidator(
         if (parsePrincipalBasisFromText(userText) != null) {
             for (turn in recentTurns) {
                 if (!looksLikeWhatIfAssistantMessage(turn) && !looksLikeHypotheticalRepayment(turn)) break
-                extractExactDateFromPrompt(turn)?.let { return it }
+                EntityExtractor.extractExactDateFromPrompt(turn)?.let { return it }
             }
         }
         return null
     }
 
-    private fun resolveExplicitReturnDateFromText(userText: String, priorText: String): LocalDate? {
-        if (userText.isBlank()) return null
-        if (TODAY_CUE.containsMatchIn(userText) || TODAY_HINDI.any { userText.contains(it) }) return ledger.today
-        if (DAY_AFTER_TOMORROW_CUE.containsMatchIn(userText) || DAY_AFTER_TOMORROW_HINDI.any { userText.contains(it) }) return ledger.today.plusDays(2)
-        if (TOMORROW_CUE.containsMatchIn(userText) || TOMORROW_HINDI.any { userText.contains(it) }) return ledger.today.plusDays(1)
-        if (END_OF_NEXT_MONTH_CUE.containsMatchIn(userText) || END_OF_NEXT_MONTH_HINDI.any { userText.contains(it) }) {
-            return YearMonth.from(ledger.today).plusMonths(1).atEndOfMonth()
-        }
-        if (END_OF_THIS_MONTH_CUE.containsMatchIn(userText) || END_OF_THIS_MONTH_HINDI.any { userText.contains(it) }) {
-            return YearMonth.from(ledger.today).atEndOfMonth()
-        }
-        resolveTextDate(userText, priorText)?.let { return it }
-        if (NEXT_MONTH_CUE.containsMatchIn(userText) || NEXT_MONTH_HINDI.any { userText.contains(it) }) {
-            return ledger.today.plusMonths(1)
-        }
-        HINDI_RELATIVE_DURATION_IN_TEXT.find(userText)?.let { m ->
-            val count = m.groupValues[1].toLongOrNull() ?: return null
-            return when (m.groupValues[2]) {
-                "दिन" -> ledger.today.plusDays(count)
-                "सप्ताह", "हफ्ते", "हफ्ता" -> ledger.today.plusWeeks(count)
-                "महीने", "महीना", "माह" -> ledger.today.plusMonths(count)
-                "साल", "वर्ष" -> ledger.today.plusYears(count)
-                else -> null
-            }
-        }
-        return null
-    }
+    private fun resolveExplicitReturnDateFromText(userText: String, priorText: String): LocalDate? =
+        EntityExtractor.resolveExplicitReturnDateFromText(userText, ledger.today, priorText)
 
     // ------------------------------------------------------------------ loan and borrower resolution
 
@@ -2549,28 +2343,8 @@ class IntentValidator(
         return resolveExplicitPastOrTodayDateFromText(userText, recentTurns.firstOrNull().orEmpty())
     }
 
-    private fun extractLoanDueDateFromText(userText: String, baseDate: LocalDate): LocalDate? {
-        val norm = normalizeDigits(userText)
-        if (norm.isBlank()) return null
-        DUE_CLAUSE_CUE.find(norm)?.groupValues?.getOrNull(1)?.let { clause ->
-            STANDALONE_DURATION.find(clause)?.let { dm ->
-                return addDuration(baseDate, parseDurationCount(dm.groupValues[1]), dm.groupValues[2])
-            }
-            HINDI_RELATIVE_DURATION_IN_TEXT.find(clause)?.let { hm ->
-                return addDuration(baseDate, parseDurationCount(hm.groupValues[1]), hm.groupValues[2])
-            }
-            if (NEXT_YEAR_CUE.containsMatchIn(clause)) return baseDate.plusYears(1)
-            findAllTextDateHits(clause).lastOrNull { it.date.isAfter(baseDate) }?.let { return it.date }
-        }
-        STANDALONE_DURATION.find(norm)?.let { dm ->
-            return addDuration(baseDate, parseDurationCount(dm.groupValues[1]), dm.groupValues[2])
-        }
-        HINDI_RELATIVE_DURATION_IN_TEXT.find(norm)?.let { hm ->
-            return addDuration(baseDate, parseDurationCount(hm.groupValues[1]), hm.groupValues[2])
-        }
-        if (NEXT_YEAR_CUE.containsMatchIn(norm)) return baseDate.plusYears(1)
-        return findAllTextDateHits(norm).lastOrNull { it.date.isAfter(baseDate) }?.date
-    }
+    private fun extractLoanDueDateFromText(userText: String, baseDate: LocalDate): LocalDate? =
+        EntityExtractor.extractLoanDueDateFromText(userText, baseDate, ledger.today)
 
     companion object {
         /** True when [name] (as a model wrote it) was actually said in [text], allowing spelling variants. */
@@ -2631,144 +2405,11 @@ class IntentValidator(
         private val INTEREST_QUERY_HINDI = listOf("ब्याज")
         private val NON_INTEREST_SWITCH_CUE = Regex("""\b(total|principal|owe|owed|repayment|repayments|lent|overdue|monthly summary|transaction history|transactions)\b""", RegexOption.IGNORE_CASE)
         private val FOLLOW_UP_PREFIX_CUE = Regex("""^(what about|how about|and |aur |or |for |till |by |what if|then )""", RegexOption.IGNORE_CASE)
-        private val YEAR_IN_TEXT = Regex("""\b20\d{2}\b""")
-        private val MONTH_WITHOUT_YEAR_IN_TEXT = Regex(
-            """\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|जनवरी|फ़रवरी|फरवरी|मार्च|अप्रैल|अप्रेल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|ऑक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val MODAL_MAY_FOLLOWING = Regex("""^\s+(?:be|have|not|also|need|pay|pays|return|returns|ask|give|take|get|make|come|go)\b""", RegexOption.IGNORE_CASE)
         private val PERSON_PRONOUN = Regex(
             """\b(he|him|his|she|her|hers|they|them|their|uska|uski|uske|unse|unka|unki|unke|inhe|unhe|isse)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val PERSON_PRONOUN_HINDI = listOf("उसका", "उसकी", "उसके", "उनसे", "उनका", "उनकी", "उनके", "इसका", "इसकी")
-        private val ISO_DATE_IN_TEXT = Regex("""\b\d{4}-\d{2}-\d{2}\b""")
-        private val DMY_NUMERIC_IN_TEXT = Regex("""\b([0-3]?\d)[/-]([01]?\d)[/-]((?:20)?\d{2})\b""")
-        private val DAY_WORD_MAP = mapOf(
-            "first" to 1, "one" to 1,
-            "second" to 2, "two" to 2,
-            "third" to 3, "three" to 3,
-            "fourth" to 4, "four" to 4,
-            "fifth" to 5, "five" to 5,
-            "sixth" to 6, "six" to 6,
-            "seventh" to 7, "seven" to 7,
-            "eighth" to 8, "eight" to 8,
-            "ninth" to 9, "nine" to 9,
-            "tenth" to 10, "ten" to 10,
-            "eleventh" to 11, "eleven" to 11,
-            "twelfth" to 12, "twelve" to 12,
-            "thirteenth" to 13, "fourteenth" to 14,
-            "fifteenth" to 15, "fifteen" to 15,
-            "sixteenth" to 16, "seventeenth" to 17, "eighteenth" to 18, "nineteenth" to 19,
-            "twentieth" to 20, "twenty" to 20,
-            "thirtieth" to 30, "thirty" to 30,
-            "ek" to 1, "aik" to 1, "pehli" to 1, "pahli" to 1, "pehla" to 1, "pahla" to 1, "pehle" to 1,
-            "do" to 2, "dusri" to 2, "doosri" to 2, "dusra" to 2, "doosra" to 2,
-            "teen" to 3, "teesri" to 3, "tisri" to 3, "teesra" to 3, "tisra" to 3,
-            "char" to 4, "chaar" to 4, "chauthi" to 4, "chautha" to 4,
-            "paanch" to 5, "panch" to 5, "paanchvi" to 5, "panchvi" to 5,
-            "che" to 6, "chhe" to 6, "chhah" to 6,
-            "saat" to 7, "sat" to 7,
-            "aath" to 8, "ath" to 8,
-            "nau" to 9,
-            "das" to 10, "dus" to 10,
-            "gyarah" to 11, "gyara" to 11,
-            "barah" to 12, "bara" to 12,
-            "terah" to 13, "tera" to 13,
-            "chaudah" to 14, "chauda" to 14,
-            "pandrah" to 15, "pandra" to 15,
-            "solah" to 16, "sola" to 16,
-            "satrah" to 17, "satra" to 17,
-            "atharah" to 18, "athara" to 18,
-            "unnis" to 19, "unnees" to 19,
-            "bees" to 20, "bis" to 20,
-            "ikkees" to 21, "ikkis" to 21,
-            "baees" to 22, "bais" to 22,
-            "pachis" to 25, "pachees" to 25, "pachchis" to 25,
-            "tees" to 30, "tis" to 30,
-            "ikattis" to 31, "ikatis" to 31,
-        )
-        private val HINDI_DAY_WORD_MAP = mapOf(
-            "एक" to 1, "पहली" to 1, "पहला" to 1, "पहले" to 1,
-            "दो" to 2, "दूसरी" to 2, "दूसरा" to 2,
-            "तीन" to 3, "तीसरी" to 3, "तीसरा" to 3,
-            "चार" to 4, "चौथी" to 4, "चौथा" to 4,
-            "पांच" to 5, "पाँच" to 5, "पांचवीं" to 5, "पाँचवीं" to 5,
-            "छह" to 6, "छः" to 6, "सात" to 7, "आठ" to 8, "नौ" to 9, "दस" to 10,
-            "ग्यारह" to 11, "बारह" to 12, "तेरह" to 13, "चौदह" to 14, "पंद्रह" to 15,
-            "सोलह" to 16, "सत्रह" to 17, "अठारह" to 18, "उन्नीस" to 19, "बीस" to 20,
-            "पच्चीस" to 25, "तीस" to 30, "इकतीस" to 31,
-        )
-        private val DAY_WORD_ALT = DAY_WORD_MAP.keys.sortedByDescending { it.length }.joinToString("|")
-        private val HINDI_DAY_WORD_ALT = HINDI_DAY_WORD_MAP.keys.sortedByDescending { it.length }.joinToString("|")
-        private val VERB_BEFORE_DO = Regex("""\b(?:kar|de|bata|likh|bhej|dikha|jod|badal)\s+$""", RegexOption.IGNORE_CASE)
-        private const val MONTH_NAME_ALT = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
-        private const val HINDI_MONTH_NAME_ALT = "जनवरी|फ़रवरी|फरवरी|मार्च|अप्रैल|अप्रेल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|ऑक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर"
-        private val MONTH_YEAR_IN_TEXT = Regex(
-            """\b(?:($DAY_WORD_ALT|[0-3]?\d)(?:st|nd|rd|th)?\s+(?:(?:of|tarikh|tareekh(?:\s+of)?)\s+)?)?($MONTH_NAME_ALT)\s*,?\s*(20\d{2})\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val MONTH_DAY_YEAR_IN_TEXT = Regex(
-            """($MONTH_NAME_ALT|$HINDI_MONTH_NAME_ALT)\s+(?:(?:of|tarikh|tareekh)\s+)?($DAY_WORD_ALT|$HINDI_DAY_WORD_ALT|[0-3]?\d)(?:st|nd|rd|th)?\s*,?\s*(20\d{2})\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val DAY_MONTH_WITHOUT_YEAR_IN_TEXT = Regex(
-            """\b($DAY_WORD_ALT|[0-3]?\d)(?:st|nd|rd|th)?\s+(?:(?:of|tarikh|tareekh(?:\s+of)?)\s+)?($MONTH_NAME_ALT)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val MONTH_DAY_WITHOUT_YEAR_IN_TEXT = Regex(
-            """\b($MONTH_NAME_ALT)\s+($DAY_WORD_ALT|[0-3]?\d)(?:st|nd|rd|th)?\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT = Regex(
-            """([0-3]?\d|$HINDI_DAY_WORD_ALT)\s+(?:(?:तारीख|ता\.?)\s+)?($HINDI_MONTH_NAME_ALT)""",
-        )
-        private val HINDI_MONTH_YEAR_IN_TEXT = Regex(
-            """(?:([0-3]?\d|$HINDI_DAY_WORD_ALT)\s+(?:(?:तारीख|ता\.?)\s+)?)?($HINDI_MONTH_NAME_ALT)\s*,?\s*(20\d{2})""",
-        )
-        private val DURATION_COUNT_WORD_MAP = mapOf(
-            "one" to 1L, "ek" to 1L, "aik" to 1L, "एक" to 1L,
-            "two" to 2L, "do" to 2L, "दो" to 2L,
-            "three" to 3L, "teen" to 3L, "तीन" to 3L,
-            "four" to 4L, "char" to 4L, "chaar" to 4L, "चार" to 4L,
-            "five" to 5L, "paanch" to 5L, "panch" to 5L, "पांच" to 5L, "पाँच" to 5L,
-            "six" to 6L, "chhe" to 6L, "che" to 6L, "छह" to 6L,
-            "seven" to 7L, "saat" to 7L, "सात" to 7L,
-            "eight" to 8L, "aath" to 8L, "आठ" to 8L,
-            "nine" to 9L, "nau" to 9L, "नौ" to 9L,
-            "ten" to 10L, "das" to 10L, "दस" to 10L,
-            "twelve" to 12L, "barah" to 12L, "बारह" to 12L,
-            "fifteen" to 15L, "pandrah" to 15L, "पंद्रह" to 15L,
-            "twenty" to 20L, "bees" to 20L, "बीस" to 20L,
-            "thirty" to 30L, "tees" to 30L, "तीस" to 30L,
-        )
-        private val DURATION_COUNT_ALT = DURATION_COUNT_WORD_MAP.keys.sortedByDescending { it.length }.joinToString("|")
-        private val RELATIVE_DURATION_IN_TEXT = Regex(
-            """\b(?:after|in|within|by)\s+(\d{1,2}|$DURATION_COUNT_ALT)\s+(days?|weeks?|months?|years?|din|hafte|hafta|mahine|mahina|saal)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val DURATION_LATER_IN_TEXT = Regex(
-            """\b(\d{1,2}|$DURATION_COUNT_ALT)\s+(days?|weeks?|months?|years?|din|hafte|hafta|mahine|mahina|saal)\s+(?:later|after|from now|baad|ke baad|me|mein)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val HINDI_RELATIVE_DURATION_IN_TEXT = Regex(
-            """(\d{1,2}|$DURATION_COUNT_ALT)\s+(दिन|सप्ताह|हफ्ते|हफ्ता|महीने|महीना|माह|साल)\s*(?:के\s+)?(?:बाद|में)""",
-        )
-        private val NEXT_YEAR_CUE = Regex("""\b(?:next\s+year|agle\s+saal)\b|अगले\s+साल""", RegexOption.IGNORE_CASE)
-        private val TODAY_CUE = Regex("""\b(today|aaj)\b""", RegexOption.IGNORE_CASE)
-        private val TODAY_HINDI = listOf("आज")
-        private val TOMORROW_CUE = Regex("""\b(tomorrow|kal)\b""", RegexOption.IGNORE_CASE)
-        private val TOMORROW_HINDI = listOf("कल")
-        private val DAY_AFTER_TOMORROW_CUE = Regex("""\b(day after tomorrow|parso)\b""", RegexOption.IGNORE_CASE)
-        private val DAY_AFTER_TOMORROW_HINDI = listOf("परसों")
-        private val NEXT_MONTH_CUE = Regex("""\b(next month|agle mahine)\b""", RegexOption.IGNORE_CASE)
-        private val NEXT_MONTH_HINDI = listOf("अगले महीने", "अगले माह")
-        private val END_OF_NEXT_MONTH_CUE = Regex("""\bend of next month\b""", RegexOption.IGNORE_CASE)
-        private val END_OF_NEXT_MONTH_HINDI = listOf("अगले महीने के अंत")
-        private val END_OF_THIS_MONTH_CUE = Regex("""\bend of (?:this )?month\b""", RegexOption.IGNORE_CASE)
-        private val END_OF_THIS_MONTH_HINDI = listOf("इस महीने के अंत")
-        private val DATE_HINT_CUE = Regex("""\b(\d{4}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|today|tomorrow|next|month|week|day|year)\b""", RegexOption.IGNORE_CASE)
-        private val DATE_HINT_HINDI = listOf("आज", "कल", "परसों", "महीने", "माह", "दिन", "सप्ताह", "साल", "जनवरी", "फ़रवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")
         private val HYPOTHETICAL_CONDITION_CUE = Regex(
             """\b(what\s+if|suppose|assuming|in\s+case|partial\s+payment|part\s+payment|half\s+payment|maan\s+lo|man\s+lo)\b|\b(?:if|agar)\b""",
             RegexOption.IGNORE_CASE,
@@ -2808,13 +2449,6 @@ class IntentValidator(
             "should interest be calculated on the remaining balance",
             "आगे ब्याज बकाया मूलधन पर लगना चाहिए",
         )
-        private val YESTERDAY_CUE = Regex("""\b(yesterday|kal)\b""", RegexOption.IGNORE_CASE)
-        private val YESTERDAY_HINDI = listOf("कल")
-        private val VAGUE_MONTH_NO_DAY_CUE = Regex(
-            """\b(?:this|last|current|previous|isi|is|pichle)\s+mahine\b|\b(?:this|last)\s+month\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val VAGUE_MONTH_NO_DAY_HINDI = listOf("इस महीने", "इसी महीने", "पिछले महीने", "इस माह", "पिछले माह")
         private val EXPLICIT_REPAY_HINGLISH = Regex(
             """\bne\b(?:\s+mujhe|\s+mere\s+ko)?\b.*\b(?:diye|diya|di|wapas\s+(?:kiye|kiya|ki|diye|diya|di|kar\s+(?:diye|diya))|vapas\s+(?:kiye|kiya|ki|diye|diya|di|kar\s+(?:diye|diya))|lauta(?:ya|ye|yi|\s+(?:diye|diya|di))|lotaya|lotaye|chukaya|chukaye|jama\s+(?:kiye|kiya|ki|kar\s+(?:diye|diya))|paid|returned|repaid)\b""",
             RegexOption.IGNORE_CASE,
@@ -2827,38 +2461,12 @@ class IntentValidator(
             """\b(?:when|did|how\s+much|kitna|kitne|kitni|kab|kya)\b|\?""",
             RegexOption.IGNORE_CASE,
         )
-        private val FULL_BASIS_CUE = Regex("""\b(full|entire|whole|original|pura|poora|puri|poori)\b""", RegexOption.IGNORE_CASE)
-        private val FULL_BASIS_HINDI = listOf("पूरा", "पूरी", "कुल राशि", "मूल राशि")
-        private val REMAINING_BASIS_CUE = Regex("""\b(remaining(?:\s+balance)?|partial(?:\s+amount)?|rest|reduced|baki|baaki|bacha|bache)\b""", RegexOption.IGNORE_CASE)
-        private val REMAINING_BASIS_HINDI = listOf("बकाया", "बाकी", "शेष", "बचे")
-        private val ANY_DURATION_TOKEN = Regex(
-            """\b(?:\d{1,2}|$DURATION_COUNT_ALT)\s*(?:days?|weeks?|months?|years?|din|hafte|hafta|mahine|mahina|saal|दिन|सप्ताह|हफ्ते|हफ्ता|महीने|महीना|माह|साल)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val STANDALONE_DURATION = Regex(
-            """\b(\d{1,2}|$DURATION_COUNT_ALT)\s*(days?|weeks?|months?|years?|din|hafte|hafta|mahine|mahina|saal|दिन|सप्ताह|हफ्ते|हफ्ता|महीने|महीना|माह|साल)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val DUE_CLAUSE_CUE = Regex(
-            """(?:\b(?:till|until|due(?:\s+on)?|before|for|repay(?:ment)?(?:\s+in|\s+on|\s+by)?|return(?:\s+it(?:\s+to\s+me)?)?(?:\s+(?:on|by|in|after|before))?|pay(?:able)?(?:\s+it)?(?:\s+(?:on|by|in|before))?|lauta(?:ye(?:gi|ga)?|na|ne|de(?:gi|ga)?)?|wapas\s+(?:kare(?:gi|ga)?|kar\s+de(?:gi|ga)?|de(?:gi|ga)?)?|vapas\s+(?:kare(?:gi|ga)?|de(?:gi|ga)?)?|chuka(?:ye(?:gi|ga)?|de(?:gi|ga)?)?)\b|लौटा(?:\s*(?:देगा|देगी|देंगे|एगा|एगी|ए|ना|ने))?|वापस\s*(?:करेगा|करेगी|देगा|देगी|कर\s*(?:देगा|देगी))?|चुका\s*(?:देगा|देगी|एगा|एगी)?)\s+(.+)$""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val OPEN_ENDED_TEXT_CUE = Regex(
-            """\b(open[- ]?ended|open loan|no fixed(?:\s+due)?\s+date|no due date|without due date|anytime)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val OPEN_ENDED_HINDI = listOf("ओपन-एंडेड", "ओपन एंडेड", "कोई तय तिथि नहीं", "कोई अंतिम तिथि नहीं", "बिना अंतिम तिथि")
-        private val FIXED_TERM_TEXT_CUE = Regex(
-            """\b(fixed[- ]?term|fixed loan|fixed due|make it fixed|it'?s fixed|only fixed)\b|\bfixed\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val FIXED_TERM_HINDI = listOf("निश्चित अवधि", "फिक्स्ड")
         private val OPEN_OR_FIXED_WORD_CUE = Regex(
             """\b(open[- ]?ended|open loan|fixed[- ]?term|fixed loan|fixed|loan type|due date)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val SIMPLE_OR_COMPOUND_CUE = Regex(
-            """\b(simple|compound|compounding|चक्रवृद्धि|साधारण)\b""",
+            """\b(?:simple|compound|compounding)\b|(?<![\p{L}\p{M}])(?:चक्रवृद्धि|साधारण)(?![\p{L}\p{M}])""",
             RegexOption.IGNORE_CASE,
         )
         private val INTERROGATIVE_CUE = Regex(
@@ -2869,31 +2477,6 @@ class IntentValidator(
             """\b(this loan|the loan|it\b|pending loan|pending proposal|is loan|ye loan|yeh loan)\b""",
             RegexOption.IGNORE_CASE,
         )
-        private const val REL_NEXT_MONTH_CORE = """(?:next\s+month|following\s+month|coming\s+month|ag[ae]?le\s+mahin[ae]|aane\s+wale\s+mahin[ae]|अगले\s+(?:महीने|माह)|आने\s+वाले\s+(?:महीने|माह))"""
-        private const val REL_THIS_MONTH_CORE = """(?:(?:this|current)\s+month|isi?\s+mahin[ae]|(?:इस|इसी)\s+(?:महीने|माह))"""
-        private const val REL_MONTH_CORE = """(?:the\s+)?(?:$REL_NEXT_MONTH_CORE|$REL_THIS_MONTH_CORE)"""
-        private const val REL_ORDINAL_AND_BOUNDARY_ALT = "last|end|ending|aakhiri|akhiri|ant|अंत|आखिरी|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth"
-        private val REL_NEXT_MONTH_TEST = Regex("""next|following|coming|agl|agale|aane|अगले|आने""", RegexOption.IGNORE_CASE)
-        private val REL_BOUNDARY_END = setOf("last", "end", "ending", "aakhiri", "akhiri", "ant", "अंत", "आखिरी")
-        private val REL_DAY_THEN_MONTH_IN_TEXT = Regex(
-            """(?<![\p{L}\d])(?:($REL_ORDINAL_AND_BOUNDARY_ALT)\s+(?:days?\s+(?:of\s+(?:the\s+)?)?|of\s+(?:the\s+)?|tarikh\s+(?:of\s+|ki\s+)?|tareekh\s+(?:of\s+|ki\s+)?|की\s+|को\s+|तारीख\s+)?|([0-3]?\d)(?:st|nd|rd|th)\s+(?:days?\s+(?:of\s+(?:the\s+)?)?|of\s+(?:the\s+)?)?|($DAY_WORD_ALT|$HINDI_DAY_WORD_ALT|[0-3]?\d)\s+(?:days?\s+of(?:\s+the)?|of(?:\s+the)?|tarikh\s+(?:of\s+|ki\s+)?|tareekh\s+(?:of\s+|ki\s+)?|की\s+तारीख|की|तारीख)\s+)($REL_MONTH_CORE)(?![\p{L}\d])""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val REL_MONTH_THEN_DAY_IN_TEXT = Regex(
-            """(?<![\p{L}\d])($REL_MONTH_CORE)(?:'s)?\s+(?:(?:on|in|ki|ka|ke|को|की|के|में)\s+)*(?:(?:day|tarikh|tareekh|तारीख)\s+)?($REL_ORDINAL_AND_BOUNDARY_ALT|$DAY_WORD_ALT|$HINDI_DAY_WORD_ALT|[0-3]?\d)(?:st|nd|rd|th)?(?:\s*(?:day|tarikh|tareekh|दिन|तारीख))?(?![\p{L}\d]|(?:\s*%))""",
-            RegexOption.IGNORE_CASE,
-        )
-
-        private fun resolveRelativeMonthDate(baseToday: LocalDate, relMonthToken: String, rawDay: String): LocalDate? {
-            val offset = if (REL_NEXT_MONTH_TEST.containsMatchIn(relMonthToken)) 1L else 0L
-            val ym = YearMonth.from(baseToday).plusMonths(offset)
-            val trimmed = rawDay.trim()
-            val clean = trimmed.lowercase()
-            if (clean in REL_BOUNDARY_END || trimmed in REL_BOUNDARY_END) return ym.atEndOfMonth()
-            val day = if (clean == "first") 1 else parseDayToken(trimmed) ?: return null
-            return runCatching { ym.atDay(day) }.getOrNull()
-        }
-
         private val ENGLISH_LEND_VERB = Regex(
             """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+(?:[a-z]+|\d|₹|rs).*?\b(?:to\s+[a-z]+|loan|rupees|rs|₹|interest)|borrowed\b.*\b(?:from\s+me|rupees|rs|₹|thousand|lakh|\d)|(?:took|taken)\b(?:\s+a\s+loan(?:\s+of)?)?.*\bfrom\s+me\b|\btook\s+(?:[\d,]+|₹|rs|a\s+loan\s+of\s+[\d,]+|one|two|three|four|five|ten|twenty|fifty)\b.*\b(?:rupees|rs|₹|interest|percent|%|return|repay)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
             RegexOption.IGNORE_CASE,
@@ -2907,32 +2490,6 @@ class IntentValidator(
             """\b(?:when\s+did|did\s+[a-z\u0900-\u097F]+\s+(?:take|took|borrow)|has\s+[a-z\u0900-\u097F]+\s+taken|how\s+much|is\s+this|what\s+is|who\s+owes|who\s+took|which\s+loan|kitna|kitne|kitni|kab|kaun)\b""",
             RegexOption.IGNORE_CASE,
         )
-        private val RATE_WORD_NUMBER_MAP = mapOf(
-            "aadha" to "0.5", "adha" to "0.5", "half" to "0.5", "आधा" to "0.5",
-            "ek" to "1", "aik" to "1", "one" to "1", "एक" to "1",
-            "dedh" to "1.5", "डेढ़" to "1.5",
-            "do" to "2", "two" to "2", "दो" to "2",
-            "dhai" to "2.5", "ढाई" to "2.5",
-            "teen" to "3", "three" to "3", "तीन" to "3",
-            "char" to "4", "chaar" to "4", "four" to "4", "चार" to "4",
-            "paanch" to "5", "panch" to "5", "five" to "5", "पांच" to "5", "पाँच" to "5",
-            "che" to "6", "chhe" to "6", "six" to "6", "छह" to "6",
-            "saat" to "7", "seven" to "7", "सात" to "7",
-            "aath" to "8", "eight" to "8", "आठ" to "8",
-            "nau" to "9", "nine" to "9", "नौ" to "9",
-            "das" to "10", "ten" to "10", "दस" to "10",
-            "gyarah" to "11", "eleven" to "11",
-            "barah" to "12", "twelve" to "12",
-            "pandrah" to "15", "fifteen" to "15",
-            "bees" to "20", "twenty" to "20",
-        )
-        private val RATE_WORD_ALT = RATE_WORD_NUMBER_MAP.keys.sortedByDescending { it.length }.joinToString("|")
-        private val RATE_EXTRACT_REGEX = Regex(
-            """(\d+(?:\.\d+)?|(?<!\p{L})(?:$RATE_WORD_ALT)(?!\p{L}))\s*(?:%|percent|प्रतिशत)\s*(?:(?:interest|byaaj|byaj|vyaj|ब्याज)\s*)?(?:(?:per|par|a|every)\s*(?:(?:aur|har)\s+)?(day|week|month|quarter|half[- ]?year|year|annum|mahine(?:\s+(?:ka|ki|par|per|ke\s+hisaab\s+se))?|mahina(?:\s+(?:ka|ki|par|per))?|saal(?:\s+(?:ka|ki|par|per))?|haft[ae](?:\s+(?:ka|ki|par|per))?|din(?:\s+(?:ka|ki|par|per))?)|(p\.?\s*a\.?|daily|weekly|monthly|quarterly|half[- ]?yearly|yearly|annual|mahine(?:\s+(?:ka|ki|par|per|ke\s+hisaab\s+se))?|mahina(?:\s+(?:ka|ki|par|per))?|saal(?:\s+(?:ka|ki|par|per))?|saalana|rozana|roz\s+(?:ka|ki)|din\s+(?:ka|ki)|hafte(?:\s+(?:ka|ki|par|per))?|प्रति माह|प्रति वर्ष|प्रति सप्ताह|प्रति दिन))?""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val COMPOUND_CUE = Regex("""\b(compound|compounding|चक्रवृद्धि)\b""", RegexOption.IGNORE_CASE)
-        private val SIMPLE_CUE = Regex("""\b(simple|साधारण)\b""", RegexOption.IGNORE_CASE)
         private val CREATE_LOAN_ASSISTANT_CUE = listOf(
             "how much money would you like to lend",
             "कितना पैसा उधार देना चाहते हैं",
@@ -2948,37 +2505,6 @@ class IntentValidator(
             "फिक्स्ड लोन कब तक चुकाना है",
             "when is this loan",
         )
-        private val BORROWER_FROM_LOAN_TEXT = Regex(
-            """\b(?:lent|lend|gave)\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:\d|₹|rs|rupees|on|at|for)\b|\b(?:lent|lend|gave)\s+(?:[\d,.]+(?:\s*(?:₹|rs\.?|rupees?))?|money|₹\s*[\d,.]+|a\s+loan(?:\s+of\s+[\d,.]+)?)\s+to\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\b|(?:^|[.!?]\s+|,\s*|\band\s+)(?:(?:today|yesterday|aaj|kal)\s+)?([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:took|borrowed)\s+(?:a\s+loan\b|\d|₹|rs|rupees|one|two|three|four|five|ten|twenty|fifty|some|money)|(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ne|ने)\s+(?:mujh\s*se|mere\s*se|ham\s*se|hum\s*se|मुझ\s*से|मेरे\s*से|हम\s*से)|\b(?:for|is|when\s+is)\s+([A-Za-z\u0900-\u097F]{2,30})'?s\b|(?:(?:aaj|kal|maine|mene|main|mai|humne|hamne|hum|आज|कल|मैंने|मैने|मैं|हमने)\s+)?(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ko|को)(?!\p{L})""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val SUBJECT_NAME_IN_STATEMENT = Regex(
-            """(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30})\s+(?:ne|ने|paid|returned|repaid)(?!\p{L})|\b(?:from|for)\s+([A-Za-z\u0900-\u097F]{2,30})\b|\b([A-Za-z\u0900-\u097F]{2,30})'s\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val NON_BORROWER_WORDS = setOf(
-            "i", "he", "she", "we", "they", "who", "when", "what", "which", "did", "has", "have", "had", "if",
-            "at", "on", "by", "from", "to", "for", "of", "in", "with", "and", "or", "will", "would",
-            "me", "him", "her", "them", "you", "us", "someone", "anyone", "somebody", "anybody", "nobody",
-            "money", "loan", "fixed", "open", "this", "that", "the", "a", "an", "new", "some",
-            "today", "tomorrow", "yesterday", "aaj", "kal", "parso", "mahine", "mahina", "saal", "din", "hafte", "hafta", "tarikh", "tareekh",
-            "date", "month", "year", "week", "day", "byaaj", "byaj", "interest", "udhar", "udhaar", "paisa", "paise", "rupaye", "rupees", "rs",
-            "principal", "amount", "total", "ko", "ne", "se", "ki", "ka", "ke", "me", "mein", "pe", "per", "par",
-            "mujhse", "mujhe", "mere", "mujh", "hum", "humse", "usne", "woh", "vah", "मुझसे", "मेरे", "मुझ", "मुझे", "हम", "हमसे", "उसने", "उसको", "उसे", "वह",
-            "और", "ही", "तो", "भी", "अगले", "अगला", "इस", "इसी", "पहली", "पहला", "पहले", "दूसरी",
-            "जनवरी", "फ़रवरी", "फरवरी", "मार्च", "अप्रैल", "अप्रेल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "सितम्बर", "अक्टूबर", "अक्तूबर", "नवंबर", "नवम्बर", "दिसंबर", "दिसम्बर",
-            "इंटरेस्ट", "इन्ट्रेस्ट", "ब्याज", "लोन", "उधार", "मूलधन", "राशि", "पैसा", "पैसे", "रुपये", "रुपए", "हिसाब", "किश्त", "भुगतान", "कर्ज़", "कर्ज",
-            "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june", "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november", "dec", "december",
-        )
-
-        private fun parseDayToken(raw: String, prefix: String = ""): Int? {
-            val cleaned = raw.trim().lowercase()
-            if (cleaned.isEmpty()) return null
-            if (cleaned == "do" && prefix.isNotBlank() && VERB_BEFORE_DO.containsMatchIn(prefix)) return null
-            return cleaned.toIntOrNull()?.takeIf { it in 1..31 }
-                ?: DAY_WORD_MAP[cleaned]
-                ?: HINDI_DAY_WORD_MAP[raw.trim()]
-        }
 
         internal fun looksLikeCreateLoanStatement(text: String): Boolean {
             if (text.isBlank()) return false
@@ -3033,7 +2559,7 @@ class IntentValidator(
                 parseRatePeriodOnlyFromText(userText) != null ||
                 extractRateFromText(userText) != null ||
                 extractExplicitRupeesPaise(userText) != null ||
-                STANDALONE_DURATION.containsMatchIn(userText) ||
+                EntityExtractor.hasStandaloneDuration(userText) ||
                 userTextContainsDateHint(userText)
             ) return true
             return recentTurns.firstOrNull()?.let(::looksLikeCreateLoanClarificationMessage) == true &&
@@ -3042,10 +2568,10 @@ class IntentValidator(
 
         private fun isAskingOpenEndedOrFixed(text: String): Boolean {
             if (text.isBlank()) return false
-            val hasOpen = OPEN_ENDED_TEXT_CUE.containsMatchIn(text) || OPEN_ENDED_HINDI.any { text.contains(it) }
-            val hasFixed = FIXED_TERM_TEXT_CUE.containsMatchIn(text) || FIXED_TERM_HINDI.any { text.contains(it) }
+            val hasOpen = EntityExtractor.containsOpenEndedCue(text)
+            val hasFixed = EntityExtractor.containsFixedTermCue(text)
             if (hasOpen && hasFixed) return true
-            return (OPEN_OR_FIXED_WORD_CUE.containsMatchIn(text) || OPEN_ENDED_HINDI.any { text.contains(it) } || FIXED_TERM_HINDI.any { text.contains(it) }) &&
+            return (OPEN_OR_FIXED_WORD_CUE.containsMatchIn(text) || hasOpen || hasFixed) &&
                 INTERROGATIVE_CUE.containsMatchIn(text)
         }
 
@@ -3055,176 +2581,17 @@ class IntentValidator(
         private fun isAskingSimpleOrCompound(text: String): Boolean =
             text.isNotBlank() && SIMPLE_OR_COMPOUND_CUE.containsMatchIn(text) && (INTERROGATIVE_CUE.containsMatchIn(text) || text.contains(" or ", true) || text.contains(" या "))
 
-        private fun parseLoanTypeFromText(text: String): LoanType? {
-            if (text.isBlank()) return null
-            val hasOpen = OPEN_ENDED_TEXT_CUE.containsMatchIn(text) || OPEN_ENDED_HINDI.any { text.contains(it) }
-            val hasFixed = FIXED_TERM_TEXT_CUE.containsMatchIn(text) || FIXED_TERM_HINDI.any { text.contains(it) }
-            return when {
-                hasOpen && !hasFixed -> LoanType.OPEN_ENDED
-                hasFixed && !hasOpen -> LoanType.FIXED_TERM
-                else -> null
-            }
-        }
-
-        private fun parseInterestTypeFromText(text: String): InterestCalculationType? = when {
-            text.isBlank() -> null
-            COMPOUND_CUE.containsMatchIn(text) && !SIMPLE_CUE.containsMatchIn(text) -> InterestCalculationType.COMPOUND
-            SIMPLE_CUE.containsMatchIn(text) && !COMPOUND_CUE.containsMatchIn(text) -> InterestCalculationType.SIMPLE
-            else -> null
-        }
-
-        private fun parseCompoundingFromText(text: String): CompoundingFrequency? {
-            if (text.isBlank()) return null
-            val lower = text.lowercase()
-            return when {
-                lower.contains("daily") || text.contains("दैनिक") -> CompoundingFrequency.DAILY
-                lower.contains("weekly") || text.contains("साप्ताहिक") -> CompoundingFrequency.WEEKLY
-                lower.contains("half-yearly") || lower.contains("half yearly") || text.contains("छमाही") -> CompoundingFrequency.HALF_YEARLY
-                lower.contains("quarterly") || text.contains("तिमाही") -> CompoundingFrequency.QUARTERLY
-                lower.contains("monthly") || text.contains("मासिक") -> CompoundingFrequency.MONTHLY
-                lower.contains("yearly") || lower.contains("annually") || text.contains("वार्षिक") -> CompoundingFrequency.YEARLY
-                else -> null
-            }
-        }
-
-        private fun parseRatePeriodOnlyFromText(text: String): InterestRatePeriod? {
-            if (text.isBlank()) return null
-            val trimmed = text.trim().lowercase()
-            if (trimmed.split(Regex("\\s+")).size > 4 && !trimmed.contains("per ") && !trimmed.contains("hisaab")) return null
-            return when {
-                trimmed.contains("per month") || trimmed == "monthly" || trimmed == "month" || text.contains("प्रति माह") || trimmed.contains("mahin") -> InterestRatePeriod.MONTHLY
-                trimmed.contains("per year") || trimmed.contains("per annum") || trimmed == "p.a." || trimmed == "yearly" || trimmed == "annually" || trimmed == "year" || text.contains("प्रति वर्ष") || trimmed.contains("saal") -> InterestRatePeriod.YEARLY
-                trimmed.contains("per week") || trimmed == "weekly" || trimmed == "week" || text.contains("प्रति सप्ताह") || trimmed.contains("haft") -> InterestRatePeriod.WEEKLY
-                trimmed.contains("per day") || trimmed == "daily" || trimmed == "day" || text.contains("प्रति दिन") || trimmed.contains("roz") || trimmed.contains("din ka") -> InterestRatePeriod.DAILY
-                trimmed.contains("quarterly") -> InterestRatePeriod.QUARTERLY
-                trimmed.contains("half-yearly") || trimmed.contains("half yearly") -> InterestRatePeriod.HALF_YEARLY
-                else -> null
-            }
-        }
-
-        private fun extractRateFromText(rawText: String): Pair<String, InterestRatePeriod?>? {
-            val text = normalizeDigits(rawText)
-            val m = RATE_EXTRACT_REGEX.find(text) ?: return null
-            val rawRate = m.groupValues[1].trim()
-            val rate = (rawRate.toBigDecimalOrNull()?.stripTrailingZeros()?.toPlainString()
-                ?: RATE_WORD_NUMBER_MAP[rawRate.lowercase()]
-                ?: RATE_WORD_NUMBER_MAP[rawRate])
-                ?: return null
-            val pToken = (m.groupValues[2].ifBlank { m.groupValues[3] }).lowercase()
-            val period = when {
-                pToken.isBlank() -> null
-                pToken.contains("day") || pToken.contains("roz") || pToken.contains("din") || pToken.contains("दिन") -> InterestRatePeriod.DAILY
-                pToken.contains("week") || pToken.contains("haft") || pToken.contains("सप्ताह") -> InterestRatePeriod.WEEKLY
-                pToken.contains("month") || pToken.contains("mahin") || pToken.contains("माह") -> InterestRatePeriod.MONTHLY
-                pToken.contains("quarter") -> InterestRatePeriod.QUARTERLY
-                pToken.contains("half") -> InterestRatePeriod.HALF_YEARLY
-                pToken.contains("year") || pToken.contains("annu") || pToken.startsWith("p") || pToken.contains("saal") || pToken.contains("वर्ष") -> InterestRatePeriod.YEARLY
-                else -> null
-            }
-            return rate to period
-        }
-
-        private fun normalizeDigits(s: String): String {
-            if (s.none { it in '०'..'९' }) return s
-            val out = StringBuilder(s.length)
-            for (ch in s) out.append(if (ch in '०'..'९') ('0'.code + (ch.code - '०'.code)).toChar() else ch)
-            return out.toString()
-        }
-
-        private fun parseDurationCount(raw: String): Long? {
-            val norm = normalizeDigits(raw).trim()
-            return norm.toLongOrNull() ?: DURATION_COUNT_WORD_MAP[norm.lowercase()] ?: DURATION_COUNT_WORD_MAP[norm]
-        }
-
-        private fun isModalMay(rawMonth: String, fullText: String, matchEnd: Int): Boolean {
-            if (rawMonth != "may") return false // Only lowercase "may" can be an English modal verb.
-            val after = fullText.substring(matchEnd)
-            return MODAL_MAY_FOLLOWING.containsMatchIn(after)
-        }
-
-        private fun hasExplicitDateOrDurationCue(rawText: String): Boolean {
-            val text = normalizeDigits(rawText)
-            if (text.isBlank()) return false
-            if (ISO_DATE_IN_TEXT.containsMatchIn(text) ||
-                DMY_NUMERIC_IN_TEXT.containsMatchIn(text) ||
-                YEAR_IN_TEXT.containsMatchIn(text) ||
-                TODAY_CUE.containsMatchIn(text) ||
-                TODAY_HINDI.any { text.contains(it) } ||
-                YESTERDAY_CUE.containsMatchIn(text) ||
-                YESTERDAY_HINDI.any { text.contains(it) } ||
-                TOMORROW_CUE.containsMatchIn(text) ||
-                TOMORROW_HINDI.any { text.contains(it) } ||
-                DAY_AFTER_TOMORROW_CUE.containsMatchIn(text) ||
-                DAY_AFTER_TOMORROW_HINDI.any { text.contains(it) } ||
-                NEXT_MONTH_CUE.containsMatchIn(text) ||
-                NEXT_MONTH_HINDI.any { text.contains(it) } ||
-                NEXT_YEAR_CUE.containsMatchIn(text) ||
-                END_OF_NEXT_MONTH_CUE.containsMatchIn(text) ||
-                END_OF_NEXT_MONTH_HINDI.any { text.contains(it) } ||
-                END_OF_THIS_MONTH_CUE.containsMatchIn(text) ||
-                END_OF_THIS_MONTH_HINDI.any { text.contains(it) } ||
-                VAGUE_MONTH_NO_DAY_CUE.containsMatchIn(text) ||
-                VAGUE_MONTH_NO_DAY_HINDI.any { text.contains(it) } ||
-                RELATIVE_DURATION_IN_TEXT.containsMatchIn(text) ||
-                DURATION_LATER_IN_TEXT.containsMatchIn(text) ||
-                HINDI_RELATIVE_DURATION_IN_TEXT.containsMatchIn(text) ||
-                STANDALONE_DURATION.containsMatchIn(text)
-            ) return true
-            return MONTH_WITHOUT_YEAR_IN_TEXT.findAll(text).any { m ->
-                !isModalMay(m.groupValues[1], text, m.range.last + 1)
-            }
-        }
-
-        private val SPEAKER_WORDS = setOf("maine", "mene", "main", "mai", "humne", "hamne", "hum", "i", "मैंने", "मैने", "मैं", "हमने")
-
-        /** "Maine Riya" is the speaker plus the name; only "Riya" is the borrower. */
-        internal fun stripSpeakerWords(name: String): String {
-            val words = name.trim().split(Regex("\\s+")).dropWhile { it.lowercase() in SPEAKER_WORDS }
-            return words.joinToString(" ").ifBlank { name.trim() }
-        }
-
-        private fun extractBorrowerNameFromLoanText(text: String): String? {
-            for (m in BORROWER_FROM_LOAN_TEXT.findAll(text)) {
-                val raw = m.groupValues.drop(1).firstOrNull { it.isNotBlank() } ?: continue
-                val clean = raw.trim().split(Regex("\\s+"))
-                    .dropWhile { val l = it.lowercase(); l in SPEAKER_WORDS || l in NON_BORROWER_WORDS }
-                    .takeWhile { val l = it.lowercase(); l !in NON_BORROWER_WORDS && l !in SPEAKER_WORDS }
-                    .joinToString(" ")
-                if (clean.length >= 2) return clean
-            }
-            return null
-        }
-
-        private fun extractSubjectNameFromStatement(text: String): String? {
-            for (m in SUBJECT_NAME_IN_STATEMENT.findAll(text)) {
-                val raw = (1..3).firstNotNullOfOrNull { idx -> m.groupValues.getOrNull(idx)?.takeIf { it.isNotBlank() } } ?: continue
-                val lower = raw.trim().lowercase()
-                if (lower.length >= 2 && lower !in NON_BORROWER_WORDS && lower !in SPEAKER_WORDS &&
-                    lower !in setOf("who", "what", "when", "which", "how", "total", "loan", "anyone", "someone", "everyone")
-                ) {
-                    return raw.trim()
-                }
-            }
-            return null
-        }
-
-        private fun addDuration(base: LocalDate, amount: Long?, unitRaw: String): LocalDate? {
-            val n = amount?.takeIf { it > 0 } ?: return null
-            val u = unitRaw.lowercase()
-            return when {
-                u.startsWith("day") || u == "din" || u == "दिन" -> base.plusDays(n)
-                u.startsWith("week") || u.startsWith("haft") || u == "सप्ताह" || u == "हफ्ते" || u == "हफ्ता" -> base.plusWeeks(n)
-                u.startsWith("month") || u.startsWith("mahin") || u == "महीने" || u == "महीना" || u == "माह" -> base.plusMonths(n)
-                u.startsWith("year") || u == "saal" || u == "साल" -> base.plusYears(n)
-                else -> null
-            }
-        }
-
-        private fun userTextContainsRateOrDateOnly(text: String): Boolean {
-            if (text.isBlank()) return false
-            if (extractExplicitRupeesPaise(text) == null) return true
-            return false
-        }
+        private fun parseLoanTypeFromText(text: String): LoanType? = EntityExtractor.parseLoanTypeFromText(text)
+        private fun parseInterestTypeFromText(text: String): InterestCalculationType? = EntityExtractor.parseInterestTypeFromText(text)
+        private fun parseCompoundingFromText(text: String): CompoundingFrequency? = EntityExtractor.parseCompoundingFromText(text)
+        private fun parseRatePeriodOnlyFromText(text: String): InterestRatePeriod? = EntityExtractor.parseRatePeriodOnlyFromText(text)
+        private fun extractRateFromText(rawText: String): Pair<String, InterestRatePeriod?>? = EntityExtractor.extractRateFromText(rawText)
+        private fun normalizeDigits(s: String): String = EntityExtractor.normalizeDigits(s)
+        private fun hasExplicitDateOrDurationCue(rawText: String): Boolean = EntityExtractor.hasExplicitDateOrDurationCue(rawText)
+        internal fun stripSpeakerWords(name: String): String = EntityExtractor.stripSpeakerWords(name)
+        private fun extractBorrowerNameFromLoanText(text: String): String? = EntityExtractor.extractBorrowerNameFromLoanText(text)
+        private fun extractSubjectNameFromStatement(text: String): String? = EntityExtractor.extractSubjectNameFromStatement(text)
+        private fun userTextContainsRateOrDateOnly(text: String): Boolean = EntityExtractor.userTextContainsRateOrDateOnly(text)
 
         private fun isEchoOfUser(candidate: String, userText: String): Boolean {
             if (userText.isBlank() || candidate.isBlank()) return false
@@ -3232,38 +2599,6 @@ class IntentValidator(
             val normUser = userText.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), " ").replace(Regex("\\s+"), " ").trim()
             return normCand == normUser || (normUser.length >= 10 && normCand.contains(normUser) && normCand.length <= normUser.length + 12)
         }
-
-        private val CURRENCY_AMOUNT_PREFIX = Regex("""(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
-        private val CURRENCY_AMOUNT_SUFFIX = Regex("""([\d,]+(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr|rupees?|rupaye|रुपये|रुपए|रुपया)\b""", RegexOption.IGNORE_CASE)
-        private val LAKH_UNIT_AMOUNT = Regex("""([\d,]+(?:\.\d{1,2})?)\s*(?:lakh|lac|लाख)\b""", RegexOption.IGNORE_CASE)
-        private val THOUSAND_UNIT_AMOUNT = Regex("""([\d,]+(?:\.\d{1,2})?)\s*(?:k\b|hazaar\b|hajar\b|thousand\b|हज़ार|हजार)""", RegexOption.IGNORE_CASE)
-        private val PERCENT_TOKEN = Regex("""[\d.]+\s*(?:%|percent|प्रतिशत)""", RegexOption.IGNORE_CASE)
-        private val NUMBER_TOKEN = Regex("""\b(\d[\d,]*(?:\.\d{1,2})?)\b""")
-        private val STANDALONE_NUMBER = Regex("""^\s*[\d,]+(?:\.\d{1,2})?\s*$""")
-        private val WORD_AMOUNT_MAP = mapOf(
-            "five hundred" to 500L, "पांच सौ" to 500L, "पाँच सौ" to 500L,
-            "one thousand" to 1000L, "ek hazaar" to 1000L, "ek hajar" to 1000L, "एक हज़ार" to 1000L, "एक हजार" to 1000L,
-            "dedh hazaar" to 1500L, "dedh hajar" to 1500L, "डेढ़ हज़ार" to 1500L,
-            "two thousand" to 2000L, "do hazaar" to 2000L, "do hajar" to 2000L, "दो हज़ार" to 2000L, "दो हजार" to 2000L,
-            "dhai hazaar" to 2500L, "dhai hajar" to 2500L, "ढाई हज़ार" to 2500L,
-            "three thousand" to 3000L, "teen hazaar" to 3000L, "teen hajar" to 3000L, "तीन हज़ार" to 3000L, "तीन हजार" to 3000L,
-            "four thousand" to 4000L, "char hazaar" to 4000L, "chaar hazaar" to 4000L, "चार हज़ार" to 4000L, "चार हजार" to 4000L,
-            "five thousand" to 5000L, "paanch hazaar" to 5000L, "panch hazaar" to 5000L, "panch hajar" to 5000L, "पांच हज़ार" to 5000L, "पाँच हज़ार" to 5000L, "पांच हजार" to 5000L,
-            "ten thousand" to 10000L, "das hazaar" to 10000L, "das hajar" to 10000L, "दस हज़ार" to 10000L, "दस हजार" to 10000L,
-            "fifteen thousand" to 15000L, "pandrah hazaar" to 15000L, "पंद्रह हज़ार" to 15000L, "पंद्रह हजार" to 15000L,
-            "twenty five thousand" to 25000L, "pachees hazaar" to 25000L, "pachis hazaar" to 25000L, "पच्चीस हज़ार" to 25000L, "पच्चीस हजार" to 25000L,
-            "twenty thousand" to 20000L, "bees hazaar" to 20000L, "bis hazaar" to 20000L, "बीस हज़ार" to 20000L, "बीस हजार" to 20000L,
-            "thirty thousand" to 30000L, "tees hazaar" to 30000L, "तीस हज़ार" to 30000L, "तीस हजार" to 30000L,
-            "forty thousand" to 40000L, "chalis hazaar" to 40000L, "चालीस हज़ार" to 40000L, "चालीस हजार" to 40000L,
-            "fifty thousand" to 50000L, "pachas hazaar" to 50000L, "पचास हज़ार" to 50000L, "पचास हजार" to 50000L,
-            "one lakh" to 100000L, "ek lakh" to 100000L, "ek lac" to 100000L, "एक लाख" to 100000L,
-            "dedh lakh" to 150000L, "डेढ़ लाख" to 150000L,
-            "two lakh" to 200000L, "do lakh" to 200000L, "दो लाख" to 200000L,
-            "dhai lakh" to 250000L, "ढाई लाख" to 250000L,
-            "three lakh" to 300000L, "teen lakh" to 300000L, "तीन लाख" to 300000L,
-            "five lakh" to 500000L, "paanch lakh" to 500000L, "panch lakh" to 500000L, "पांच लाख" to 500000L,
-        )
-        private val WORD_AMOUNT_ENTRIES = WORD_AMOUNT_MAP.entries.sortedByDescending { it.key.length }
 
         private fun looksLikeLedgerSummaryMessage(text: String): Boolean {
             if (text.isBlank()) return false
@@ -3303,35 +2638,8 @@ class IntentValidator(
             return false
         }
 
-        private fun hasVagueMonthWithoutDay(text: String): Boolean {
-            if (text.isBlank()) return false
-            if (ISO_DATE_IN_TEXT.containsMatchIn(text) ||
-                TODAY_CUE.containsMatchIn(text) ||
-                TODAY_HINDI.any { text.contains(it) } ||
-                YESTERDAY_CUE.containsMatchIn(text) ||
-                YESTERDAY_HINDI.any { text.contains(it) } ||
-                REL_DAY_THEN_MONTH_IN_TEXT.containsMatchIn(text) ||
-                REL_MONTH_THEN_DAY_IN_TEXT.containsMatchIn(text) ||
-                DAY_MONTH_WITHOUT_YEAR_IN_TEXT.containsMatchIn(text) ||
-                HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT.containsMatchIn(text) ||
-                MONTH_YEAR_IN_TEXT.find(text)?.groupValues?.getOrNull(1)?.isNotEmpty() == true ||
-                HINDI_MONTH_YEAR_IN_TEXT.find(text)?.groupValues?.getOrNull(1)?.isNotEmpty() == true
-            ) {
-                return false
-            }
-            return VAGUE_MONTH_NO_DAY_CUE.containsMatchIn(text) || VAGUE_MONTH_NO_DAY_HINDI.any { text.contains(it) }
-        }
-
-        private fun parsePrincipalBasisFromText(text: String): InterestPrincipalBasis? {
-            if (text.isBlank()) return null
-            if (FULL_BASIS_CUE.containsMatchIn(text) || FULL_BASIS_HINDI.any { text.contains(it) }) {
-                return InterestPrincipalBasis.FULL_PRINCIPAL
-            }
-            if (REMAINING_BASIS_CUE.containsMatchIn(text) || REMAINING_BASIS_HINDI.any { text.contains(it) }) {
-                return InterestPrincipalBasis.REMAINING_PRINCIPAL
-            }
-            return null
-        }
+        private fun hasVagueMonthWithoutDay(text: String): Boolean = EntityExtractor.hasVagueMonthWithoutDay(text)
+        private fun parsePrincipalBasisFromText(text: String): InterestPrincipalBasis? = EntityExtractor.parsePrincipalBasisFromText(text)
 
         private fun isContinuingRepaymentConversation(userText: String, recentTurns: List<String>): Boolean {
             if (userText.isBlank() || recentTurns.isEmpty()) return false
@@ -3371,131 +2679,9 @@ class IntentValidator(
                 words.size <= 6
         }
 
-        private fun userTextContainsDateHint(text: String): Boolean =
-            text.isNotBlank() && (
-                DATE_HINT_CUE.containsMatchIn(text) ||
-                    DATE_HINT_HINDI.any { text.contains(it) } ||
-                    TODAY_CUE.containsMatchIn(text) ||
-                    TOMORROW_CUE.containsMatchIn(text) ||
-                    ISO_DATE_IN_TEXT.containsMatchIn(text)
-                )
-
-        private fun hasNumericCueForAmount(text: String): Boolean =
-            extractExplicitRupeesPaise(text) != null
-
-        internal fun extractExplicitRupeesPaise(rawText: String): Long? {
-            val text = normalizeDigits(rawText)
-            if (text.isBlank()) return null
-            LAKH_UNIT_AMOUNT.find(text)?.groupValues?.getOrNull(1)?.let { raw ->
-                val bd = raw.replace(",", "").toBigDecimalOrNull() ?: return@let
-                val paise = runCatching { bd.multiply(BigDecimal(10_000_000)).toLong() }.getOrNull()
-                if (paise != null && paise > 0) return paise
-            }
-            THOUSAND_UNIT_AMOUNT.find(text)?.groupValues?.getOrNull(1)?.let { raw ->
-                val bd = raw.replace(",", "").toBigDecimalOrNull() ?: return@let
-                val paise = runCatching { bd.multiply(BigDecimal(100_000)).toLong() }.getOrNull()
-                if (paise != null && paise > 0) return paise
-            }
-            CURRENCY_AMOUNT_PREFIX.find(text)?.groupValues?.getOrNull(1)?.let { raw ->
-                toPaise(raw)?.let { return it }
-            }
-            CURRENCY_AMOUNT_SUFFIX.find(text)?.groupValues?.getOrNull(1)?.let { raw ->
-                toPaise(raw)?.let { return it }
-            }
-            val lower = text.lowercase()
-            WORD_AMOUNT_ENTRIES.firstOrNull { lower.contains(it.key) }?.value?.let { rupees ->
-                return rupees * 100L
-            }
-            val stripped = text
-                .replace(ISO_DATE_IN_TEXT, " ")
-                .replace(DMY_NUMERIC_IN_TEXT, " ")
-                .replace(MONTH_YEAR_IN_TEXT, " ")
-                .replace(MONTH_DAY_YEAR_IN_TEXT, " ")
-                .replace(HINDI_MONTH_YEAR_IN_TEXT, " ")
-                .replace(DAY_MONTH_WITHOUT_YEAR_IN_TEXT, " ")
-                .replace(MONTH_DAY_WITHOUT_YEAR_IN_TEXT, " ")
-                .replace(HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT, " ")
-                .replace(MONTH_WITHOUT_YEAR_IN_TEXT, " ")
-                .replace(RELATIVE_DURATION_IN_TEXT, " ")
-                .replace(DURATION_LATER_IN_TEXT, " ")
-                .replace(HINDI_RELATIVE_DURATION_IN_TEXT, " ")
-                .replace(ANY_DURATION_TOKEN, " ")
-                .replace(PERCENT_TOKEN, " ")
-            if (STANDALONE_NUMBER.matches(stripped)) {
-                return toPaise(stripped.trim())
-            }
-            val candidate = NUMBER_TOKEN.findAll(stripped).mapNotNull { m ->
-                val raw = m.groupValues[1].replace(",", "")
-                val bd = raw.toBigDecimalOrNull() ?: return@mapNotNull null
-                val longVal = bd.toLong()
-                // Avoid confusing bare years/day numbers with money when they weren't currency-tagged.
-                if (longVal in 2020L..2040L && text.contains(MONTH_WITHOUT_YEAR_IN_TEXT)) return@mapNotNull null
-                if (longVal < 1L) return@mapNotNull null
-                runCatching { bd.multiply(BigDecimal(100)).toLong() }.getOrNull()
-            }.firstOrNull()
-            return candidate?.takeIf { it > 0 }
-        }
-
-        private fun toPaise(rawNumber: String): Long? {
-            val bd = rawNumber.replace(",", "").toBigDecimalOrNull() ?: return null
-            val paise = runCatching { bd.multiply(BigDecimal(100)).toLong() }.getOrNull() ?: return null
-            return paise.takeIf { it > 0 }
-        }
-
-        private fun parseMonthName(token: String): Int? = when (token.lowercase().take(3)) {
-            "jan" -> 1; "feb" -> 2; "mar" -> 3; "apr" -> 4; "may" -> 5; "jun" -> 6
-            "jul" -> 7; "aug" -> 8; "sep" -> 9; "oct" -> 10; "nov" -> 11; "dec" -> 12
-            else -> null
-        }
-
-        private val HINDI_MONTH_MAP = mapOf(
-            "जनवरी" to 1,
-            "फ़रवरी" to 2, "फरवरी" to 2,
-            "मार्च" to 3,
-            "अप्रैल" to 4, "अप्रेल" to 4,
-            "मई" to 5,
-            "जून" to 6,
-            "जुलाई" to 7,
-            "अगस्त" to 8,
-            "सितंबर" to 9, "सितम्बर" to 9,
-            "अक्टूबर" to 10, "अक्तूबर" to 10, "ऑक्टूबर" to 10,
-            "नवंबर" to 11, "नवम्बर" to 11,
-            "दिसंबर" to 12, "दिसम्बर" to 12,
-        )
-
-        private fun parseHindiMonthName(token: String): Int? = HINDI_MONTH_MAP[token]
-
-        private val RATE_DAY = Regex("""\b(per\s*day|a\s*day|each\s*day|every\s*day|daily|per\s*din|har\s*din|din\s*(ka|ki|me|mein)|roz|rozana|rojana|prati\s*din)\b""", RegexOption.IGNORE_CASE)
-        private val RATE_WEEK = Regex("""\b(per\s*week|a\s*week|each\s*week|every\s*week|weekly|har\s*(hafte|hafta|saptah)|(hafte|hafta)\s*(ka|ki)|prati\s*saptah)\b""", RegexOption.IGNORE_CASE)
-        private val RATE_WEEK_HINDI = listOf("प्रति सप्ताह", "हर हफ्ते", "हर सप्ताह", "साप्ताहिक", "हफ्ते का", "हफ्ते की", "सप्ताह का")
-        private val RATE_MONTH = Regex("""\b(per\s*month|a\s*month|each\s*month|every\s*month|monthly|har\s*(mahine|mahina|maheene|mahin)|(mahine|mahina|maheene)\s*(ka|ki)|prati\s*maah?)\b""", RegexOption.IGNORE_CASE)
-        private val RATE_YEAR = Regex("""\b(per\s*year|a\s*year|each\s*year|every\s*year|yearly|annual|annually|per\s*annum|har\s*(saal|sal|varsh)|(saal|sal)\s*(ka|ki)|saalana|salana)\b""", RegexOption.IGNORE_CASE)
-        private val RATE_DAY_HINDI = listOf("प्रति दिन", "प्रतिदिन", "हर दिन", "रोज़", "रोजाना", "रोज", "दैनिक", "दिन का", "दिन की")
-        private val RATE_MONTH_HINDI = listOf("प्रति माह", "हर महीने", "हर माह", "मासिक", "महीने का", "महीने की")
-        private val RATE_YEAR_HINDI = listOf("प्रति वर्ष", "हर साल", "सालाना", "वार्षिक", "साल का", "साल की")
-        private val RATE_WORD = Regex("""(\b(rate|percent|percentage|dar)\b|%)""", RegexOption.IGNORE_CASE)
-        private val RATE_WORD_HINDI = listOf("दर", "प्रतिशत")
-        private val EARNING_CUE = Regex("""\b(getting|earn|earning|earned|earnings|income|kamai|kama\w*|milega|milta|milti|mil\s*raha|mil\s*rahi|receive|receiving|make|making)\b""", RegexOption.IGNORE_CASE)
-        private val EARNING_HINDI = listOf("कमा", "कमाई", "आमदनी", "मिल रहा", "मिल रही", "मिलेगा", "मिलता")
-
-        /** Picks the unit mentioned first, so "per day ... per year" answers the first. */
-        private fun rateUnitIn(text: String): InterestUnit? {
-            if (text.isBlank()) return null
-            val hits = buildList {
-                RATE_DAY.find(text)?.let { add(it.range.first to InterestUnit.DAY) }
-                RATE_WEEK.find(text)?.let { add(it.range.first to InterestUnit.WEEK) }
-                RATE_MONTH.find(text)?.let { add(it.range.first to InterestUnit.MONTH) }
-                RATE_YEAR.find(text)?.let { add(it.range.first to InterestUnit.YEAR) }
-                RATE_DAY_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.DAY) }
-                RATE_WEEK_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.WEEK) }
-                RATE_MONTH_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.MONTH) }
-                RATE_YEAR_HINDI.mapNotNull { w -> text.indexOf(w).takeIf { it >= 0 } }.minOrNull()?.let { add(it to InterestUnit.YEAR) }
-            }
-            return hits.minByOrNull { it.first }?.second
-        }
-
-        private fun looksLikeEarningQuery(text: String): Boolean =
-            text.isNotBlank() && (EARNING_CUE.containsMatchIn(text) || EARNING_HINDI.any { text.contains(it) })
+        private fun userTextContainsDateHint(text: String): Boolean = EntityExtractor.userTextContainsDateHint(text)
+        private fun hasNumericCueForAmount(text: String): Boolean = EntityExtractor.hasNumericCueForAmount(text)
+        internal fun extractExplicitRupeesPaise(rawText: String): Long? = EntityExtractor.extractExplicitRupeesPaise(rawText)
 
         private fun hasNewLoanCue(text: String): Boolean =
             text.isNotBlank() && (NEW_LOAN_CUE.containsMatchIn(text) || NEW_LOAN_HINDI.any { text.contains(it) })
@@ -3540,7 +2726,7 @@ class IntentValidator(
                 !userText.contains("total lent", ignoreCase = true) && !userText.contains("overdue", ignoreCase = true)
             ) return true
             return words.size <= 6 && (
-                MONTH_WITHOUT_YEAR_IN_TEXT.containsMatchIn(userText) ||
+                EntityExtractor.containsMonthWithoutYear(userText) ||
                     PERSON_PRONOUN.containsMatchIn(userText) ||
                     PERSON_PRONOUN_HINDI.any { userText.contains(it) } ||
                     userText.trim().endsWith("then", ignoreCase = true)
