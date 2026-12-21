@@ -61,6 +61,29 @@ class GrammaticalRoleAndRegistryTest {
         val whatIf = GrammaticalRoleAnalyzer.analyze("Agar Rahul 1000 wapas de de toh?")
         assertEquals(UtteranceTense.HYPOTHETICAL, whatIf.tense)
         assertTrue(whatIf.isHypotheticalRepayment)
+
+        val whatIfGiveMe = GrammaticalRoleAnalyzer.analyze(
+            "what if Rahul give me rupees 5000 on January 1st and what will be the interest on November 27",
+        )
+        assertEquals(UtteranceTense.HYPOTHETICAL, whatIfGiveMe.tense)
+        assertTrue(whatIfGiveMe.isHypotheticalRepayment)
+        assertFalse(whatIfGiveMe.isCreateLoanStatement)
+
+        val whatIsAsrGiveMe = GrammaticalRoleAnalyzer.analyze(
+            "what is Rahul give me rupees 5000 on January 1st and what will be the interest on November 27",
+        )
+        assertEquals(UtteranceTense.HYPOTHETICAL, whatIsAsrGiveMe.tense)
+        assertTrue(whatIsAsrGiveMe.isHypotheticalRepayment)
+        assertFalse(whatIsAsrGiveMe.isCreateLoanStatement)
+
+        // Negative cases: lending hypotheticals and factual past-tense questions must not be misclassified as hypothetical repayments.
+        val whatIfLend = GrammaticalRoleAnalyzer.analyze("what if I give Rahul rupees 5000 on January 1st")
+        assertFalse(whatIfLend.isHypotheticalRepayment)
+        assertTrue(whatIfLend.isCreateLoanStatement)
+
+        val pastInterestQ = GrammaticalRoleAnalyzer.analyze("what is the interest Rahul paid me?")
+        assertFalse(pastInterestQ.isHypotheticalRepayment)
+        assertTrue(pastInterestQ.isInterestQuery)
     }
 
     @Test fun `intent registry covers all intents without inflating compact local prompt`() {

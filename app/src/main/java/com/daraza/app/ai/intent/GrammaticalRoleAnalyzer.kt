@@ -125,10 +125,15 @@ object GrammaticalRoleAnalyzer {
         """\b(what\s+if|suppose|assuming|in\s+case|partial\s+payment|part\s+payment|half\s+payment|maan\s+lo|man\s+lo)\b|\b(?:if|agar)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // Android English ASR sometimes transcribes "what if" as "what is" before a person + present/base repayment verb.
+    private val WHAT_IS_ASR_HYPOTHETICAL_CUE = Regex(
+        """\bwhat\s+is\s+(?!(?:the|my|his|her|their|our|a|an|this|that|total|interest|byaj|byaaj|balance|loan|amount|principal|rate|date|repayment|payment|summary|history|it|there|left|due|owed)\b)[a-z\u0900-\u097F]+(?:\s+(?!(?:interest|byaj|byaaj|balance|loan|amount|principal|rate|date|repayment|payment|summary|history)\b)[a-z\u0900-\u097F]+)?\s+(?:(?:give|gives|send|sends|transfer|transfers)\s+(?:me|us|back)|(?:pay|pays|return|returns|repay|repays)(?:\s+(?:me|us|back))?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val HYPOTHETICAL_HINDI = listOf("क्या अगर", "अगर ", "यदि ", "मान लो", "मान लीजिए", "पार्शियल पेमेंट", "आंशिक भुगतान")
 
     private val REPAYMENT_ACTION_CUE = Regex(
-        """\b(pay|pays|paid|payment|partial|return|returns|returned|repay|repays|repaid|settle|clear|wapas|vapas|lauta|lotaya|chukaya|chuka|jama|dega|degi|deti|de\s+de|de\s+diya)\b""",
+        """\b(pay|pays|paid|payment|partial|return|returns|returned|repay|repays|repaid|settle|clear|give(?:s)?\s+(?:me|us|back)|gave\s+(?:me|us|back)|send(?:s)?\s+(?:me|us|back)|transfer(?:s|red)?\s+(?:to\s+)?(?:me|us)|wapas|vapas|lauta|lotaya|chukaya|chuka|jama|dega|degi|deti|de\s+de|de\s+diya)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val REPAYMENT_ACTION_HINDI = listOf("लौटा", "वापस", "चुका", "भुगतान", "पेमेंट", "जमा", "देगा", "देगी", "दे दे", "दिया तो", "देती")
@@ -168,7 +173,7 @@ object GrammaticalRoleAnalyzer {
         RegexOption.IGNORE_CASE,
     )
     private val ENGLISH_LEND_VERB = Regex(
-        """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+[a-z]+\s+(?:\d+(?:\.\d+)?|₹|rs)|(?:give|gave)\s+(?:(?:a\s+)?loan\b|(?:[a-z]+|\d+(?:\.\d+)?|₹|rs).*?\b(?:to\s+[a-z]+|loan|rupees|rs|₹|interest))|(?:grant|granted|issue|issued|extend|extended|sanction|sanctioned|disburse|disbursed)\s+(?:(?:a\s+)?loan\b|[a-z]+\s+(?:(?:a\s+)?loan\b|(?:\d+(?:\.\d+)?|₹|rs|rupees)\b))|borrowed\b.*\b(?:from\s+me|rupees|rs|₹|thousand|lakh|\d)|(?:took|taken)\b(?:\s+a\s+loan(?:\s+of)?)?.*\bfrom\s+me\b|\btook\s+(?:[\d,]+|₹|rs|a\s+loan\s+of\s+[\d,]+|one|two|three|four|five|ten|twenty|fifty)\b.*\b(?:rupees|rs|₹|interest|percent|%|return|repay)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
+        """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+(?!(?:me|us|back)\b)[a-z]+\s+(?:\d+(?:\.\d+)?|₹|rs)|(?:give|gave)\s+(?:(?:a\s+)?loan\b|(?!(?:me|us|back)\b)(?:[a-z]+|\d+(?:\.\d+)?|₹|rs).*?\b(?:to\s+[a-z]+|loan|rupees|rs|₹|interest))|(?:grant|granted|issue|issued|extend|extended|sanction|sanctioned|disburse|disbursed)\s+(?:(?:a\s+)?loan\b|[a-z]+\s+(?:(?:a\s+)?loan\b|(?:\d+(?:\.\d+)?|₹|rs|rupees)\b))|borrowed\b.*\b(?:from\s+me|rupees|rs|₹|thousand|lakh|\d)|(?:took|taken)\b(?:\s+a\s+loan(?:\s+of)?)?.*\bfrom\s+me\b|\btook\s+(?:[\d,]+|₹|rs|a\s+loan\s+of\s+[\d,]+|one|two|three|four|five|ten|twenty|fifty)\b.*\b(?:rupees|rs|₹|interest|percent|%|return|repay)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val HINGLISH_LEND_CUE = Regex(
@@ -266,8 +271,9 @@ object GrammaticalRoleAnalyzer {
             text.contains("remaining", ignoreCase = true) && text.contains("full", ignoreCase = true) &&
             !text.any { it.isDigit() }
         if (isConceptualBasisComparison) return false
-        val hasCondition = HYPOTHETICAL_CONDITION_CUE.containsMatchIn(text) || HYPOTHETICAL_HINDI.any { text.contains(it) }
-        val hasRepay = REPAYMENT_ACTION_CUE.containsMatchIn(text) || REPAYMENT_ACTION_HINDI.any { text.contains(it) }
+        val hasAsrWhatIsHypothetical = WHAT_IS_ASR_HYPOTHETICAL_CUE.containsMatchIn(text) && !LEND_WORD_CUE.containsMatchIn(text)
+        val hasCondition = hasAsrWhatIsHypothetical || HYPOTHETICAL_CONDITION_CUE.containsMatchIn(text) || HYPOTHETICAL_HINDI.any { text.contains(it) }
+        val hasRepay = hasAsrWhatIsHypothetical || REPAYMENT_ACTION_CUE.containsMatchIn(text) || REPAYMENT_ACTION_HINDI.any { text.contains(it) }
         if (hasCondition && hasRepay) return true
         return (text.contains("partial payment", ignoreCase = true) || text.contains("पार्शियल पेमेंट") || text.contains("आंशिक भुगतान")) &&
             !LEND_WORD_CUE.containsMatchIn(text)

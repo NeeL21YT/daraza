@@ -1012,4 +1012,35 @@ class IntentValidatorTest {
         val askRate = decValidator.validate(parse(hallucinated), userText = noRatePhrase) as Understanding.Clarify
         assertTrue("Expected rate prompt instead of hallucinated 18%, got: ${askRate.question}", askRate.question.contains("rate", ignoreCase = true))
     }
+
+    @Test fun `what if and what is ASR give me rupees 5000 routes to two-date simulate repayment`() = runTest {
+        val decLedger = FakeLedger(today = java.time.LocalDate.of(2026, 12, 21)).apply {
+            borrower("b-rh", "Rahul")
+            loan("l-rh", "b-rh", rupees = 30_000, rate = "4", lending = "2026-12-17")
+        }
+        val decValidator = IntentValidator(decLedger, CountingIds())
+        val queries = listOf(
+            "what if Rahul give me rupees 5000 on January 1st and what will be the interest on November 27" to """{"intent":"CREATE_LOAN","entities":{"borrower_name":"Rahul","principal":5000}}""",
+            "what is Rahul give me rupees 5000 on January 1st and what will be the interest on November 27" to """{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Rahul","date":"2027-01-01"}}""",
+        )
+        for ((phrase, modelJson) in queries) {
+            val askBasis = decValidator.validate(parse(modelJson), userText = phrase) as Understanding.Clarify
+            assertTrue("Expected remaining vs full basis prompt for '$phrase', got: ${askBasis.question}", askBasis.question.contains("1 Jan 2027"))
+            assertTrue(askBasis.question.contains("₹30,000.00") && askBasis.question.contains("₹25,560.00"))
+            assertEquals(2, askBasis.choices.size)
+            assertTrue(askBasis.choices[0].label.contains("Remaining balance"))
+            assertTrue(askBasis.choices[1].label.contains("Full original amount"))
+
+            val simQuery = (decValidator.validate(askBasis.choices[0].interpretation, fromChoice = true) as Understanding.Query).query as LedgerQuery.SimulateRepayment
+            assertEquals("l-rh", simQuery.loanId)
+            assertEquals(500_000L, simQuery.amountPaise)
+            assertEquals(java.time.LocalDate.of(2027, 1, 1), simQuery.repaymentDate)
+            assertEquals(java.time.LocalDate.of(2027, 11, 27), simQuery.projectionDate)
+            assertEquals(com.daraza.app.domain.model.InterestPrincipalBasis.REMAINING_PRINCIPAL, simQuery.principalBasis)
+
+            val ans = LedgerQueryService(decLedger).answer(simQuery)
+            assertTrue("Expected 27 Nov 2027 projection in summary: ${ans.summary}", ans.summary.contains("27 Nov 2027"))
+            assertTrue(ans.summary.contains("saving", ignoreCase = true))
+        }
+    }
 }

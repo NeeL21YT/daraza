@@ -181,6 +181,13 @@ class EntityExtractorTest {
             ),
         )
         assertEquals(
+            LocalDate.of(2027, 1, 1) to LocalDate.of(2027, 11, 27),
+            EntityExtractor.resolveWhatIfTwoDatesFromText(
+                "what if Rahul give me rupees 5000 on January 1st and what will be the interest on November 27",
+                dec21,
+            ),
+        )
+        assertEquals(
             LocalDate.of(2027, 1, 15) to LocalDate.of(2027, 3, 17),
             EntityExtractor.resolveWhatIfTwoDatesFromText(
                 "If Rahul pays ₹2000 on 15 Jan 2027, how much interest by 17 Mar 2027?",
