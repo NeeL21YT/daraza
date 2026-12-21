@@ -136,6 +136,7 @@ object EntityExtractor {
             .replace(DAY_MONTH_WITHOUT_YEAR_IN_TEXT, " ")
             .replace(MONTH_DAY_WITHOUT_YEAR_IN_TEXT, " ")
             .replace(HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT, " ")
+            .replace(HINDI_MONTH_DAY_WITHOUT_YEAR_IN_TEXT, " ")
             .replace(MONTH_WITHOUT_YEAR_IN_TEXT, " ")
             .replace(RELATIVE_DURATION_IN_TEXT, " ")
             .replace(DURATION_LATER_IN_TEXT, " ")
@@ -407,6 +408,17 @@ object EntityExtractor {
                 }
             }
         }
+        HINDI_MONTH_DAY_WITHOUT_YEAR_IN_TEXT.findAll(userText).forEach { m ->
+            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
+            val month = parseHindiMonthName(m.groupValues[1])
+            val day = parseDayToken(m.groupValues[2])
+            if (month != null && day != null) {
+                val year = resolveFutureYearForMonthDay(month, day, today, priorUserText)
+                runCatching { LocalDate.of(year, month, day) }.getOrNull()?.let { d ->
+                    specific += TextDateHit(m.range.first, m.range.last + 1, d)
+                }
+            }
+        }
         MONTH_WITHOUT_YEAR_IN_TEXT.findAll(userText).forEach { m ->
             if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
             val rawMonth = m.groupValues[1].ifBlank { m.groupValues[2] }
@@ -589,6 +601,7 @@ object EntityExtractor {
             REL_MONTH_THEN_DAY_IN_TEXT.containsMatchIn(text) ||
             DAY_MONTH_WITHOUT_YEAR_IN_TEXT.containsMatchIn(text) ||
             HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT.containsMatchIn(text) ||
+            HINDI_MONTH_DAY_WITHOUT_YEAR_IN_TEXT.containsMatchIn(text) ||
             MONTH_YEAR_IN_TEXT.find(text)?.groupValues?.getOrNull(1)?.isNotEmpty() == true ||
             HINDI_MONTH_YEAR_IN_TEXT.find(text)?.groupValues?.getOrNull(1)?.isNotEmpty() == true
         ) {
@@ -769,7 +782,7 @@ object EntityExtractor {
         RegexOption.IGNORE_CASE,
     )
     private val MONTH_DAY_YEAR_IN_TEXT = Regex(
-        """($MONTH_NAME_ALT|$HINDI_MONTH_NAME_ALT)\s+(?:(?:of|tarikh|tareekh)\s+)?($DAY_WORD_ALT|$HINDI_DAY_WORD_ALT|[0-3]?\d)(?:st|nd|rd|th)?\s*,?\s*(20\d{2})\b""",
+        """($MONTH_NAME_ALT|$HINDI_MONTH_NAME_ALT)\s+(?:(?:of|tarikh|tareekh|की|तारीख|ता\.?)\s+)?($DAY_WORD_ALT|$HINDI_DAY_WORD_ALT|[0-3]?\d)(?:st|nd|rd|th)?\s*(?:तारीख|ता\.?)?\s*,?\s*(20\d{2})\b""",
         RegexOption.IGNORE_CASE,
     )
     private val DAY_MONTH_WITHOUT_YEAR_IN_TEXT = Regex(
@@ -782,6 +795,9 @@ object EntityExtractor {
     )
     private val HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT = Regex(
         """([0-3]?\d|$HINDI_DAY_WORD_ALT)\s+(?:(?:तारीख|ता\.?)\s+)?($HINDI_MONTH_NAME_ALT)""",
+    )
+    private val HINDI_MONTH_DAY_WITHOUT_YEAR_IN_TEXT = Regex(
+        """($HINDI_MONTH_NAME_ALT)\s+(?:(?:की|तारीख|ता\.?)\s+)?([0-3]?\d|$HINDI_DAY_WORD_ALT)(?![\d\p{L}\p{M}])""",
     )
     private val HINDI_MONTH_YEAR_IN_TEXT = Regex(
         """(?:([0-3]?\d|$HINDI_DAY_WORD_ALT)\s+(?:(?:तारीख|ता\.?)\s+)?)?($HINDI_MONTH_NAME_ALT)\s*,?\s*(20\d{2})""",

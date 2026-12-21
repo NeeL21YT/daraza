@@ -117,5 +117,33 @@ class EntityExtractorTest {
         assertEquals(LoanType.FIXED_TERM, fixedRes.loanType)
         assertEquals(LocalDate.of(2027, 3, 10), fixedRes.dueDate)
     }
+
+    @Test fun `parses Hindi month-before-day dates without breaking month-year`() {
+        assertEquals(
+            LocalDate.of(2027, 10, 13),
+            EntityExtractor.resolveTextDate("मुझे राहुल से कितना ब्याज मिलेगा अगर अक्टूबर 13 तारीख तक", dec21),
+        )
+        assertEquals(
+            LocalDate.of(2027, 10, 13),
+            EntityExtractor.resolveTextDate("अक्टूबर की 13 तारीख तक", dec21),
+        )
+        assertEquals(
+            LocalDate.of(2027, 10, 13),
+            EntityExtractor.resolveTextDate("अक्टूबर तेरह तारीख तक", dec21),
+        )
+        assertEquals(
+            LocalDate.of(2027, 10, 13),
+            EntityExtractor.resolveTextDate("अक्टूबर १३ तारीख तक", dec21),
+        )
+        assertEquals(
+            LocalDate.of(2027, 10, 13),
+            EntityExtractor.resolveTextDate("अक्टूबर 13 तारीख 2027 तक", dec21),
+        )
+        assertEquals(
+            LocalDate.of(2027, 10, 31),
+            EntityExtractor.resolveTextDate("अक्टूबर 2027 तक", dec21),
+        )
+        assertFalse(EntityExtractor.hasVagueMonthWithoutDay("अक्टूबर 13 तारीख तक"))
+    }
 }
 

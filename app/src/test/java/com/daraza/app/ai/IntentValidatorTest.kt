@@ -489,6 +489,14 @@ class IntentValidatorTest {
         ) as Understanding.Propose).action
         assertEquals("यह कर्ज़ बनाएँ?", forcedProp.card.title)
         assertTrue(forcedProp.card.rows.any { it.label == "कर्ज़ का प्रकार" && it.value == "नियत अवधि" })
+
+        // Hindi month-before-day ("अक्टूबर 13 तारीख तक") overrides model's month-only "2027-10" (never turns into 31 Oct 2027).
+        val oct13Query = (validator.validate(
+            parse("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Rahul Sharma","month":"2027-10"}}"""),
+            "मुझे Rahul Sharma से कितना ब्याज मिलेगा अगर अक्टूबर 13 तारीख तक",
+            forceHindi = true,
+        ) as Understanding.Query).query as LedgerQuery.Interest
+        assertEquals(java.time.LocalDate.of(2027, 10, 13), oct13Query.asOfDate)
     }
 
     @Test fun `repayment statement misclassified as monthly summary with isi mahine asks date then remaining vs full basis`() = runTest {
