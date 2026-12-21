@@ -144,7 +144,14 @@ Java_com_daraza_app_ai_local_NativeLlama_nativeInit(JNIEnv *, jobject) {
 extern "C" JNIEXPORT jint JNICALL
 Java_com_daraza_app_ai_local_NativeLlama_nativeLoad(JNIEnv * env, jobject, jstring path, jint contextSize, jint threads) {
     std::lock_guard lock(g_mutex);
-    if (g_model || g_context) return 2;
+    if (g_context) {
+        llama_free(g_context);
+        g_context = nullptr;
+    }
+    if (g_model) {
+        llama_model_free(g_model);
+        g_model = nullptr;
+    }
     const char * raw = env->GetStringUTFChars(path, nullptr);
     llama_model_params model_params = llama_model_default_params();
     g_model = llama_model_load_from_file(raw, model_params);

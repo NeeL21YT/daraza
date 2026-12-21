@@ -111,7 +111,7 @@ class LocalConversationProvider(private val engine: LocalInferenceEngine) : Conv
                 val role = if (message.role == ChatRole.USER) "User" else "Assistant"
                 "$role: ${message.text}"
             }
-            return "Recent turns:\n$prior\n\nLatest User message (use recent turns ONLY if this latest message omits who or refers to 'he/she/uska'):\n${latest.text}"
+            return "Recent turns:\n$prior\n\nLatest User message (keep prior topic/date for follow-ups; if it says 'all', 'all borrowers', 'all lenders', or 'everyone', set borrower_name:null; questions stay GET_* queries, never RECORD_REPAYMENT/CREATE_LOAN):\n${latest.text}"
         }
 
         internal fun needsPriorContext(latestText: String): Boolean {

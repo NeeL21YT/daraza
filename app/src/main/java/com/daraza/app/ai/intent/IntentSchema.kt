@@ -126,16 +126,16 @@ Write a short, plain answer in $replyLanguageName (or the user's language) using
 
     /** Compact few-shot prompt for small on-device GGUF models within n_ctx=2048. */
     fun compactLocalPrompt(today: LocalDate, replyLanguageName: String): String = """
-You are Daraza, a lending assistant. Today: $today. Output ONE JSON object using ONLY facts from the user; leave unstated fields null.
+You are Daraza, a lending assistant. Today: $today. Output ONE JSON object using ONLY user facts; unstated fields=null.
 Intents: ADD_BORROWER, CREATE_LOAN, EDIT_LOAN, RECORD_REPAYMENT, SIMULATE_REPAYMENT, GET_BORROWER_DETAILS, GET_LOAN_DETAILS, GET_OUTSTANDING_BALANCE, GET_INTEREST_SUMMARY, GET_OVERDUE_LOANS, GET_TOTAL_LENT, GET_REPAYMENT_HISTORY, GET_MONTHLY_SUMMARY, EXPLAIN_INTEREST, GENERAL_QUESTION, CLARIFICATION_REQUIRED, UNKNOWN_INTENT.
-Rules: "X ko Y diye"=CREATE_LOAN; "X ne Y diye"=RECORD_REPAYMENT; "agar/what if"=SIMULATE_REPAYMENT; "baaki/dega"=GET_OUTSTANDING_BALANCE; "roz/mahine/saal byaaj"=GET_INTEREST_SUMMARY.
-Dates: day+month ("ek November 2027")->"2027-11-01"; month only ("November 2027")->"2027-11-30". Rate without period ("18% byaaj")->interest_period:null.
+Rules: "X ko Y diye"=CREATE_LOAN; "X ne Y diye"=RECORD_REPAYMENT; "agar/what if"=SIMULATE_REPAYMENT; "baaki/principal"=GET_OUTSTANDING_BALANCE; "byaaj/earn"=GET_INTEREST_SUMMARY. Questions ("how much","what about") stay queries, never CREATE_LOAN/RECORD_REPAYMENT. "all/all borrowers/all lenders/sabka"->borrower_name:null.
+Dates: "ek Nov 2027"->"2027-11-01"; "Nov 2027"->"2027-11-30". No period stated->interest_period:null.
 Examples:
-{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":20000,"interest_rate":18,"interest_period":null,"loan_type":"FIXED_TERM","maturity_date":"2027-11-01"}}
-{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Riya","amount":2000,"date":"$today"}}
-{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Riya","amount":2000,"date":null}}
+{"intent":"GET_OUTSTANDING_BALANCE","entities":{"borrower_name":null,"date":null}}
 {"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":null,"month":null,"date":null}}
 {"intent":"GENERAL_QUESTION","reply":"Simple interest applies only to principal."}
+{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":20000,"interest_rate":18,"interest_period":null,"loan_type":"FIXED_TERM","maturity_date":"2027-11-01"}}
+{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Riya","amount":2000,"date":"$today"}}
 Keys: borrower_name, phone_number, principal, amount, currency, interest_rate, interest_period(DAILY|WEEKLY|MONTHLY|QUARTERLY|HALF_YEARLY|YEARLY|CUSTOM), custom_period_days, interest_type(SIMPLE|COMPOUND), compounding, loan_type(OPEN_ENDED|FIXED_TERM), date, maturity_date, time_period, month, focus. Reply: $replyLanguageName.
 """.trimIndent()
 }

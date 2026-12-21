@@ -2,6 +2,7 @@ package com.daraza.app.ai
 
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import com.daraza.app.DarazaApplication
 import com.daraza.app.ai.intent.IntentParser
 import com.daraza.app.ai.intent.IntentSchema
 import com.daraza.app.ai.intent.ParseOutcome
@@ -38,6 +39,8 @@ class LocalModelEvalTest {
         val wanted = args.getString("models")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         assumeTrue("pass -e models <ids> to run the recorder", wanted.isNotEmpty())
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val appEngine = (ctx.applicationContext as? DarazaApplication)?.container?.localInferenceEngine
+        runBlocking { appEngine?.unload() }
         val manager = LocalModelManager(ctx)
         // The recorder measures model quality, not this device's RAM gate, so it declares an 8 GB device.
         val engine = LocalInferenceEngine(ctx, capabilityOverride = { DeviceAiCapability(8192, false, true, 4) })

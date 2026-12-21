@@ -89,6 +89,10 @@ object EvalCorpus {
         Case("interest per day", ideal = json("GET_INTEREST_SUMMARY"), check = { it.has("Per day") }),
         Case("rahul?", before = listOf(u to "how much does amit owe me", b to "Amit Roy owes you ₹2,000."), ideal = json("GET_OUTSTANDING_BALANCE", "Rahul"), check = { it.says("Rahul") }),
         Case("what about priya", before = listOf(u to "how much does amit owe me", b to "Amit Roy owes you ₹2,000."), ideal = json("GET_OUTSTANDING_BALANCE", "Priya"), check = { it.says("Priya") }),
+        Case("what about all", before = asked, ideal = json("GET_INTEREST_SUMMARY"), check = { it.has("Per day") && !it.says(" from ") }),
+        Case("what about from all borrowers", before = asked + listOf(u to "what about all", b to "Your open loans earn about ₹25.00 per day."), ideal = json("GET_INTEREST_SUMMARY"), check = { it.has("Per day") && !it.says(" from ") }),
+        Case("how much principal amount will I get from Laxmi", ideal = json("GET_OUTSTANDING_BALANCE", "Laxmi"), check = { it.says("Laxmi") }),
+        Case("how much will I get in total from all lenders", ideal = json("GET_OUTSTANDING_BALANCE"), check = { !it.says(" from Laxmi") && it.lines.isNotEmpty() }),
     )
 
 }

@@ -73,7 +73,7 @@ class AssistantEngine(
         val canFallback = parsed is Step.Malformed ||
             (parsed is Step.Failed && parsed.error == AiError.InvalidResponse)
         if (canFallback) {
-            return KeywordIntent.interpret(latest, prior)
+            return KeywordIntent.interpret(latest, prior, priorConversation)
                 ?.let { resolve(it, latest, prior, priorConversation, pendingProposal) }
                 ?: EngineResult.Failed(AiError.InvalidResponse)
         }
@@ -89,12 +89,17 @@ class AssistantEngine(
                     val unsupportedAction = interpretation.intent.changesData && !KeywordIntent.looksLikeAction(latest)
                     val vague = interpretation.intent == IntentType.GENERAL_QUESTION || interpretation.intent == IntentType.CLARIFICATION_REQUIRED
                     if (interpretation.intent == IntentType.UNKNOWN_INTENT || unsupportedWhatIf || unsupportedAction) {
-                        KeywordIntent.interpret(latest, prior)?.let { interpretation = it }
+                        val replacement = KeywordIntent.interpret(latest, prior, priorConversation)
+                        if (replacement != null) {
+                            interpretation = replacement
+                        } else if (unsupportedAction && KeywordIntent.looksLikeQuestion(latest)) {
+                            interpretation = Interpretation(IntentType.CLARIFICATION_REQUIRED)
+                        }
                     } else if (vague || (settings.current().chatProvider == ChatProvider.LOCAL && interpretation.intent.isQuery)) {
                         // A small on-device model often answers "general question" or picks a neighbouring intent with full
                         // confidence. When the user's own words clearly name a different read-only question, the words win.
                         // Gemini is trusted over keywords unless it gave up.
-                        KeywordIntent.interpret(latest, prior)?.let { k ->
+                        KeywordIntent.interpret(latest, prior, priorConversation)?.let { k ->
                             if (k.intent != interpretation.intent) {
                                 interpretation = k.copy(entities = interpretation.entities.copy(focus = k.entities.focus))
                             }
@@ -102,7 +107,7 @@ class AssistantEngine(
                     }
                     // Right intent but a missing detail the words state clearly ("who owes me the most", "how many borrowers").
                     if (interpretation.intent.isQuery && interpretation.entities.focus == null) {
-                        KeywordIntent.interpret(latest, prior)?.takeIf { it.intent == interpretation.intent }?.entities?.focus
+                        KeywordIntent.interpret(latest, prior, priorConversation)?.takeIf { it.intent == interpretation.intent }?.entities?.focus
                             ?.let { f -> interpretation = interpretation.copy(entities = interpretation.entities.copy(focus = f)) }
                     }
                 }

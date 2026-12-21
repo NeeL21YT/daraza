@@ -84,12 +84,14 @@ class LocalInferenceEngine(
     private val _state = MutableStateFlow<LocalInferenceState>(LocalInferenceState.Uninitialized)
     val state: StateFlow<LocalInferenceState> = _state.asStateFlow()
     private val loadMutex = Mutex()
+    @Volatile private var startupRestoreCancelled = false
     private var loaded: LocalModelProfile? = null
     private var loadedFile: File? = null
     private var initialized = false
 
     suspend fun load(profile: LocalModelProfile, file: File): Result<Unit> = loadMutex.withLock {
-        loadLocked(profile, file)
+        startupRestoreCancelled = true
+        nativeMutex.withLock { loadLocked(profile, file) }
     }
 
     /**
@@ -100,6 +102,7 @@ class LocalInferenceEngine(
         manager: LocalModelManager,
         settings: AiProviderSettings,
     ): Result<LocalModelProfile?> = loadMutex.withLock {
+        if (startupRestoreCancelled) return@withLock Result.success(null)
         val currentState = _state.value
         if (currentState is LocalInferenceState.Ready) return@withLock Result.success(currentState.model)
         if (currentState is LocalInferenceState.Generating) return@withLock Result.success(loaded)
@@ -108,7 +111,7 @@ class LocalInferenceEngine(
             manager.installedFile(profile) != null
         } ?: return@withLock Result.success(null)
         val file = manager.installedFile(candidate) ?: return@withLock Result.success(null)
-        loadLocked(candidate, file).map { candidate }.also { res ->
+        nativeMutex.withLock { loadLocked(candidate, file) }.map { candidate }.also { res ->
             if (res.isSuccess && (cfg.activeLocalModelId != candidate.id || cfg.localModelAutoLoadDisabled)) {
                 settings.setActiveLocalModelId(candidate.id, disableAutoLoad = false)
             }
@@ -166,14 +169,17 @@ class LocalInferenceEngine(
     fun cancel() { NativeLlama.nativeCancel() }
 
     suspend fun unload() = loadMutex.withLock {
-        withContext(Dispatchers.Default) {
-            if (loaded != null) {
-                _state.value = LocalInferenceState.Unloading
-                NativeLlama.nativeUnload()
-                loaded = null
-                loadedFile = null
+        startupRestoreCancelled = true
+        nativeMutex.withLock {
+            withContext(Dispatchers.Default) {
+                if (loaded != null) {
+                    _state.value = LocalInferenceState.Unloading
+                    NativeLlama.nativeUnload()
+                    loaded = null
+                    loadedFile = null
+                }
+                _state.value = LocalInferenceState.Uninitialized
             }
-            _state.value = LocalInferenceState.Uninitialized
         }
     }
 
@@ -207,6 +213,7 @@ class LocalInferenceEngine(
     private fun threadCount(): Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
     companion object {
         private const val CONTEXT_TOKENS = 2048
+        private val nativeMutex = Mutex()
 
         /** Evaluates whether [profile] can safely load on a device with [capability]. */
         fun evaluateCapability(profile: LocalModelProfile, capability: DeviceAiCapability): LocalInferenceCapability {

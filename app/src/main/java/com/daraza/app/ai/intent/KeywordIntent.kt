@@ -24,8 +24,10 @@ object KeywordIntent {
     private val BORROWER_COUNT_HINDI = listOf("कितने उधारकर्ता", "कितने लोग")
     private val HISTORY = re("""\b(repayment\s+history|payment\s+history|repaid|paid\s+back|payments?|bhugtan|wapas|vapas|lautaya|returned)\b""")
     private val HISTORY_HINDI = listOf("भुगतान", "चुकाया")
-    private val OUTSTANDING = re("""\b(owe|owes|owed|outstanding|balance|pending|baaki|baki|bakaya|dena|dega|degi|due|bahar)\b""")
-    private val OUTSTANDING_HINDI = listOf("बकाया", "बाकी", "देना", "कितना")
+    private val OUTSTANDING = re(
+        """\b(owe|owes|owed|outstanding|balance|pending|principal(?:\s+amount)?|will\s+i\s+(?:get|receive)|get\s+from|receive\s+from|baaki|baki|bakaya|dena|dega|degi|lena(?:\s+hai)?|milega|milna|due|bahar)\b""",
+    )
+    private val OUTSTANDING_HINDI = listOf("बकाया", "बाकी", "देना", "कितना", "मूलधन", "मिलना है", "लेना है")
 
     private val FOLLOW_UP = re("""^(what about|how about|and|aur|or|then|uska|iska|unka|unki|uski)\b""")
     private val NAME_QUESTION = re("""^\S+(\s+\S+)?\s*\?$""")
@@ -44,6 +46,9 @@ object KeywordIntent {
 
     private val ACTION_VERB = re("""\b(add|create|new\s+(loan|borrower)|edit|change|update|set|record|register|jodo|jodna|badlo|badal|kar\s*do|kardo|banao)\b""")
     private val ACTION_HINDI = listOf("जोड़ो", "जोड़ें", "बदलो", "बदल दो", "कर दो", "बनाओ", "दर्ज")
+    private val QUESTION_STARTER = re("""^(?:how|what|when|who|which|where|kitna|kitne|kitni|kab|kaun|kya)\b|\?$""")
+
+    fun looksLikeQuestion(text: String): Boolean = QUESTION_STARTER.containsMatchIn(text.trim())
 
     /**
      * True when the user's own words ask for an action: an amount, a what-if, or an action verb. A plain question
@@ -53,16 +58,19 @@ object KeywordIntent {
         mentionsWhatIfOrAmount(text) || ACTION_VERB.containsMatchIn(text) || ACTION_HINDI.any { text.contains(it) }
 
     /**
-     * Understands [text]; a short follow-up ("what about Amit", "per year?") that matches nothing by itself inherits the
-     * question asked just before it ([priorText]).
+     * Understands [text]; a short follow-up ("what about Amit", "what about all borrowers", "per year?") inherits the topic
+     * from [priorText] or earlier turns in [priorConversation].
      */
-    fun interpret(text: String, priorText: String): Interpretation? {
+    fun interpret(text: String, priorText: String, priorConversation: List<String> = emptyList()): Interpretation? {
         interpret(text)?.let { return it }
         val t = text.trim()
-        if (t.isEmpty() || priorText.isBlank() || t.split(Regex("\\s+")).size > 6) return null
-        // "Rahul?" right after a question: the same question for someone else.
+        if (t.isEmpty() || t.split(Regex("\\s+")).size > 7) return null
+        val hasPrior = priorText.isNotBlank() || priorConversation.any { it.isNotBlank() }
+        if (!hasPrior) return null
+        // "Rahul?" or "what about all borrowers?" right after a question: same question with updated scope.
         val followUp = FOLLOW_UP.containsMatchIn(t) || UNIT_WORD.containsMatchIn(t) || UNIT_HINDI.any { t.contains(it) } || NAME_QUESTION.containsMatchIn(t)
-        return if (followUp) interpret(priorText) else null
+        if (!followUp) return null
+        return interpret(priorText) ?: priorConversation.firstNotNullOfOrNull { turn -> interpret(turn) }
     }
 
     private val DEFINITIONAL_QUESTION = re(

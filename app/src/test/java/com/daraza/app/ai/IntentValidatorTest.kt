@@ -783,4 +783,44 @@ class IntentValidatorTest {
         assertEquals(LoanType.FIXED_TERM, created.loanType)
         assertEquals("2027-08-01", created.maturityDate)
     }
+
+    @Test fun `principal balance question after an 18 percent rate clarification never restarts loan creation`() = runTest {
+        ledger.borrower("b-lx", "Laxmi")
+        ledger.loan("l-lx", "b-lx", 5_000, lending = "2026-12-01", rate = "6")
+        val res = validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":20000,"interest_rate":18}}"""),
+            userText = "how much principal amount will I get from Laxmi",
+            priorUserText = "Is that 18% per month, per year, per week or per day?",
+            priorConversation = listOf("Is that 18% per month, per year, per week or per day?", "Maine Riya ko 20000 udhar 18% byaaj per"),
+        ) as Understanding.Query
+        val q = res.query as LedgerQuery.Outstanding
+        assertEquals("b-lx", q.borrowerId)
+    }
+
+    @Test fun `what about all and what about from all borrowers expand scope to all borrowers and keep prior topic`() = runTest {
+        ledger.borrower("b-lx", "Laxmi")
+        ledger.loan("l-lx", "b-lx", 5_000, lending = "2026-12-01", rate = "6")
+        val priorAns = "By 30 Jun 2027, you will earn ₹2,090.00 in interest from Laxmi."
+
+        val allRes = validator.validate(
+            parse("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Laxmi","date":"2027-06-30"}}"""),
+            userText = "what about all",
+            priorUserText = "By 30 Jun 2027 how much interest from Laxmi?",
+            priorConversation = listOf(priorAns, "By 30 Jun 2027 how much interest from Laxmi?"),
+        ) as Understanding.Query
+        val q1 = allRes.query as LedgerQuery.Interest
+        assertEquals(null, q1.borrowerId)
+        assertEquals(java.time.LocalDate.of(2027, 6, 30), q1.asOfDate)
+
+        // Multi-hop follow-up misclassified by small model as RECORD_REPAYMENT must keep prior interest topic + June 2027 date for ALL borrowers.
+        val allBorrowersRes = validator.validate(
+            parse("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Laxmi"}}"""),
+            userText = "what about from all borrowers",
+            priorUserText = "what about all",
+            priorConversation = listOf(priorAns, "what about all", priorAns, "By 30 Jun 2027 how much interest from Laxmi?"),
+        ) as Understanding.Query
+        val q2 = allBorrowersRes.query as LedgerQuery.Interest
+        assertEquals(null, q2.borrowerId)
+        assertEquals(java.time.LocalDate.of(2027, 6, 30), q2.asOfDate)
+    }
 }

@@ -507,5 +507,33 @@ class AssistantEngineTest {
         assertEquals("Rekha", loan.borrowerName)
         assertEquals(200_000L, loan.principalPaise)
         assertEquals("2027-08-01", loan.maturityDate)
+
+        // Misclassified CREATE_LOAN from Gemma on a principal balance question must answer Laxmi's balance, not ask about 18% rate.
+        val misclassifiedLocal = ScriptedProvider(
+            text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":20000,"interest_rate":18}}"""),
+        )
+        val localEng = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, misclassifiedLocal)
+        val balAns = localEng.handle(user("how much principal amount will I get from Laxmi")) as EngineResult.Answer
+        assertTrue(balAns.text.contains("Laxmi"))
+        assertTrue(balAns.lines.any { it.label.contains("principal", ignoreCase = true) })
+
+        // Local follow-ups "what about all" and "what about from all borrowers" never ask "How much did Laxmi pay?" and include all borrowers.
+        val localAll = ScriptedProvider(
+            text("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Laxmi"}}"""),
+            text("""{"intent":"GET_INTEREST_SUMMARY","entities":{"borrower_name":"Laxmi"}}"""),
+        )
+        val engAll = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, localAll)
+        val multiHistory = listOf(
+            AiChatMessage(ChatRole.USER, "By 30 Jun 2027 how much interest from Laxmi?"),
+            AiChatMessage(ChatRole.MODEL, "By 30 Jun 2027, you will earn ₹2,090.00 in interest from Laxmi."),
+            AiChatMessage(ChatRole.USER, "what about all"),
+            AiChatMessage(ChatRole.MODEL, "By 30 Jun 2027, you will earn ₹2,090.00 in interest from Laxmi."),
+            AiChatMessage(ChatRole.USER, "what about from all borrowers"),
+        )
+        val allAns = engAll.handle(multiHistory) as EngineResult.Answer
+        assertTrue(allAns.text.contains("30 Jun 2027"))
+        assertFalse(allAns.text.contains("from Laxmi"))
+        assertTrue(allAns.lines.any { it.label.startsWith("Priya Das") })
+        assertTrue(allAns.lines.any { it.label.startsWith("Laxmi") })
     }
 }

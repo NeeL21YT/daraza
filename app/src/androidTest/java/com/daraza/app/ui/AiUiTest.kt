@@ -174,7 +174,16 @@ class AiUiTest : UiTestBase() {
         rule.onNodeWithTag("assistant_input").performTextInput(text)
         // Send is disabled until the typed text has reached the ViewModel; wait for it like a person would.
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("send_button") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
         rule.onNodeWithTag("send_button").performClick()
+        // If IME keyboard animation shifted the bar during the first tap, send_button remains enabled — tap once more.
+        val cleared = runCatching {
+            rule.waitUntil(1_500) { rule.onAllNodes(hasTestTag("send_button") and isEnabled()).fetchSemanticsNodes().isEmpty() }
+            true
+        }.getOrDefault(false)
+        if (!cleared && rule.onAllNodes(hasTestTag("send_button") and isEnabled()).fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNodeWithTag("send_button").performClick()
+        }
     }
 
     private fun loanJson(name: String = "Priya", amount: Int = 5000) =
@@ -455,8 +464,13 @@ class AiUiTest : UiTestBase() {
         LocalModelProfile.entries.forEach { profile ->
             waitForText(profile.title)
             val cap = container.localInferenceEngine.capability(profile)
-            val dl = rule.onNodeWithTag("local_model_download_${profile.id}")
-            if (cap.supported) dl.assertIsEnabled() else dl.assertIsNotEnabled()
+            val actionTag = if (container.localModelManager.installedFile(profile) != null) {
+                "local_model_use_${profile.id}"
+            } else {
+                "local_model_download_${profile.id}"
+            }
+            val actionButton = rule.onNodeWithTag(actionTag).performScrollTo()
+            if (cap.supported) actionButton.assertIsEnabled() else actionButton.assertIsNotEnabled()
         }
         waitForText("Chat provider")
         rule.onNodeWithTag("chat_provider_gemini").performScrollTo().performClick()
