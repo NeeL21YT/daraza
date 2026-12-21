@@ -662,7 +662,10 @@ object EntityExtractor {
 
     // ---- Date patterns & lookup maps
 
-    private val YEAR_IN_TEXT = Regex("""\b20\d{2}\b""")
+    private val YEAR_IN_TEXT = Regex(
+        """(?<!₹)(?<!₹ )\b(?:20[123]\d)\b(?!\s*(?:rupees?|rs\.?|inr|%|/-|रुपये|रुपए))""",
+        RegexOption.IGNORE_CASE,
+    )
     private val MONTH_WITHOUT_YEAR_IN_TEXT = Regex(
         """\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|(?<![\p{L}\p{M}])(जनवरी|फ़रवरी|फरवरी|मार्च|अप्रैल|अप्रेल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|अक्टूबर|अक्तूबर|ऑक्टूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर)(?![\p{L}\p{M}])""",
         RegexOption.IGNORE_CASE,

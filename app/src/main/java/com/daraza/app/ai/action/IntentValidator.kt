@@ -66,6 +66,7 @@ class IntentValidator(
     private val isHindi: suspend () -> Boolean = { false },
 ) {
     private val resolver = EntityResolver(ledger)
+    private val context = ContextManager(ledger, resolver)
 
     suspend fun validate(
         interpretation: Interpretation,
@@ -77,45 +78,34 @@ class IntentValidator(
     ): Understanding {
         val hi = isHindi()
         // A model (especially a small local one) may copy a name from its own examples. A name nobody said is never trusted.
-        val i = if (fromChoice) interpretation else dropInventedName(interpretation, userText, priorConversation.ifEmpty { listOf(priorUserText) })
+        val (i, ctx) = context.buildContext(interpretation, userText, priorUserText, priorConversation, fromChoice)
         val e = i.entities
         if ("currency" in e.invalidFields) {
             return Understanding.Reject(AiStrings.tr(hi, "Daraza keeps records in Indian rupees (₹) only.", "Daraza केवल भारतीय रुपये (₹) में हिसाब रखता है।"))
         }
-        val activeUserText = if (fromChoice) "" else userText
-        val activePriorUserText = if (fromChoice) "" else priorUserText
-        val recentTurns = if (fromChoice) emptyList() else priorConversation.ifEmpty { listOfNotNull(priorUserText.takeIf { it.isNotBlank() }) }
+        val activeUserText = ctx.activeUserText
+        val activePriorUserText = ctx.activePriorUserText
+        val recentTurns = ctx.recentTurns
         if (!fromChoice && pendingProposal != null && activeUserText.isNotBlank()) {
-            handlePendingProposalTurn(i, activeUserText, recentTurns, pendingProposal, hi)?.let { return it }
+            when (val outcome = context.handlePendingProposalTurn(i, activeUserText, recentTurns, pendingProposal, hi)) {
+                is PendingTurnOutcome.Resolved -> return outcome.understanding
+                is PendingTurnOutcome.DispatchCreateLoan -> return createLoan(outcome.interpretation, activeUserText, pendingProposal = null, hi = hi)
+                is PendingTurnOutcome.DispatchRecordRepayment -> return recordRepayment(outcome.interpretation, activeUserText, recentTurns, hi)
+                is PendingTurnOutcome.DispatchEditLoan -> return editLoan(outcome.interpretation, activeUserText, hi)
+                null -> Unit
+            }
         }
         val explicitEdit = looksLikeEditRequest(activeUserText) || (i.intent == IntentType.EDIT_LOAN && !looksLikeCreateLoanStatement(activeUserText))
         val explicitAddBorrower = i.intent == IntentType.ADD_BORROWER && !looksLikeCreateLoanStatement(activeUserText)
         if (!fromChoice &&
-            (looksLikeCreateLoanStatement(activeUserText) || isContinuingCreateLoanConversation(activeUserText, recentTurns)) &&
+            (looksLikeCreateLoanStatement(activeUserText) || ContextManager.isContinuingCreateLoanConversation(activeUserText, recentTurns)) &&
             !explicitEdit &&
             !explicitAddBorrower
         ) {
             return createLoanWithContext(i, activeUserText, recentTurns, pendingProposal, hi)
         }
-        val topicPriorUserText = if (fromChoice) {
-            ""
-        } else if (activePriorUserText.isNotBlank() &&
-            (looksLikeInterestQuery(activePriorUserText) || EntityExtractor.looksLikeEarningQuery(activePriorUserText) || looksLikeBalanceQuery(activePriorUserText) || looksLikeLoanDetailsQuery(activePriorUserText) || looksLikeRepaymentHistoryQuery(activePriorUserText) || resolveTextDate(activePriorUserText) != null)
-        ) {
-            activePriorUserText
-        } else {
-            val fallbackTurn = recentTurns.firstOrNull { turn ->
-                !looksLikeCreateLoanClarificationMessage(turn) &&
-                    !looksLikeWhatIfAssistantMessage(turn) &&
-                    !looksLikeRepaymentClarificationMessage(turn) &&
-                    !looksLikeCreateLoanStatement(turn) &&
-                    !looksLikeExplicitRepaymentStatement(turn) &&
-                    !looksLikeHypotheticalRepayment(turn) &&
-                    (looksLikeInterestQuery(turn) || EntityExtractor.looksLikeEarningQuery(turn) || looksLikeBalanceQuery(turn) || looksLikeLoanDetailsQuery(turn) || looksLikeRepaymentHistoryQuery(turn) || resolveTextDate(turn) != null)
-            }.orEmpty()
-            listOf(activePriorUserText, fallbackTurn).filter { it.isNotBlank() }.joinToString(" ")
-        }
-        val effectiveRatePrior = topicPriorUserText.ifBlank { activePriorUserText }
+        val topicPriorUserText = ctx.topicPriorUserText
+        val effectiveRatePrior = ctx.effectiveRatePrior
         val looksLikeQuestionOrFollowUp = QUESTION_START_OR_INTERROGATIVE.containsMatchIn(activeUserText) ||
             FOLLOW_UP_PREFIX_CUE.containsMatchIn(activeUserText.trim()) ||
             hasAllLoansCue(activeUserText) ||
@@ -132,14 +122,14 @@ class IntentValidator(
                 return interestRateQuery(i, unit, activeUserText, effectiveRatePrior, hi)
             }
         }
-        val priorWhatIf = !fromChoice && isContinuingWhatIfConversation(activeUserText, recentTurns)
+        val priorWhatIf = !fromChoice && ContextManager.isContinuingWhatIfConversation(activeUserText, recentTurns)
         if (!fromChoice &&
             (i.intent == IntentType.SIMULATE_REPAYMENT || looksLikeHypotheticalRepayment(activeUserText) || priorWhatIf) &&
             !hasNewLoanCue(activeUserText) && !looksLikeCreateLoanStatement(activeUserText) && !looksLikeEditRequest(activeUserText)
         ) {
             return simulateRepayment(i, activeUserText, recentTurns, hi)
         }
-        val continuingRepayment = !fromChoice && isContinuingRepaymentConversation(activeUserText, recentTurns)
+        val continuingRepayment = !fromChoice && ContextManager.isContinuingRepaymentConversation(activeUserText, recentTurns)
         if (!fromChoice &&
             (looksLikeExplicitRepaymentStatement(activeUserText) || continuingRepayment) &&
             !hasNewLoanCue(activeUserText) && !looksLikeCreateLoanStatement(activeUserText) && !looksLikeEditRequest(activeUserText) &&
@@ -147,8 +137,8 @@ class IntentValidator(
         ) {
             return recordRepayment(i, activeUserText, recentTurns, hi)
         }
-        val followUp = !fromChoice && (looksLikeFollowUpQuery(activeUserText, activePriorUserText) || looksLikeSingleBorrowerCorrection(i, activeUserText, activePriorUserText))
-        val carriedInterest = followUp && looksLikeInterestQuery(topicPriorUserText) && !looksLikeNonInterestSwitch(activeUserText)
+        val followUp = ctx.followUp
+        val carriedInterest = ctx.carriedInterest
         if (!fromChoice && (i.intent == IntentType.CLARIFICATION_REQUIRED || i.intent == IntentType.UNKNOWN_INTENT || i.intent == IntentType.GENERAL_QUESTION) && followUp) {
             val asOf = resolveQueryAsOfDate(i, activeUserText, topicPriorUserText)
             if (carriedInterest || looksLikeInterestQuery(activeUserText)) {
@@ -168,7 +158,7 @@ class IntentValidator(
             IntentType.CREATE_LOAN -> if (!fromChoice &&
                 activeUserText.isNotBlank() &&
                 !looksLikeCreateLoanStatement(activeUserText) &&
-                !isContinuingCreateLoanConversation(activeUserText, recentTurns) &&
+                !ContextManager.isContinuingCreateLoanConversation(activeUserText, recentTurns) &&
                 !looksLikeEditRequest(activeUserText) &&
                 QUESTION_START_OR_INTERROGATIVE.containsMatchIn(activeUserText) &&
                 (looksLikeBalanceQuery(activeUserText) || looksLikeInterestQuery(activeUserText) || looksLikeLoanDetailsQuery(activeUserText))
@@ -182,7 +172,7 @@ class IntentValidator(
             IntentType.RECORD_REPAYMENT -> if (!fromChoice &&
                 activeUserText.isNotBlank() &&
                 !looksLikeExplicitRepaymentStatement(activeUserText) &&
-                !isContinuingRepaymentConversation(activeUserText, recentTurns) &&
+                !ContextManager.isContinuingRepaymentConversation(activeUserText, recentTurns) &&
                 (QUESTION_START_OR_INTERROGATIVE.containsMatchIn(activeUserText) || FOLLOW_UP_PREFIX_CUE.containsMatchIn(activeUserText.trim()) || hasAllLoansCue(activeUserText) || looksLikePortfolioQuery(activeUserText))
             ) {
                 when {
@@ -287,98 +277,19 @@ class IntentValidator(
         }
     }
 
-    /**
-     * Removes a borrower name the model made up. Kept ONLY when the user named them (including cross-script variants of an
-     * active borrower mentioned in [userText]), OR when this turn is a genuine follow-up/continuation to [conversation]
-     * that does not introduce a different person. Never rescues stale names into standalone messages.
-     */
-    private suspend fun dropInventedName(i: Interpretation, userText: String, conversation: List<String>): Interpretation {
-        val name = i.entities.borrowerName?.trim()?.takeIf { it.isNotEmpty() } ?: return i
-        if (i.resolvedBorrowerId != null || userText.isBlank()) return i
-        if (EntityResolver.nameAppearsIn(userText, name)) return i
-        val inLedgerForUserText = ledger.portfolio().borrowers.any { b ->
-            !b.borrower.isArchived &&
-                NameMatcher.mentionsBorrower(userText, b.borrower.name) &&
-                (NameMatcher.normalize(b.borrower.name) == NameMatcher.normalize(name) || NameMatcher.mentionsBorrower(name, b.borrower.name))
-        }
-        if (inLedgerForUserText) return i
-        if (looksLikePortfolioQuery(userText) || hasAllLoansCue(userText)) {
-            return i.copy(entities = i.entities.copy(borrowerName = null))
-        }
-        val explicitOther = hasExplicitOtherPersonInText(i.intent, userText)
-        if (explicitOther) {
-            return i.copy(entities = i.entities.copy(borrowerName = null))
-        }
-        val hasPriorTurns = conversation.any { it.isNotBlank() }
-        if (!hasPriorTurns) {
-            val inLedger = ledger.portfolio().borrowers.any { b ->
-                !b.borrower.isArchived &&
-                    (NameMatcher.normalize(b.borrower.name) == NameMatcher.normalize(name) || NameMatcher.mentionsBorrower(name, b.borrower.name))
-            }
-            return if (inLedger) i else i.copy(entities = i.entities.copy(borrowerName = null))
-        }
-        if (shouldCarryBorrowerFromConversation(i, userText, conversation) &&
-            conversation.any { it.isNotBlank() && EntityResolver.nameAppearsIn(it, name) }
-        ) {
-            return i
-        }
-        return i.copy(entities = i.entities.copy(borrowerName = null))
-    }
-
-    private suspend fun hasExplicitOtherPersonInText(intent: IntentType, userText: String): Boolean {
-        val explicitExisting = recoverExplicitBorrower(Interpretation(intent), userText)
-        if (explicitExisting.resolvedBorrowerId != null || explicitExisting.entities.borrowerName != null) return true
-        return extractBorrowerNameFromLoanText(userText) != null || extractSubjectNameFromStatement(userText) != null
-    }
-
-    private suspend fun shouldCarryBorrowerFromConversation(
-        i: Interpretation,
-        userText: String,
-        conversation: List<String>,
-    ): Boolean {
-        if (conversation.none { it.isNotBlank() }) return false
-        if (looksLikePortfolioQuery(userText) || hasAllLoansCue(userText)) return false
-        if (hasExplicitOtherPersonInText(i.intent, userText)) return false
-        val trimmed = userText.trim()
-        val words = trimmed.split(Regex("\\s+"))
-        if (FOLLOW_UP_PREFIX_CUE.containsMatchIn(trimmed)) return true
-        if (PERSON_PRONOUN.containsMatchIn(userText) || PERSON_PRONOUN_HINDI.any { userText.contains(it) }) return true
-        if (looksLikeHypotheticalRepayment(userText)) return true
-        if (words.size <= 6) return true
-        val prev = conversation.firstOrNull { it.isNotBlank() } ?: return false
-        val activeClarification = looksLikeCreateLoanClarificationMessage(prev) ||
-            looksLikeRepaymentClarificationMessage(prev) ||
-            looksLikeWhatIfAssistantMessage(prev)
-        return activeClarification && !looksLikeCreateLoanStatement(userText) && !looksLikeExplicitRepaymentStatement(userText)
-    }
-
     /** "Per day / per month / per year" asked about interest earned, in English, Hinglish or Hindi. Null when it is not that question. */
     private fun interestRateUnit(text: String, priorText: String): InterestUnit? {
         // "what is the interest RATE per month" asks for the rate itself, not for the earnings.
         if (EntityExtractor.mentionsRateWord(text)) return null
-        val unit = EntityExtractor.rateUnitIn(text) ?: return carriedRateUnit(text, priorText)
+        val unit = EntityExtractor.rateUnitIn(text) ?: return context.carriedRateUnit(text, priorText)
         val interestish = looksLikeInterestQuery(text) || EntityExtractor.looksLikeEarningQuery(text)
         val shortFollowUp = priorText.isNotBlank() && text.trim().split(Regex("\\s+")).size <= 8 &&
             (looksLikeInterestQuery(priorText) || EntityExtractor.looksLikeEarningQuery(priorText))
         return unit.takeIf { interestish || shortFollowUp }
     }
 
-    /**
-     * "what about Rahul" / "and Amit?" / "aur Rahul?" right after a per-day (or month, year) interest question means the same
-     * question for someone else. Without this a small model reads it as a what-if repayment.
-     */
-    private fun carriedRateUnit(text: String, priorText: String): InterestUnit? {
-        if (text.isBlank() || priorText.isBlank()) return null
-        if (looksLikeHypotheticalRepayment(text) || looksLikeExplicitRepaymentStatement(text) || hasNewLoanCue(text)) return null
-        if (looksLikeNonInterestSwitch(text) || looksLikeBalanceQuery(text) || looksLikeLoanDetailsQuery(text) || looksLikeRepaymentHistoryQuery(text)) return null
-        val priorUnit = EntityExtractor.rateUnitIn(priorText) ?: return null
-        if (!(looksLikeInterestQuery(priorText) || EntityExtractor.looksLikeEarningQuery(priorText))) return null
-        val words = text.trim().split(Regex("\\s+")).size
-        return priorUnit.takeIf { words <= 6 && (FOLLOW_UP_PREFIX_CUE.containsMatchIn(text.trim()) || hasAllLoansCue(text)) }
-    }
-
     private suspend fun interestRateQuery(i: Interpretation, unit: InterestUnit, userText: String, priorUserText: String, hi: Boolean): Understanding {
-        val carry = looksLikeFollowUpQuery(userText, priorUserText) ||
+        val carry = context.looksLikeFollowUpQuery(userText, priorUserText) ||
             (userText.trim().split(Regex("\\s+")).size <= 8 && !hasAllLoansCue(userText) && !looksLikePortfolioQuery(userText))
         return when (val target = resolveQueryScope(i, userText, priorUserText, allowCarryover = carry)) {
             is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.InterestRate(unit, null, target.borrowerIds))
@@ -388,7 +299,7 @@ class IntentValidator(
     }
 
     private suspend fun interestSummaryQuery(i: Interpretation, userText: String, priorUserText: String, hi: Boolean): Understanding {
-        val followUp = looksLikeFollowUpQuery(userText, priorUserText) || looksLikeSingleBorrowerCorrection(i, userText, priorUserText)
+        val followUp = context.looksLikeFollowUpQuery(userText, priorUserText) || looksLikeSingleBorrowerCorrection(i, userText, priorUserText)
         val asOf = resolveQueryAsOfDate(i, userText, priorUserText) ?: if (followUp) resolveTextDate(priorUserText) else null
         val period = i.entities.timePeriod ?: TimePeriod.ALL_TIME
         return when (val target = resolveQueryScope(i, userText, priorUserText, allowCarryover = followUp)) {
@@ -399,7 +310,7 @@ class IntentValidator(
     }
 
     private suspend fun outstandingQuery(i: Interpretation, userText: String, priorUserText: String, asOf: LocalDate?, hi: Boolean): Understanding {
-        val followUp = looksLikeFollowUpQuery(userText, priorUserText) || looksLikeSingleBorrowerCorrection(i, userText, priorUserText)
+        val followUp = context.looksLikeFollowUpQuery(userText, priorUserText) || looksLikeSingleBorrowerCorrection(i, userText, priorUserText)
         val resolvedDate = asOf ?: if (followUp) resolveTextDate(priorUserText) else null
         return when (val target = resolveQueryScope(i, userText, priorUserText, allowCarryover = followUp)) {
             is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, resolvedDate, borrowerIds = target.borrowerIds))
@@ -420,11 +331,8 @@ class IntentValidator(
             priorUserText = priorUserText,
             allowCarryover = allowCarryover,
             hasAllLoans = hasAllLoansCue(userText),
-            stripPortfolioCarryover = ::stripPortfolioCarryover,
+            stripPortfolioCarryover = context::stripPortfolioCarryover,
         )
-
-    private suspend fun overrideStaleUnmatchedBorrower(i: Interpretation, userText: String): Interpretation =
-        resolver.overrideStaleUnmatchedBorrower(i, userText)
 
     private suspend fun looksLikeSingleBorrowerCorrection(i: Interpretation, userText: String, priorUserText: String): Boolean =
         resolver.looksLikeSingleBorrowerCorrection(
@@ -436,16 +344,6 @@ class IntentValidator(
 
     private suspend fun recoverExplicitBorrower(i: Interpretation, userText: String): Interpretation =
         resolver.recoverExplicitBorrower(i, userText, hasAllLoansCue(userText))
-
-    /** Clears an inferred borrower name when the user asked an overall/all-loans question without naming anyone or using a pronoun. */
-    private fun stripPortfolioCarryover(i: Interpretation, userText: String): Interpretation {
-        val name = i.entities.borrowerName
-        if ((i.resolvedBorrowerId == null && name.isNullOrBlank()) || userText.isBlank()) return i
-        if (!looksLikePortfolioQuery(userText) && !hasAllLoansCue(userText)) return i
-        if (name != null && NameMatcher.mentionsBorrower(userText, name)) return i
-        if (PERSON_PRONOUN.containsMatchIn(userText) || PERSON_PRONOUN_HINDI.any { userText.contains(it) }) return i
-        return i.copy(entities = i.entities.copy(borrowerName = null), resolvedBorrowerId = null)
-    }
 
     private suspend fun routeBorrowerOrDefault(
         i: Interpretation,
@@ -558,7 +456,7 @@ class IntentValidator(
         pendingProposal: ProposedAction?,
         hi: Boolean,
     ): Understanding {
-        val merged = mergeCreateLoanContext(i, userText, recentTurns)
+        val merged = context.mergeCreateLoanContext(i, userText, recentTurns)
         return createLoan(merged, userText, pendingProposal, hi)
     }
 
@@ -1137,8 +1035,8 @@ class IntentValidator(
         recentTurns: List<String> = emptyList(),
         hi: Boolean = false,
     ): Understanding {
-        val borrowerResolved = resolveContextualBorrower(i, userText, recentTurns)
-        val rawAmount = resolveContextualAmountPaise(borrowerResolved, userText, recentTurns, forWhatIf = false)
+        val borrowerResolved = context.resolveContextualBorrower(i, userText, recentTurns)
+        val rawAmount = context.resolveContextualAmountPaise(borrowerResolved, userText, recentTurns, forWhatIf = false)
         val basis = borrowerResolved.entities.interestBasis ?: parsePrincipalBasisFromText(userText)
         val base = borrowerResolved.copy(
             intent = IntentType.RECORD_REPAYMENT,
@@ -1160,7 +1058,7 @@ class IntentValidator(
                     hasResolvedChoiceDate -> runCatching { LocalDate.parse(i.entities.date) }.getOrNull() ?: today
                     vagueMonth -> null
                     else -> resolveExplicitPastOrTodayDateFromText(userText, recentTurns.firstOrNull().orEmpty())
-                        ?: inheritDateFromRepaymentPrompt(userText, recentTurns)
+                        ?: context.inheritDateFromRepaymentPrompt(userText, recentTurns)
                         ?: i.entities.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                         ?: today
                 }
@@ -1298,9 +1196,9 @@ class IntentValidator(
         recentTurns: List<String>,
         hi: Boolean,
     ): Understanding {
-        val borrowerResolved = resolveContextualBorrower(i, userText, recentTurns)
-        val rawAmount = resolveContextualAmountPaise(borrowerResolved, userText, recentTurns, forWhatIf = true)
-        val resolvedDate = resolveWhatIfReturnDate(borrowerResolved, userText, recentTurns)
+        val borrowerResolved = context.resolveContextualBorrower(i, userText, recentTurns)
+        val rawAmount = context.resolveContextualAmountPaise(borrowerResolved, userText, recentTurns, forWhatIf = true)
+        val resolvedDate = context.resolveWhatIfReturnDate(borrowerResolved, userText, recentTurns)
         val basis = borrowerResolved.entities.interestBasis ?: parsePrincipalBasisFromText(userText)
         val base = borrowerResolved.copy(
             intent = IntentType.SIMULATE_REPAYMENT,
@@ -1464,69 +1362,8 @@ class IntentValidator(
         }
     }
 
-    private suspend fun resolveContextualBorrower(i: Interpretation, userText: String, recentTurns: List<String>): Interpretation {
-        if (hasAllLoansCue(userText) || looksLikePortfolioQuery(userText)) {
-            return i.copy(entities = i.entities.copy(borrowerName = null), resolvedBorrowerId = null)
-        }
-        val explicitCurrent = recoverExplicitBorrower(i.copy(entities = i.entities.copy(borrowerName = null), resolvedBorrowerId = null), userText)
-        if (explicitCurrent.resolvedBorrowerId != null || explicitCurrent.entities.borrowerName != null) {
-            return explicitCurrent.copy(entities = i.entities.copy(borrowerName = explicitCurrent.entities.borrowerName ?: i.entities.borrowerName))
-        }
-        val cleared = overrideStaleUnmatchedBorrower(i, userText)
-        if (cleared.resolvedBorrowerId != null) return cleared
-        val eName = cleared.entities.borrowerName?.trim().takeIf { !it.isNullOrEmpty() }
-        if (eName != null && (userText.isBlank() || NameMatcher.mentionsBorrower(userText, eName))) return cleared
-        for (turn in recentTurns) {
-            if (turn.isBlank()) continue
-            val recovered = recoverExplicitBorrower(Interpretation(i.intent), turn)
-            if (recovered.resolvedBorrowerId != null || recovered.entities.borrowerName != null) {
-                return cleared.copy(
-                    entities = cleared.entities.copy(borrowerName = recovered.entities.borrowerName ?: eName),
-                    resolvedBorrowerId = recovered.resolvedBorrowerId,
-                )
-            }
-        }
-        return cleared
-    }
-
-    private fun resolveContextualAmountPaise(
-        i: Interpretation,
-        userText: String,
-        recentTurns: List<String>,
-        forWhatIf: Boolean,
-    ): Long? {
-        if (userText.isBlank()) return i.entities.amountPaise ?: i.entities.principalPaise
-        extractExplicitRupeesPaise(userText)?.let { return it }
-        val modelAmt = i.entities.amountPaise ?: i.entities.principalPaise
-        if (modelAmt != null && modelAmt > 0 && hasNumericCueForAmount(userText)) {
-            return modelAmt
-        }
-        // Only carry an amount forward from consecutive active clarification turns (never from unrelated loan summaries).
-        for (turn in recentTurns) {
-            val isSameThreadTurn = if (forWhatIf) {
-                looksLikeWhatIfAssistantMessage(turn) || looksLikeHypotheticalRepayment(turn)
-            } else {
-                looksLikeRepaymentClarificationMessage(turn) || looksLikeExplicitRepaymentStatement(turn)
-            }
-            if (!isSameThreadTurn) break
-            extractExplicitRupeesPaise(turn)?.let { return it }
-        }
-        return null
-    }
-
     private fun resolveExplicitPastOrTodayDateFromText(userText: String, priorText: String): LocalDate? =
         EntityExtractor.resolveExplicitPastOrTodayDateFromText(userText, ledger.today, priorText)
-
-    private fun inheritDateFromRepaymentPrompt(userText: String, recentTurns: List<String>): LocalDate? {
-        val basisPicked = parsePrincipalBasisFromText(userText) != null ||
-            userText.trim().split(Regex("\\s+")).size <= 4
-        if (!basisPicked) return null
-        for (turn in recentTurns) {
-            if (!looksLikeRepaymentClarificationMessage(turn)) break
-            EntityExtractor.extractExactDateFromPrompt(turn)?.let { return it }
-        }
-        return null
-    }
 
     private fun buildVagueMonthDateChoices(userText: String, lendingDate: LocalDate, today: LocalDate): List<LocalDate> {
         val lower = userText.lowercase()
@@ -1540,30 +1377,6 @@ class IntentValidator(
         }
         return candidates.distinct().filter { !it.isBefore(lendingDate) && !it.isAfter(today) }.ifEmpty { listOf(today) }
     }
-
-    private fun resolveWhatIfReturnDate(i: Interpretation, userText: String, recentTurns: List<String>): LocalDate? {
-        if (i.intent == IntentType.SIMULATE_REPAYMENT && i.resolvedLoanId != null && i.entities.date != null) {
-            runCatching { LocalDate.parse(i.entities.date) }.getOrNull()?.let { return it }
-        }
-        val priorText = recentTurns.firstOrNull().orEmpty()
-        resolveExplicitReturnDateFromText(userText, priorText)?.let { return it }
-        val modelDate = i.entities.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ?: i.entities.month?.let { runCatching { YearMonth.parse(it).atEndOfMonth() }.getOrNull() }
-        // Ignore blindly copied "$today" defaults from small local prompts unless the user actually spoke a date/today word.
-        if (modelDate != null && modelDate != ledger.today && userTextContainsDateHint(userText)) {
-            return modelDate
-        }
-        if (parsePrincipalBasisFromText(userText) != null) {
-            for (turn in recentTurns) {
-                if (!looksLikeWhatIfAssistantMessage(turn) && !looksLikeHypotheticalRepayment(turn)) break
-                EntityExtractor.extractExactDateFromPrompt(turn)?.let { return it }
-            }
-        }
-        return null
-    }
-
-    private fun resolveExplicitReturnDateFromText(userText: String, priorText: String): LocalDate? =
-        EntityExtractor.resolveExplicitReturnDateFromText(userText, ledger.today, priorText)
 
     // ------------------------------------------------------------------ loan and borrower resolution
 
@@ -1594,252 +1407,6 @@ class IntentValidator(
     /** Prefers the model's own (language-matched) question when it asked about the same missing field; otherwise a local one. */
     private fun ask(i: Interpretation, field: String, fallback: String): Understanding =
         clarifyMissingField(i, field, fallback)
-
-    // ------------------------------------------------------------------ pending proposal & anti-echo smart conditions
-
-    private suspend fun handlePendingProposalTurn(
-        i: Interpretation,
-        userText: String,
-        recentTurns: List<String>,
-        pending: ProposedAction,
-        hi: Boolean,
-    ): Understanding? {
-        val trimmed = userText.trim()
-        if (trimmed.isEmpty()) return null
-        if (hasDifferentExistingBorrower(userText, pending)) return null
-
-        when (pending) {
-            is CreateLoanAction -> {
-                val basePending = pending.toInterpretation().copy(resolvedLoanId = UPDATE_PENDING)
-                val lending = runCatching { LocalDate.parse(pending.lendingDate) }.getOrNull() ?: ledger.today
-                val asksOpenOrFixed = isAskingOpenEndedOrFixed(userText) && !looksLikeExplicitChangeToLoanType(userText)
-                if (asksOpenOrFixed) {
-                    val rateLabel = AiStrings.rateLabel(BigDecimal(pending.rate), pending.ratePeriod, pending.customPeriodDays, hi)
-                    val calcDesc = if (pending.calculationType == InterestCalculationType.COMPOUND) {
-                        AiStrings.tr(hi, "compound", "चक्रवृद्धि")
-                    } else {
-                        AiStrings.tr(hi, "simple", "साधारण")
-                    }
-                    val threeM = lending.plusMonths(3)
-                    val sixM = lending.plusMonths(6)
-                    val oneY = lending.plusYears(1)
-                    if (pending.loanType == LoanType.OPEN_ENDED) {
-                        val choices = listOf(
-                            Choice(
-                                AiStrings.tr(hi, "Keep Open-ended (no fixed due date)", "ओपन-एंडेड ही रखें (कोई तय तिथि नहीं)"),
-                                basePending.copy(entities = basePending.entities.copy(loanType = LoanType.OPEN_ENDED, maturityDate = null)),
-                            ),
-                            Choice(
-                                AiStrings.tr(hi, "Make Fixed-term — 3 months (${DateFormatter.format(threeM, false)})", "निश्चित अवधि — 3 महीने (${DateFormatter.format(threeM, true)})"),
-                                basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = threeM.toString())),
-                            ),
-                            Choice(
-                                AiStrings.tr(hi, "Make Fixed-term — 6 months (${DateFormatter.format(sixM, false)})", "निश्चित अवधि — 6 महीने (${DateFormatter.format(sixM, true)})"),
-                                basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = sixM.toString())),
-                            ),
-                            Choice(
-                                AiStrings.tr(hi, "Make Fixed-term — 1 year (${DateFormatter.format(oneY, false)})", "निश्चित अवधि — 1 साल (${DateFormatter.format(oneY, true)})"),
-                                basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = oneY.toString())),
-                            ),
-                            Choice(
-                                AiStrings.tr(hi, "Make Fixed-term (another due date)", "निश्चित अवधि (कोई अन्य तिथि)"),
-                                basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = null)),
-                            ),
-                        )
-                        return Understanding.Clarify(
-                            AiStrings.tr(
-                                hi,
-                                "This pending loan for ${pending.borrowerName} (${Money.ofPaise(pending.principalPaise).formatInr()} at $rateLabel, $calcDesc) is currently Open-ended (no fixed due date). Would you like to keep it open-ended or switch it to a fixed-term loan?",
-                                "${pending.borrowerName} के लिए यह प्रतीक्षारत लोन (${Money.ofPaise(pending.principalPaise).formatInr()}, $rateLabel, $calcDesc) अभी ओपन-एंडेड है (कोई तय अंतिम तिथि नहीं)। क्या आप इसे ओपन-एंडेड ही रखना चाहते हैं या निश्चित अवधि (फिक्स्ड) वाला बनाना चाहते हैं?",
-                            ),
-                            choices,
-                        )
-                    } else {
-                        val due = pending.maturityDate?.let { DateFormatter.format(LocalDate.parse(it), hi) }.orEmpty()
-                        val choices = listOf(
-                            Choice(
-                                AiStrings.tr(hi, "Keep Fixed-term (due $due)", "निश्चित अवधि ही रखें (अंतिम तिथि $due)"),
-                                basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM)),
-                            ),
-                            Choice(
-                                AiStrings.tr(hi, "Switch to Open-ended (no fixed date)", "ओपन-एंडेड करें (कोई तय तिथि नहीं)"),
-                                basePending.copy(entities = basePending.entities.copy(loanType = LoanType.OPEN_ENDED, maturityDate = null)),
-                            ),
-                            Choice(
-                                AiStrings.tr(hi, "Change due date", "अंतिम तिथि बदलें"),
-                                basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = null)),
-                            ),
-                        )
-                        return Understanding.Clarify(
-                            AiStrings.tr(
-                                hi,
-                                "This pending loan for ${pending.borrowerName} (${Money.ofPaise(pending.principalPaise).formatInr()} at $rateLabel, $calcDesc) is Fixed-term (due on $due). Keep it fixed-term or switch it?",
-                                "${pending.borrowerName} के लिए यह प्रतीक्षारत लोन निश्चित अवधि (फिक्स्ड) वाला है (अंतिम तिथि $due)। इसे ऐसे ही रखें या बदलें?",
-                            ),
-                            choices,
-                        )
-                    }
-                }
-
-                if (isAskingSimpleOrCompound(userText)) {
-                    val isComp = pending.calculationType == InterestCalculationType.COMPOUND
-                    val choices = if (isComp) {
-                        listOf(
-                            Choice(AiStrings.tr(hi, "Keep Compound (${pending.compounding.name.lowercase()})", "चक्रवृद्धि ही रखें"), basePending),
-                            Choice(AiStrings.tr(hi, "Switch to Simple interest", "साधारण ब्याज करें"), basePending.copy(entities = basePending.entities.copy(interestType = InterestCalculationType.SIMPLE, compounding = null))),
-                        )
-                    } else {
-                        listOf(
-                            Choice(AiStrings.tr(hi, "Keep Simple interest", "साधारण ब्याज ही रखें"), basePending),
-                            Choice(AiStrings.tr(hi, "Switch to Compound (monthly)", "चक्रवृद्धि (मासिक) करें"), basePending.copy(entities = basePending.entities.copy(interestType = InterestCalculationType.COMPOUND, compounding = CompoundingFrequency.MONTHLY))),
-                            Choice(AiStrings.tr(hi, "Switch to Compound (yearly)", "चक्रवृद्धि (वार्षिक) करें"), basePending.copy(entities = basePending.entities.copy(interestType = InterestCalculationType.COMPOUND, compounding = CompoundingFrequency.YEARLY))),
-                        )
-                    }
-                    return Understanding.Clarify(
-                        AiStrings.tr(
-                            hi,
-                            if (isComp) "This pending loan for ${pending.borrowerName} uses Compound interest (${pending.compounding.name.lowercase()}). Keep compound or switch to simple?"
-                            else "This pending loan for ${pending.borrowerName} uses Simple interest. Keep simple or switch to compound?",
-                            if (isComp) "${pending.borrowerName} के इस प्रतीक्षारत लोन में चक्रवृद्धि ब्याज लागू है। इसे ऐसे ही रखें या साधारण ब्याज करें?"
-                            else "${pending.borrowerName} के इस प्रतीक्षारत लोन में साधारण ब्याज लागू है। इसे ऐसे ही रखें या चक्रवृद्धि ब्याज करें?",
-                        ),
-                        choices,
-                    )
-                }
-
-                // If user asks future projection on this unconfirmed loan for a new borrower (or explicitly references "this loan"), compute via Stage 2 calculator without saving.
-                val mentionsPendingBorrowerOrThis = NameMatcher.mentionsBorrower(userText, pending.borrowerName) || REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText)
-                val targetDate = resolveTextDate(userText) ?: i.entities.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                if (mentionsPendingBorrowerOrThis &&
-                    (looksLikeInterestQuery(userText) || looksLikeBalanceQuery(userText)) &&
-                    targetDate != null &&
-                    !targetDate.isBefore(lending) &&
-                    !looksLikeCreateLoanStatement(userText)
-                ) {
-                    val money = Money.ofPaise(pending.principalPaise)
-                    val cfg = InterestConfiguration(
-                        id = "preview",
-                        calculationType = pending.calculationType,
-                        rate = BigDecimal(pending.rate),
-                        ratePeriod = pending.ratePeriod,
-                        customPeriodDays = pending.customPeriodDays,
-                        compoundingFrequency = pending.compounding,
-                        effectiveDate = lending,
-                        createdAt = Instant.EPOCH,
-                    )
-                    val tmpLoan = Loan(
-                        id = "preview",
-                        borrowerId = pending.borrowerId ?: "preview",
-                        principal = money,
-                        lendingDate = lending,
-                        loanType = pending.loanType,
-                        maturityDate = pending.maturityDate?.let(LocalDate::parse),
-                        interestConfigurationId = cfg.id,
-                        status = LoanStatus.ACTIVE,
-                        createdAt = Instant.EPOCH,
-                        updatedAt = Instant.EPOCH,
-                    )
-                    val bal = LoanBalanceCalculator.calculate(LoanSnapshot(tmpLoan, listOf(cfg), emptyList()), targetDate).getOrNull()
-                    if (bal != null) {
-                        return Understanding.Reply(
-                            AiStrings.tr(
-                                hi,
-                                "If you confirm this loan for ${pending.borrowerName}, by ${DateFormatter.format(targetDate)} the total owed would be ${bal.totalOutstanding.formatInr()} (${bal.outstandingPrincipal.formatInr()} principal + ${bal.totalInterest.formatInr()} interest). Tap Confirm above when you're ready to save it.",
-                                "यदि आप ${pending.borrowerName} का यह लोन कन्फर्म करते हैं, तो ${DateFormatter.format(targetDate, true)} तक कुल बकाया ${bal.totalOutstanding.formatInr()} होगा (मूलधन ${bal.outstandingPrincipal.formatInr()} + ब्याज ${bal.totalInterest.formatInr()})। सेव करने के लिए ऊपर Confirm दबाएँ।",
-                            ),
-                        )
-                    }
-                }
-
-                // Direct modification to the pending CreateLoanAction (e.g. "make it fixed for 6 months", "due 1 June 2027", "open ended", "compound monthly", "change rate to 4%").
-                val isShortConditionOrEdit = !looksLikeCreateLoanStatement(userText) && (
-                    i.intent == IntentType.EDIT_LOAN ||
-                        REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText) ||
-                        parseLoanTypeFromText(userText) != null ||
-                        parseInterestTypeFromText(userText) != null ||
-                        parseCompoundingFromText(userText) != null ||
-                        extractLoanDueDateFromText(userText, lending) != null ||
-                        (looksLikeEditRequest(userText) && (i.entities.rate != null || i.entities.principalPaise != null || i.entities.amountPaise != null || extractRateFromText(userText) != null || extractExplicitRupeesPaise(userText) != null)) ||
-                        ((i.intent == IntentType.CLARIFICATION_REQUIRED || i.intent == IntentType.UNKNOWN_INTENT || i.intent == IntentType.GENERAL_QUESTION) && looksLikeLoanTermFollowUp(userText, recentTurns))
-                    )
-                if (isShortConditionOrEdit) {
-                    val newMaturity = i.entities.maturityDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                        ?: extractLoanDueDateFromText(userText, lending)
-                    val parsedType = parseLoanTypeFromText(userText) ?: i.entities.loanType
-                    val newType = when {
-                        parsedType == LoanType.OPEN_ENDED && newMaturity == null -> LoanType.OPEN_ENDED
-                        newMaturity != null -> LoanType.FIXED_TERM
-                        parsedType != null -> parsedType
-                        else -> basePending.entities.loanType
-                    }
-                    val finalMaturity = when {
-                        parsedType == LoanType.OPEN_ENDED && newMaturity == null -> null
-                        newMaturity != null -> newMaturity.toString()
-                        parsedType == LoanType.FIXED_TERM && pending.maturityDate == null -> null
-                        else -> basePending.entities.maturityDate
-                    }
-                    val newRatePair = extractRateFromText(userText)
-                    val newCalc = parseInterestTypeFromText(userText) ?: i.entities.interestType ?: basePending.entities.interestType
-                    val newComp = parseCompoundingFromText(userText) ?: i.entities.compounding ?: basePending.entities.compounding
-                    val newPrincipal = i.entities.principalPaise ?: i.entities.amountPaise
-                        ?: if (looksLikeEditRequest(userText) || extractExplicitRupeesPaise(userText) != null && !userTextContainsRateOrDateOnly(userText)) extractExplicitRupeesPaise(userText) else null
-                    val updated = basePending.copy(
-                        entities = basePending.entities.copy(
-                            principalPaise = newPrincipal ?: basePending.entities.principalPaise,
-                            rate = i.entities.rate ?: newRatePair?.first ?: basePending.entities.rate,
-                            ratePeriod = i.entities.ratePeriod ?: newRatePair?.second ?: basePending.entities.ratePeriod,
-                            interestType = newCalc,
-                            compounding = if (newCalc == InterestCalculationType.SIMPLE) null else newComp,
-                            loanType = newType,
-                            maturityDate = finalMaturity,
-                        ),
-                    )
-                    return createLoan(updated, userText, pendingProposal = null, hi = hi)
-                }
-            }
-            is RecordRepaymentAction -> {
-                val basisOverride = i.entities.interestBasis ?: parsePrincipalBasisFromText(userText)
-                val amtOverride = i.entities.amountPaise ?: i.entities.principalPaise
-                val looksLikeModifyPending = basisOverride != null ||
-                    ((i.intent == IntentType.EDIT_LOAN || looksLikeEditRequest(userText) || REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText)) &&
-                        (amtOverride != null || i.entities.date != null || resolveExplicitPastOrTodayDateFromText(userText, "") != null))
-                if (looksLikeModifyPending) {
-                    val updated = pending.toInterpretation().let { base ->
-                        val d = i.entities.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                            ?: extractExplicitDateInReply(userText, recentTurns)
-                        base.copy(
-                            entities = base.entities.copy(
-                                amountPaise = amtOverride ?: base.entities.amountPaise,
-                                date = d?.toString() ?: base.entities.date,
-                                interestBasis = basisOverride ?: base.entities.interestBasis,
-                            ),
-                        )
-                    }
-                    return recordRepayment(updated, userText, recentTurns, hi)
-                }
-            }
-            is EditLoanAction -> {
-                if (i.intent == IntentType.EDIT_LOAN && (i.entities.borrowerName == null || NameMatcher.mentionsBorrower(userText, pending.borrowerName) || REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText))) {
-                    val base = pending.toInterpretation()
-                    val merged = base.copy(
-                        entities = base.entities.copy(
-                            principalPaise = i.entities.principalPaise ?: i.entities.amountPaise ?: base.entities.principalPaise,
-                            rate = i.entities.rate ?: base.entities.rate,
-                            ratePeriod = i.entities.ratePeriod ?: base.entities.ratePeriod,
-                            maturityDate = i.entities.maturityDate ?: base.entities.maturityDate,
-                            loanType = i.entities.loanType ?: base.entities.loanType,
-                        ),
-                    )
-                    return editLoan(merged, userText, hi)
-                }
-            }
-            is AddBorrowerAction -> Unit
-        }
-        return null
-    }
-
-    private suspend fun hasDifferentExistingBorrower(userText: String, pending: ProposedAction): Boolean =
-        resolver.hasDifferentExistingBorrower(userText, pending)
 
     private fun handleGeneralOrUnclear(i: Interpretation, userText: String, clarify: Boolean, hi: Boolean): Understanding {
         val raw = if (clarify) i.clarificationQuestion else i.reply
@@ -1874,14 +1441,14 @@ class IntentValidator(
 
     private fun answerLendingConceptIfRelevant(userText: String, hi: Boolean): String? {
         if (userText.isBlank()) return null
-        if (isAskingOpenEndedOrFixed(userText)) {
+        if (ContextManager.isAskingOpenEndedOrFixed(userText)) {
             return AiStrings.tr(
                 hi,
                 "In Daraza, an Open-ended loan has no fixed due date and continues accruing interest until settled. A Fixed-term loan has a specific repayment due date, after which any unpaid balance is marked overdue.",
                 "Daraza में, ओपन-एंडेड लोन की कोई तय अंतिम तिथि नहीं होती और चुकता होने तक ब्याज जुड़ता रहता है। फिक्स्ड (निश्चित अवधि) लोन की एक तय अंतिम तिथि होती है, जिसके बाद बकाया राशि अवधि-पार मानी जाती है।",
             )
         }
-        if (isAskingSimpleOrCompound(userText)) {
+        if (ContextManager.isAskingSimpleOrCompound(userText)) {
             return AiStrings.tr(
                 hi,
                 "Simple interest applies only on the principal amount. Compound interest periodically adds accrued interest to the balance (monthly, quarterly, or yearly) so future interest accrues on the combined amount.",
@@ -1896,168 +1463,6 @@ class IntentValidator(
             )
         }
         return null
-    }
-
-    private suspend fun mergeCreateLoanContext(
-        i: Interpretation,
-        userText: String,
-        recentTurns: List<String>,
-    ): Interpretation {
-        val e = i.entities
-        var borrowerName = e.borrowerName?.let { stripSpeakerWords(it) }
-        var resolvedBorrowerId = i.resolvedBorrowerId
-        var principalPaise = e.principalPaise ?: e.amountPaise
-        var rate = e.rate
-        var ratePeriod = e.ratePeriod
-        var interestType = e.interestType
-        var compounding = e.compounding
-        var loanType = e.loanType
-        var maturityDate = e.maturityDate
-        var lendingDate = e.date
-        val parsedLending = lendingDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        // If a misclassified query placed a future due date into `date`, treat it as maturityDate rather than lendingDate.
-        if (parsedLending != null && parsedLending.isAfter(ledger.today) && i.intent != IntentType.CREATE_LOAN) {
-            if (maturityDate == null) maturityDate = parsedLending.toString()
-            lendingDate = null
-        }
-        val baseDate = lendingDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ?.takeIf { !it.isAfter(ledger.today) } ?: ledger.today
-        val userTurns = recentTurns.filterNot(::looksLikeCreateLoanClarificationMessage)
-        val hasExplicitDateOrDur = userText.isNotBlank() && (
-            hasExplicitDateOrDurationCue(userText) ||
-                userTurns.any { hasExplicitDateOrDurationCue(it) }
-            )
-        if (userText.isNotBlank() && !hasExplicitDateOrDur) {
-            maturityDate = null
-            // Prevent small local models from inventing FIXED_TERM when neither user text nor prior turns mentioned a due date or "fixed".
-            if (loanType == LoanType.FIXED_TERM &&
-                parseLoanTypeFromText(userText) != LoanType.FIXED_TERM &&
-                userTurns.none { parseLoanTypeFromText(it) == LoanType.FIXED_TERM }
-            ) {
-                loanType = null
-            }
-        }
-
-        if (userText.isNotBlank() && looksLikeCreateLoanStatement(userText)) {
-            // A small model often garbles figures. What the user typed is the source of truth: an amount or rate written
-            // in the message replaces whatever the model returned.
-            if (!userTextContainsRateOrDateOnly(userText)) extractExplicitRupeesPaise(userText)?.let { principalPaise = it }
-            extractRateFromText(userText)?.let { (r, p) ->
-                rate = r
-                if (p != null) ratePeriod = p
-            }
-        }
-        if (userText.isNotBlank()) {
-            if (loanType == null) loanType = parseLoanTypeFromText(userText)
-            val textDue = extractLoanDueDateFromText(userText, baseDate)
-            if (textDue != null) {
-                maturityDate = textDue.toString()
-                loanType = LoanType.FIXED_TERM
-                if (lendingDate == null) {
-                    val pastHit = findAllTextDateHits(userText).firstOrNull { !it.date.isAfter(ledger.today) && it.date != textDue }
-                    if (pastHit != null) lendingDate = pastHit.date.toString()
-                }
-            }
-            if (rate == null || ratePeriod == null) {
-                extractRateFromText(userText)?.let { (r, p) ->
-                    if (rate == null) rate = r
-                    if (ratePeriod == null && p != null) ratePeriod = p
-                }
-                if (ratePeriod == null) ratePeriod = parseRatePeriodOnlyFromText(userText)
-            }
-            if (interestType == null) interestType = parseInterestTypeFromText(userText)
-            if (compounding == null) compounding = parseCompoundingFromText(userText)
-            if (principalPaise == null && !userTextContainsRateOrDateOnly(userText)) {
-                principalPaise = extractExplicitRupeesPaise(userText)
-            }
-            if (userText.isNotBlank() && looksLikeCreateLoanStatement(userText)) {
-                val rec = recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), userText)
-                val explicitName = rec.entities.borrowerName ?: extractBorrowerNameFromLoanText(userText)
-                if (borrowerName == null && resolvedBorrowerId == null) {
-                    borrowerName = explicitName
-                    resolvedBorrowerId = rec.resolvedBorrowerId
-                } else if (borrowerName != null && !EntityResolver.nameAppearsIn(userText, borrowerName) && (explicitName != null || rec.resolvedBorrowerId != null)) {
-                    // User explicitly named someone in this lending sentence while model copied an unrelated name from history.
-                    borrowerName = explicitName
-                    resolvedBorrowerId = rec.resolvedBorrowerId
-                }
-            } else if (borrowerName == null && resolvedBorrowerId == null) {
-                val rec = recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), userText)
-                borrowerName = rec.entities.borrowerName
-                resolvedBorrowerId = rec.resolvedBorrowerId
-                if (borrowerName == null && resolvedBorrowerId == null) {
-                    borrowerName = extractBorrowerNameFromLoanText(userText)
-                }
-            }
-            if (lendingDate != null && maturityDate == lendingDate) {
-                lendingDate = null
-            }
-        }
-
-        if (isContinuingCreateLoanConversation(userText, recentTurns)) {
-            for (turn in recentTurns) {
-                if (turn.isBlank()) continue
-                val isAssistantPrompt = looksLikeCreateLoanClarificationMessage(turn)
-                val isUserLoanTurn = looksLikeCreateLoanStatement(turn) || looksLikeLoanTermFollowUp(turn, emptyList())
-                if (!isAssistantPrompt && !isUserLoanTurn) break
-                if (borrowerName == null && resolvedBorrowerId == null) {
-                    val rec = recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), turn)
-                    borrowerName = rec.entities.borrowerName ?: extractBorrowerNameFromLoanText(turn)
-                    resolvedBorrowerId = rec.resolvedBorrowerId
-                }
-                if (!isAssistantPrompt || !turn.contains("for example", ignoreCase = true)) {
-                    if (principalPaise == null && !userTextContainsRateOrDateOnly(turn)) {
-                        extractExplicitRupeesPaise(turn)?.let { principalPaise = it }
-                    }
-                    if (maturityDate == null && !isAssistantPrompt) {
-                        extractLoanDueDateFromText(turn, baseDate)?.let {
-                            maturityDate = it.toString()
-                            loanType = LoanType.FIXED_TERM
-                        }
-                    }
-                    if (lendingDate == null && !isAssistantPrompt) {
-                        findAllTextDateHits(turn).firstOrNull { !it.date.isAfter(ledger.today) && it.date.toString() != maturityDate }?.let { past ->
-                            lendingDate = past.date.toString()
-                        }
-                    }
-                }
-                if (rate == null || ratePeriod == null) {
-                    extractRateFromText(turn)?.let { (r, p) ->
-                        if (rate == null) rate = r
-                        if (ratePeriod == null && p != null) ratePeriod = p
-                    }
-                    if (ratePeriod == null && !isAssistantPrompt) ratePeriod = parseRatePeriodOnlyFromText(turn)
-                }
-                if (interestType == null && !isAssistantPrompt) interestType = parseInterestTypeFromText(turn)
-                if (compounding == null && !isAssistantPrompt) compounding = parseCompoundingFromText(turn)
-                if (loanType == null && !isAssistantPrompt) loanType = parseLoanTypeFromText(turn)
-                if (loanType == null && turn.contains("fixed-term loan due", ignoreCase = true)) {
-                    loanType = LoanType.FIXED_TERM
-                }
-            }
-        }
-
-        return i.copy(
-            intent = IntentType.CREATE_LOAN,
-            entities = e.copy(
-                borrowerName = borrowerName,
-                principalPaise = principalPaise,
-                amountPaise = null,
-                rate = rate,
-                ratePeriod = ratePeriod,
-                interestType = interestType,
-                compounding = compounding,
-                loanType = loanType,
-                maturityDate = maturityDate,
-                date = lendingDate,
-            ),
-            resolvedBorrowerId = resolvedBorrowerId,
-        )
-    }
-
-    private fun extractExplicitDateInReply(userText: String, recentTurns: List<String>): LocalDate? {
-        if (userText.isBlank()) return null
-        return resolveExplicitPastOrTodayDateFromText(userText, recentTurns.firstOrNull().orEmpty())
     }
 
     private fun extractLoanDueDateFromText(userText: String, baseDate: LocalDate): LocalDate? =
@@ -2076,7 +1481,7 @@ class IntentValidator(
             RegexOption.IGNORE_CASE,
         )
         private val NEW_LOAN_HINDI = listOf("नया लोन", "नई लोन", "नया कर्ज़", "दूसरा लोन", "और एक लोन")
-        private val EDIT_CUE = Regex(
+        internal val EDIT_CUE = Regex(
             """\b(edit|update|change|modify|correct|revise|adjust|instead|kar do|kardo|kar de|karde|badlo|badal do)\b""",
             RegexOption.IGNORE_CASE,
         )
@@ -2111,12 +1516,12 @@ class IntentValidator(
         private val INTEREST_QUERY_CUE = Regex("""\b(interest|intrest|interst|intarest|intrst|byaj|byaaj|byaaz|vyaj|vyaaj|biyaj)\b""", RegexOption.IGNORE_CASE)
         private val INTEREST_QUERY_HINDI = listOf("ब्याज")
         private val NON_INTEREST_SWITCH_CUE = Regex("""\b(total|principal|owe|owed|repayment|repayments|lent|overdue|monthly summary|transaction history|transactions)\b""", RegexOption.IGNORE_CASE)
-        private val FOLLOW_UP_PREFIX_CUE = Regex("""^(what about|how about|and |aur |or |for |till |by |what if|then )""", RegexOption.IGNORE_CASE)
-        private val PERSON_PRONOUN = Regex(
+        internal val FOLLOW_UP_PREFIX_CUE = Regex("""^(what about|how about|and |aur |or |for |till |by |what if|then )""", RegexOption.IGNORE_CASE)
+        internal val PERSON_PRONOUN = Regex(
             """\b(he|him|his|she|her|hers|they|them|their|uska|uski|uske|unse|unka|unki|unke|inhe|unhe|isse)\b""",
             RegexOption.IGNORE_CASE,
         )
-        private val PERSON_PRONOUN_HINDI = listOf("उसका", "उसकी", "उसके", "उनसे", "उनका", "उनकी", "उनके", "इसका", "इसकी")
+        internal val PERSON_PRONOUN_HINDI = listOf("उसका", "उसकी", "उसके", "उनसे", "उनका", "उनकी", "उनके", "इसका", "इसकी")
         private val HYPOTHETICAL_CONDITION_CUE = Regex(
             """\b(what\s+if|suppose|assuming|in\s+case|partial\s+payment|part\s+payment|half\s+payment|maan\s+lo|man\s+lo)\b|\b(?:if|agar)\b""",
             RegexOption.IGNORE_CASE,
@@ -2128,34 +1533,6 @@ class IntentValidator(
         )
         private val REPAYMENT_ACTION_HINDI = listOf("लौटा", "वापस", "चुका", "भुगतान", "पेमेंट", "जमा", "देगा", "देगी", "दे दे", "दिया तो", "देती")
         private val LEND_WORD_CUE = Regex("""\b(lend|lends|lent|udhaar|borrow|borrower)\b""", RegexOption.IGNORE_CASE)
-        private val WHAT_IF_ASSISTANT_CUE = listOf(
-            "when would the payment be made",
-            "यह भुगतान कब होगा",
-            "how much would",
-            "कितना भुगतान करेंगे",
-            "should future interest be on the remaining balance",
-            "बकाया मूलधन पर लगना चाहिए या पूरी मूल राशि पर",
-            "what-if preview",
-            "अनुमान (कुछ सेव नहीं हुआ)",
-        )
-        private val LEDGER_SUMMARY_MESSAGE_CUE = listOf(
-            "if fixed-term loan(s) are repaid on their due date",
-            "if fixed-term loan(s) close on their due date",
-            "assuming no repayments before then",
-            "is projected",
-            "still owed to you",
-            "यदि नियत अवधि वाला लोन देय तिथि पर चुकाया जाता है",
-            "यदि नियत अवधि वाला लोन देय तिथि पर बंद हो जाता है",
-            "यदि बीच में कोई भुगतान न हो",
-            "अनुमानित हैं",
-            "ब्याज बनेगा",
-        )
-        private val REPAYMENT_ASSISTANT_CUE = listOf(
-            "on which date did",
-            "किस तारीख को दिए",
-            "should interest be calculated on the remaining balance",
-            "आगे ब्याज बकाया मूलधन पर लगना चाहिए",
-        )
         private val EXPLICIT_REPAY_HINGLISH = Regex(
             """\bne\b(?:\s+mujhe|\s+mere\s+ko)?\b.*\b(?:diye|diya|di|wapas\s+(?:kiye|kiya|ki|diye|diya|di|kar\s+(?:diye|diya))|vapas\s+(?:kiye|kiya|ki|diye|diya|di|kar\s+(?:diye|diya))|lauta(?:ya|ye|yi|\s+(?:diye|diya|di))|lotaya|lotaye|chukaya|chukaye|jama\s+(?:kiye|kiya|ki|kar\s+(?:diye|diya))|paid|returned|repaid)\b""",
             RegexOption.IGNORE_CASE,
@@ -2164,23 +1541,11 @@ class IntentValidator(
             """ने(?:\s+मुझे)?.*(?:लौटा(?:या|ये|ए|ई|\s*(?:दिए|दिया|दी))|वापस\s*(?:किए|किया|की|दिए|दिया|दी|कर\s*(?:दिए|दिया|दी))|चुका(?:या|ये|ए|ई|\s*(?:दिए|दिया|दी))|जमा\s*(?:किए|किया|की|कर\s*(?:दिए|दिया|दी))|(?:दिए|दिया|दी))(?!\p{L})""",
         )
         private val EXPLICIT_REPAY_ENGLISH = Regex("""\b(?:paid|returned|repaid|gave\s+back)\b""", RegexOption.IGNORE_CASE)
-        private val QUESTION_START_OR_INTERROGATIVE = Regex(
+        internal val QUESTION_START_OR_INTERROGATIVE = Regex(
             """\b(?:when|did|how\s+much|kitna|kitne|kitni|kab|kya)\b|\?""",
             RegexOption.IGNORE_CASE,
         )
-        private val OPEN_OR_FIXED_WORD_CUE = Regex(
-            """\b(open[- ]?ended|open loan|fixed[- ]?term|fixed loan|fixed|loan type|due date)\b""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val SIMPLE_OR_COMPOUND_CUE = Regex(
-            """\b(?:simple|compound|compounding)\b|(?<![\p{L}\p{M}])(?:चक्रवृद्धि|साधारण)(?![\p{L}\p{M}])""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val INTERROGATIVE_CUE = Regex(
-            """\b(is this|is it|are these|what type|which type|which loan|what is|how does|or a|or not|kya yeh|kya ye|ya )\b|\?""",
-            RegexOption.IGNORE_CASE,
-        )
-        private val REFERENCES_THIS_LOAN_CUE = Regex(
+        internal val REFERENCES_THIS_LOAN_CUE = Regex(
             """\b(this loan|the loan|it\b|pending loan|pending proposal|is loan|ye loan|yeh loan)\b""",
             RegexOption.IGNORE_CASE,
         )
@@ -2196,21 +1561,6 @@ class IntentValidator(
         private val QUERY_ABOUT_LOAN_CUE = Regex(
             """\b(?:when\s+did|did\s+[a-z\u0900-\u097F]+\s+(?:take|took|borrow)|has\s+[a-z\u0900-\u097F]+\s+taken|how\s+much|is\s+this|what\s+is|who\s+owes|who\s+took|which\s+loan|kitna|kitne|kitni|kab|kaun)\b""",
             RegexOption.IGNORE_CASE,
-        )
-        private val CREATE_LOAN_ASSISTANT_CUE = listOf(
-            "how much money would you like to lend",
-            "कितना पैसा उधार देना चाहते हैं",
-            "what interest rate should i use for",
-            "पर क्या ब्याज दर रखनी है",
-            "per month, per year, per week or per day",
-            "प्रति माह, प्रति वर्ष, प्रति सप्ताह या प्रति दिन",
-            "how often should the interest be added",
-            "ब्याज कितनी बार जोड़ा जाए",
-            "open-ended or a fixed-term loan",
-            "ओपन-एंडेड है या निश्चित अवधि",
-            "fixed-term loan due for repayment",
-            "फिक्स्ड लोन कब तक चुकाना है",
-            "when is this loan",
         )
 
         internal fun looksLikeCreateLoanStatement(text: String): Boolean {
@@ -2230,64 +1580,6 @@ class IntentValidator(
             return false
         }
 
-        private fun looksLikeCreateLoanClarificationMessage(text: String): Boolean {
-            val lower = text.lowercase()
-            return CREATE_LOAN_ASSISTANT_CUE.any { lower.contains(it) }
-        }
-
-        private fun isContinuingCreateLoanConversation(userText: String, recentTurns: List<String>): Boolean {
-            if (userText.isBlank() || recentTurns.isEmpty()) return false
-            val prev = recentTurns.firstOrNull { it.isNotBlank() } ?: return false
-            if (!looksLikeCreateLoanClarificationMessage(prev)) return false
-            if (hasNewLoanCue(userText) || looksLikeCreateLoanStatement(userText)) {
-                val explicit = extractBorrowerNameFromLoanText(userText)
-                if (explicit != null && !EntityResolver.nameAppearsIn(prev, explicit)) {
-                    val prevUserLoan = recentTurns.firstOrNull { looksLikeCreateLoanStatement(it) }
-                    val prevBorrower = prevUserLoan?.let(::extractBorrowerNameFromLoanText)
-                    if (prevBorrower != null && !EntityResolver.nameAppearsIn(userText, prevBorrower)) return false
-                }
-                return true
-            }
-            if (looksLikeInterestQuery(userText) ||
-                looksLikeLoanDetailsQuery(userText) ||
-                looksLikeRepaymentHistoryQuery(userText) ||
-                looksLikeBalanceQuery(userText) ||
-                looksLikePortfolioQuery(userText) ||
-                QUESTION_START_OR_INTERROGATIVE.containsMatchIn(userText)
-            ) return false
-            return looksLikeLoanTermFollowUp(userText, recentTurns)
-        }
-
-        private fun looksLikeLoanTermFollowUp(userText: String, recentTurns: List<String>): Boolean {
-            if (userText.isBlank()) return false
-            if (parseLoanTypeFromText(userText) != null ||
-                parseInterestTypeFromText(userText) != null ||
-                parseCompoundingFromText(userText) != null ||
-                parseRatePeriodOnlyFromText(userText) != null ||
-                extractRateFromText(userText) != null ||
-                extractExplicitRupeesPaise(userText) != null ||
-                EntityExtractor.hasStandaloneDuration(userText) ||
-                userTextContainsDateHint(userText)
-            ) return true
-            return recentTurns.firstOrNull()?.let(::looksLikeCreateLoanClarificationMessage) == true &&
-                userText.trim().split(Regex("\\s+")).size <= 5
-        }
-
-        private fun isAskingOpenEndedOrFixed(text: String): Boolean {
-            if (text.isBlank()) return false
-            val hasOpen = EntityExtractor.containsOpenEndedCue(text)
-            val hasFixed = EntityExtractor.containsFixedTermCue(text)
-            if (hasOpen && hasFixed) return true
-            return (OPEN_OR_FIXED_WORD_CUE.containsMatchIn(text) || hasOpen || hasFixed) &&
-                INTERROGATIVE_CUE.containsMatchIn(text)
-        }
-
-        private fun looksLikeExplicitChangeToLoanType(text: String): Boolean =
-            text.isNotBlank() && EDIT_CUE.containsMatchIn(text) && !INTERROGATIVE_CUE.containsMatchIn(text)
-
-        private fun isAskingSimpleOrCompound(text: String): Boolean =
-            text.isNotBlank() && SIMPLE_OR_COMPOUND_CUE.containsMatchIn(text) && (INTERROGATIVE_CUE.containsMatchIn(text) || text.contains(" or ", true) || text.contains(" या "))
-
         private fun parseLoanTypeFromText(text: String): LoanType? = EntityExtractor.parseLoanTypeFromText(text)
         private fun parseInterestTypeFromText(text: String): InterestCalculationType? = EntityExtractor.parseInterestTypeFromText(text)
         private fun parseCompoundingFromText(text: String): CompoundingFrequency? = EntityExtractor.parseCompoundingFromText(text)
@@ -2296,8 +1588,6 @@ class IntentValidator(
         private fun normalizeDigits(s: String): String = EntityExtractor.normalizeDigits(s)
         private fun hasExplicitDateOrDurationCue(rawText: String): Boolean = EntityExtractor.hasExplicitDateOrDurationCue(rawText)
         internal fun stripSpeakerWords(name: String): String = EntityExtractor.stripSpeakerWords(name)
-        private fun extractBorrowerNameFromLoanText(text: String): String? = EntityExtractor.extractBorrowerNameFromLoanText(text)
-        private fun extractSubjectNameFromStatement(text: String): String? = EntityExtractor.extractSubjectNameFromStatement(text)
         private fun userTextContainsRateOrDateOnly(text: String): Boolean = EntityExtractor.userTextContainsRateOrDateOnly(text)
 
         private fun isEchoOfUser(candidate: String, userText: String): Boolean {
@@ -2307,14 +1597,8 @@ class IntentValidator(
             return normCand == normUser || (normUser.length >= 10 && normCand.contains(normUser) && normCand.length <= normUser.length + 12)
         }
 
-        private fun looksLikeLedgerSummaryMessage(text: String): Boolean {
-            if (text.isBlank()) return false
-            val lower = text.lowercase()
-            return LEDGER_SUMMARY_MESSAGE_CUE.any { lower.contains(it) }
-        }
-
-        private fun looksLikeHypotheticalRepayment(text: String): Boolean {
-            if (text.isBlank() || looksLikeLedgerSummaryMessage(text)) return false
+        internal fun looksLikeHypotheticalRepayment(text: String): Boolean {
+            if (text.isBlank() || ContextManager.looksLikeLedgerSummaryMessage(text)) return false
             val hasCondition = HYPOTHETICAL_CONDITION_CUE.containsMatchIn(text) || HYPOTHETICAL_HINDI.any { text.contains(it) }
             val hasRepay = REPAYMENT_ACTION_CUE.containsMatchIn(text) || REPAYMENT_ACTION_HINDI.any { text.contains(it) }
             if (hasCondition && hasRepay) return true
@@ -2324,17 +1608,7 @@ class IntentValidator(
             return false
         }
 
-        private fun looksLikeWhatIfAssistantMessage(text: String): Boolean {
-            val lower = text.lowercase()
-            return WHAT_IF_ASSISTANT_CUE.any { lower.contains(it) }
-        }
-
-        private fun looksLikeRepaymentClarificationMessage(text: String): Boolean {
-            val lower = text.lowercase()
-            return REPAYMENT_ASSISTANT_CUE.any { lower.contains(it) }
-        }
-
-        private fun looksLikeExplicitRepaymentStatement(text: String): Boolean {
+        internal fun looksLikeExplicitRepaymentStatement(text: String): Boolean {
             if (text.isBlank() || looksLikeHypotheticalRepayment(text)) return false
             if (EXPLICIT_REPAY_HINGLISH.containsMatchIn(text) || EXPLICIT_REPAY_HINDI.containsMatchIn(text)) {
                 return !QUESTION_START_OR_INTERROGATIVE.containsMatchIn(text)
@@ -2347,98 +1621,41 @@ class IntentValidator(
 
         private fun hasVagueMonthWithoutDay(text: String): Boolean = EntityExtractor.hasVagueMonthWithoutDay(text)
         private fun parsePrincipalBasisFromText(text: String): InterestPrincipalBasis? = EntityExtractor.parsePrincipalBasisFromText(text)
-
-        private fun isContinuingRepaymentConversation(userText: String, recentTurns: List<String>): Boolean {
-            if (userText.isBlank() || recentTurns.isEmpty()) return false
-            if (hasAllLoansCue(userText) ||
-                looksLikeInterestQuery(userText) ||
-                looksLikeLoanDetailsQuery(userText) ||
-                looksLikeRepaymentHistoryQuery(userText) ||
-                looksLikeBalanceQuery(userText)
-            ) return false
-            val prev = recentTurns.firstOrNull { it.isNotBlank() } ?: return false
-            if (!looksLikeRepaymentClarificationMessage(prev)) return false
-            return userTextContainsDateHint(userText) ||
-                hasNumericCueForAmount(userText) ||
-                parsePrincipalBasisFromText(userText) != null ||
-                userText.trim().split(Regex("\\s+")).size <= 5
-        }
-
-        private fun isContinuingWhatIfConversation(userText: String, recentTurns: List<String>): Boolean {
-            if (userText.isBlank() || recentTurns.isEmpty()) return false
-            val prev = recentTurns.firstOrNull { it.isNotBlank() } ?: return false
-            if (looksLikeLedgerSummaryMessage(prev)) return false
-            val prevIsWhatIf = looksLikeWhatIfAssistantMessage(prev) || looksLikeHypotheticalRepayment(prev)
-            if (!prevIsWhatIf) return false
-            if (parsePrincipalBasisFromText(userText) != null) return true
-            if (hasAllLoansCue(userText) ||
-                looksLikePortfolioQuery(userText) ||
-                looksLikeInterestQuery(userText) ||
-                looksLikeLoanDetailsQuery(userText) ||
-                looksLikeRepaymentHistoryQuery(userText) ||
-                looksLikeNonInterestSwitch(userText) ||
-                looksLikeBalanceQuery(userText)
-            ) return false
-            val words = userText.trim().split(Regex("\\s+"))
-            return userTextContainsDateHint(userText) ||
-                hasNumericCueForAmount(userText) ||
-                FOLLOW_UP_PREFIX_CUE.containsMatchIn(userText.trim()) ||
-                words.size <= 6
-        }
-
-        private fun userTextContainsDateHint(text: String): Boolean = EntityExtractor.userTextContainsDateHint(text)
-        private fun hasNumericCueForAmount(text: String): Boolean = EntityExtractor.hasNumericCueForAmount(text)
         internal fun extractExplicitRupeesPaise(rawText: String): Long? = EntityExtractor.extractExplicitRupeesPaise(rawText)
 
-        private fun hasNewLoanCue(text: String): Boolean =
+        internal fun hasNewLoanCue(text: String): Boolean =
             text.isNotBlank() && (NEW_LOAN_CUE.containsMatchIn(text) || NEW_LOAN_HINDI.any { text.contains(it) })
 
-        private fun looksLikeEditRequest(text: String): Boolean =
+        internal fun looksLikeEditRequest(text: String): Boolean =
             text.isNotBlank() && !hasNewLoanCue(text) && (EDIT_CUE.containsMatchIn(text) || EDIT_HINDI.any { text.contains(it) })
 
-        private fun hasAllLoansCue(text: String): Boolean =
+        internal fun hasAllLoansCue(text: String): Boolean =
             text.isNotBlank() && (ALL_LOANS_CUE.containsMatchIn(text) || ALL_LOANS_HINDI.any { text.contains(it) })
 
-        private fun looksLikePortfolioQuery(text: String): Boolean =
+        internal fun looksLikePortfolioQuery(text: String): Boolean =
             PORTFOLIO_QUERY_CUE.containsMatchIn(text) || PORTFOLIO_QUERY_HINDI.any { text.contains(it) }
 
-        private fun looksLikeLoanDetailsQuery(text: String): Boolean =
+        internal fun looksLikeLoanDetailsQuery(text: String): Boolean =
             text.isNotBlank() && (
                 LOAN_DETAILS_CUE.containsMatchIn(text) ||
                     LOAN_DETAILS_HINDI.any { text.contains(it) } ||
                     (text.contains("कब") && listOf("लोन", "उधार", "दिया", "लिया", "लिए").any { text.contains(it) })
                 )
 
-        private fun looksLikeRepaymentHistoryQuery(text: String): Boolean =
+        internal fun looksLikeRepaymentHistoryQuery(text: String): Boolean =
             text.isNotBlank() && (REPAYMENT_HISTORY_CUE.containsMatchIn(text) || REPAYMENT_HISTORY_HINDI.any { text.contains(it) })
 
-        private fun looksLikeBalanceQuery(text: String): Boolean =
+        internal fun looksLikeBalanceQuery(text: String): Boolean =
             text.isNotBlank() && (BALANCE_QUERY_CUE.containsMatchIn(text) || BALANCE_QUERY_HINDI.any { text.contains(it) })
 
-        private fun looksLikeExplicitMonthSummary(text: String): Boolean =
+        internal fun looksLikeExplicitMonthSummary(text: String): Boolean =
             text.isNotBlank() && (MONTHLY_SUMMARY_EXPLICIT_CUE.containsMatchIn(text) || MONTHLY_SUMMARY_HINDI.any { text.contains(it) })
 
-        private fun looksLikeInterestQuery(text: String): Boolean =
+        internal fun looksLikeInterestQuery(text: String): Boolean =
             text.isNotBlank() && (INTEREST_QUERY_CUE.containsMatchIn(text) || INTEREST_QUERY_HINDI.any { text.contains(it) })
 
-        private fun looksLikeNonInterestSwitch(text: String): Boolean =
+        internal fun looksLikeNonInterestSwitch(text: String): Boolean =
             NON_INTEREST_SWITCH_CUE.containsMatchIn(text)
-
-        private fun looksLikeFollowUpQuery(userText: String, priorUserText: String): Boolean {
-            if (priorUserText.isBlank() || userText.isBlank()) return false
-            val words = userText.trim().split(Regex("\\s+"))
-            if (hasNewLoanCue(userText) || looksLikeEditRequest(userText)) return false
-            if (FOLLOW_UP_PREFIX_CUE.containsMatchIn(userText.trim())) return true
-            if (words.size <= 6 && hasAllLoansCue(userText) && !looksLikeExplicitMonthSummary(userText) &&
-                !userText.contains("total lent", ignoreCase = true) && !userText.contains("overdue", ignoreCase = true)
-            ) return true
-            return words.size <= 6 && (
-                EntityExtractor.containsMonthWithoutYear(userText) ||
-                    PERSON_PRONOUN.containsMatchIn(userText) ||
-                    PERSON_PRONOUN_HINDI.any { userText.contains(it) } ||
-                    userText.trim().endsWith("then", ignoreCase = true)
-                )
-        }
     }
 }
 
