@@ -13,7 +13,7 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 | | |
 |---|---|
 | **Package** | `com.daraza.app` |
-| **Version** | 0.6.3 (versionCode 9) |
+| **Version** | 0.6.4 (versionCode 10) |
 | **Platform** | Android 8.0+ (`minSdk 26`, `compileSdk`/`targetSdk 37`) |
 | **Stack** | Kotlin, Jetpack Compose, Material 3, Room, DataStore |
 | **Interface languages** | English and Hindi |
@@ -278,7 +278,7 @@ The full contract is in **[FINANCIAL_ENGINE.md](FINANCIAL_ENGINE.md)**: formulas
 | Area | English | Hindi | Notes |
 |---|---|---|---|
 | App interface | Yes (default) | Yes | Switch in Settings → App language; over 1,020 resource strings in each (`1,029` English / `1,021` Hindi). Dates are locale-aware. |
-| Assistant replies | Yes | Yes | Follows your choice; Hindi responses are generated locally (`AiStrings`) for engine-computed answers. |
+| Assistant replies | Yes | Yes | Automatically uses pure Hindi (`कर्ज़`, `नियत अवधि`, `अनिश्चित अवधि`, `संग्रहीत`, `प्रारूप`) when typing Devanagari, choosing Hindi Reply/App language, or tapping `Speak: हिन्दी`; explicitly swapping back to `Speak: EN` respects English mode even for copied Devanagari prompts. |
 | Speech input | Yes | Yes | **Hindi + English** (default), plus Hinglish, automatic detection, English and Hindi. |
 | Spoken answers | Yes | Yes | Sarvam voice, or an installed Android voice. |
 
@@ -406,10 +406,10 @@ Or open the project in Android Studio and press Run.
 
 | Suite | Count | Covers |
 |---|---|---|
-| **JVM unit tests** | **609** (all passing) | `278` financial/schedule/validation tests (exact paise across all rate periods, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, collection reminders); `269` AI/NLU/security/speech tests (including modular `EntityExtractor`, `EntityResolver`, `ContextManager`, `GrammaticalRoleAnalyzer`, `IntentRegistry`, the `251`-case `nlu_corpus.json` suite, `68`-case device replay, Gemini/Sarvam MockWebServer tests, PIN & Keystore logic); `62` core/data/domain/util tests. |
-| **On-device tests** | **286** `@Test` methods defined (**109** verified passing in Phase 7 + **68**-case `LocalModelEvalTest`) | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3→4 validated against exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows (`AssistantFlowTest`), CSV/XLSX round-trips and PNG sharing, and Compose UI tests (`AiUiTest`, `WorkflowUiTest`, etc.). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
+| **JVM unit tests** | **614** (all passing) | `278` financial/schedule/validation tests (exact paise across all rate periods, partial periods, leap years, month-ends, rounding ties, overdue policy, allocation, settlement, rate changes, adjustments, collection reminders); `274` AI/NLU/security/speech tests (including modular `EntityExtractor`, `EntityResolver`, `ContextManager`, `GrammaticalRoleAnalyzer`, `IntentRegistry`, Hindi phonetic percent, month-before-day dates, & pure-Hindi `कर्ज़`/`नियत अवधि`/`अनिश्चित अवधि` tests, the `251`-case `nlu_corpus.json` suite, `68`-case device replay, Gemini/Sarvam MockWebServer tests, PIN & Keystore logic); `62` core/data/domain/util tests. |
+| **On-device tests** | **289** `@Test` methods defined (**109** verified passing in Phase 7 + **87** verified in `v0.6.4` + **68**-case `LocalModelEvalTest`) | Repositories on real SQLite (foreign keys, append-only triggers, atomic rollback, idempotent loan creation, reversal and replacement, settlement, maturity), migrations 1→2→3→4 validated against exported schemas, persistence across reopening, real Keystore and DataStore, ViewModel and assistant flows (`AssistantFlowTest`), CSV/XLSX round-trips and PNG sharing, and Compose UI tests (`AiUiTest`, `WorkflowUiTest`, etc.). Three opt-in tools (screenshot tour, real speech-service probe, real-app seed) are not part of the pass/fail run. |
 
-The `109`-test on-device verification subset (`MigrationAndPersistenceTest`, `AssistantFlowTest`, `AiUiTest`, `Stage4StorageTest`, `164.271s`) and the `68`-phrase `LocalModelEvalTest` (`gemma-3-270m-it`, `qwen3-0.6b`, `qwen3-1.7b`) passed on an Android 17 `arm64-v8a` emulator (`Daraza_8GB`) after the NLU refactoring; the remaining suites among the `286` defined methods (`LendingRepositoryTest`, `PortfolioAndWorkflowTest`, `WorkflowUiTest`, `LoanWizardViewModelTest`, `WorkflowViewModelTest`, `LedgerSpreadsheetAndShareTest`, `OnboardingUiTest`, `RemindersAndCalendarUiTest`) were not re-run in this pass.
+In the `v0.6.4` pass on an Android 17 `arm64-v8a` emulator (`Daraza_8GB`), `AssistantFlowTest` (`46/46`) and `AiUiTest` (`41/41`) passed; `WorkflowUiTest` passed `36/37` with one pre-existing expectation mismatch in `stage1AssistantAndSettingsStillWork` (still looking for the old Gemini welcome copy instead of the Local AI default). The remaining suites among the `289` defined methods were not re-run in this pass.
 
 ---
 
@@ -430,7 +430,8 @@ Free-tier keys are rate limited. If the primary Gemini model reports it is busy,
 
 Stated plainly so nobody has to guess:
 
-- **Verified:** the financial engine against `tools/financial-oracle/oracle.py`; migrations 1→2, 2→3 and 3→4; **609 / 609** JVM unit tests (including `251 / 251` on `nlu_corpus.json`); **109 / 109** core persistence/assistant/UI/security instrumented tests on an Android 17 `arm64-v8a` emulator (`Daraza_8GB`); **68**-case curated GGUF evaluation across `gemma-3-270m-it` (`67/68`), `qwen3-0.6b` (`68/68`), and `qwen3-1.7b` (`68/68`) on `Daraza_8GB`. Installation and launch on a physical Realme RMX3461 (Android 13) were verified at an earlier stage; the latest post-refactor build was not installed onto a physical phone (none attached during verification).
+- **Verified:** the financial engine against `tools/financial-oracle/oracle.py`; migrations 1→2, 2→3 and 3→4; **614 / 614** JVM unit tests (including `251 / 251` on `nlu_corpus.json`); **109 / 109** core persistence/assistant/UI/security instrumented tests from the Phase 7 pass plus `AssistantFlowTest` (`46/46`) and `AiUiTest` (`41/41`) on an Android 17 `arm64-v8a` emulator (`Daraza_8GB`) prior to the `EntityExtractor` Hindi month-before-day date fix; **68**-case curated GGUF evaluation across `gemma-3-270m-it` (`67/68`), `qwen3-0.6b` (`68/68`), and `qwen3-1.7b` (`68/68`) on `Daraza_8GB`. Installation and launch of `121b614` were verified on a physical Realme `RMX3461` (`7ec30beb`).
+- **Known test mismatch:** `WorkflowUiTest.stage1AssistantAndSettingsStillWork` expects the pre-Local-AI welcome copy (`"Add your Gemini key to start chatting"`).
 - **Backup:** manual only. The Stage 6 notes list what still needs tests (corrupted or interrupted files, storage exhaustion, restore rollback, large datasets).
 - **Release build:** unsigned, and no signing keys or secrets are in this repository.
 
@@ -470,6 +471,8 @@ Development has used two overlapping "Stage" numbering schemes. The first (capab
 | `7db8c2a`–`f531e79`, `9b78a87`, `929d209`, `dd2063b` | | **Incremental NLU Refactor (Phases 1–7):** extracted `EntityExtractor`, `EntityResolver`, `ContextManager`, `GrammaticalRoleAnalyzer`, `IntentRegistry`, and `NluValidator` behind `IntentValidator` facade; `251`-case JVM regression corpus (`v1.0`); `68`-case on-device GGUF eval (`v2.0`); [`docs/NLU_ARCHITECTURE.md`](docs/NLU_ARCHITECTURE.md) |
 | `37f7330` | | Documentation sync (`README.md`, `FINANCIAL_ENGINE.md`) |
 | `v0.6.3` | 0.6.3 | Release bump to `0.6.3` (`versionCode 9`) |
+| `121b614` | | Grant/issue/extend/sanction/disburse verbs, Hindi phonetic percent & prompt-leak `18%` guards; pure Hindi replies/cards & `values-hi` terminology (`कर्ज़`, `नियत अवधि`, `अनिश्चित अवधि`, `संग्रहीत`, `प्रारूप`); explicit `Speak: EN` / `हिन्दी` toggle precedence with per-message Hindi flags; `अनिश्चित अवधि` word-boundary fix; `Bubble` avatar squeezing fix |
+| `v0.6.4` | 0.6.4 | Hindi month-before-day date parsing (`अक्टूबर 13 तारीख तक`), release bump to `0.6.4` (`versionCode 10`), and docs sync |
 
 ---
 

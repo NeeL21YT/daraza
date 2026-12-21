@@ -478,7 +478,7 @@ Decisions made while implementing (change here and in the tests if you disagree)
 
 ## 18. Test coverage
 
-**609 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing). The **278** below cover the engine, schedule calculation, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
+**614 JVM unit tests** in total (`./gradlew :app:testDebugUnitTest`, all passing). The **278** below cover the engine, schedule calculation, validation, money and portfolio totals and assert exact paise (no floating-point comparisons):
 
 | suite | tests | covers |
 |---|---|---|
