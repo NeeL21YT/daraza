@@ -392,3 +392,4 @@ internal fun clarifyMissingField(i: Interpretation, field: String, fallback: Str
         (field == "interest_period" && i.missingFields.any { it.contains("period", true) })
     return Understanding.Clarify(if (modelQuestion != null && modelAskedThis && i.missingFields.size <= 1) modelQuestion else fallback)
 }
+

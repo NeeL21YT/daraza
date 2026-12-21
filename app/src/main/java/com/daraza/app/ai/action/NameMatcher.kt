@@ -11,12 +11,12 @@ object NameMatcher {
     fun mentionsBorrower(text: String, borrowerName: String): Boolean {
         val normText = normalize(text)
         val normTokens = normalize(borrowerName).split(' ').filter { it.length >= 2 }
-        if (normTokens.any { normText.contains(it) }) return true
+        if (normTokens.any { tok -> Regex("""(?<![\p{L}\p{M}])${Regex.escape(tok)}(?![\p{L}\p{M}])""").containsMatchIn(normText) }) return true
         if (!hasDevanagari(text) && !hasDevanagari(borrowerName)) return false
         val latinText = phoneticFold(toLatinSearchForm(text))
         val latinTextWords = latinText.split(' ').filter { it.length >= 2 }
         val latinTokens = toLatinSearchForm(borrowerName).split(' ').map(::phoneticFold).filter { it.length >= 2 }
-        return latinTokens.any { tok -> latinText.contains(tok) || latinTextWords.any { w -> close(w, tok) } }
+        return latinTokens.any { tok -> latinTextWords.any { w -> w == tok || close(w, tok) } }
     }
 
     fun phoneticKey(s: String): String = phoneticFold(toLatinSearchForm(s))

@@ -276,3 +276,4 @@ class NluCorpusEvalTest {
         else -> error("Unsupported pendingProposal type $t")
     }
 }
+

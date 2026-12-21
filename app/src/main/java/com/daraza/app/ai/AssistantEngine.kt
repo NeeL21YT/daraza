@@ -107,8 +107,9 @@ class AssistantEngine(
                 if (pendingProposal == null) {
                     val isExplicitTransferOrFuture = grammar != null &&
                         (grammar.isCreateLoanStatement || grammar.isExplicitRepaymentStatement || grammar.isFutureRepaymentPromise)
-                    // "Unknown", or a what-if repayment the user's words give no reason to believe in: understand it from the words.
-                    val unsupportedWhatIf = interpretation.intent == IntentType.SIMULATE_REPAYMENT && !KeywordIntent.mentionsWhatIfOrAmount(latest)
+                    // "Unknown", or a what-if repayment the user's words give no reason to believe in (or clearly a completed repayment):
+                    val unsupportedWhatIf = interpretation.intent == IntentType.SIMULATE_REPAYMENT &&
+                        (!KeywordIntent.mentionsWhatIfOrAmount(latest) || (grammar?.isExplicitRepaymentStatement == true && !grammar.isHypotheticalRepayment))
                     // A model turning a plain question into an action (no amount, no action verb in the user's words) is wrong.
                     val unsupportedAction = interpretation.intent.changesData && !KeywordIntent.looksLikeAction(latest) && !isExplicitTransferOrFuture
                     val vague = interpretation.intent == IntentType.GENERAL_QUESTION || interpretation.intent == IntentType.CLARIFICATION_REQUIRED

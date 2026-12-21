@@ -92,3 +92,4 @@ class EntityExtractorTest {
         assertTrue(loanRes.hasDateOrDurationCue)
     }
 }
+

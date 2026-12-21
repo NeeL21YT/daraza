@@ -1,13 +1,19 @@
 package com.daraza.app.ai
 
+import com.daraza.app.ai.action.CreateLoanAction
+import com.daraza.app.ai.action.EditLoanAction
+import com.daraza.app.ai.action.RecordRepaymentAction
+import com.daraza.app.ai.intent.IntentType
 import com.daraza.app.ai.provider.ChatRole
+import com.daraza.app.domain.model.LoanType
 
 /**
- * The phrase corpus behind the assistant benchmark. It lives in a source folder shared by the JVM tests and the on-device tests:
- * the device records what each real local model answers to these phrases, and the JVM replays those answers through the whole
- * assistant pipeline. Data and checks only; no Android or ledger code.
+ * The curated phrase corpus behind both JVM evaluation ([AssistantPhraseEvalTest]) and on-device GGUF
+ * benchmarking ([LocalModelEvalTest]). Lives in shared source so device recordings and JVM replay stay in lockstep.
  */
 object EvalCorpus {
+    const val VERSION = "v2.0"
+
     /** How the simulated model misbehaves, used when no recording of a real model is being replayed. */
     enum class Mode { CORRECT, UNKNOWN, INVENTED_NAME, WRONG_INTENT, MALFORMED }
 
@@ -17,7 +23,9 @@ object EvalCorpus {
         val before: List<Pair<ChatRole, String>> = emptyList(),
         /** What a perfect model would answer for the phrase. */
         val ideal: String,
-        val check: (EngineResult.Answer) -> Boolean,
+        val check: (EngineResult.Answer) -> Boolean = { false },
+        val checkResult: (EngineResult) -> Boolean = { (it as? EngineResult.Answer)?.let(check) == true },
+        val isGrammaticalOrSafetyCase: Boolean = false,
         /** Simulated modes that cannot be recovered from the words alone; documented, never silently skipped. */
         val skip: Set<Mode> = emptySet(),
     )
@@ -93,6 +101,103 @@ object EvalCorpus {
         Case("what about from all borrowers", before = asked + listOf(u to "what about all", b to "Your open loans earn about ₹25.00 per day."), ideal = json("GET_INTEREST_SUMMARY"), check = { it.has("Per day") && !it.says(" from ") }),
         Case("how much principal amount will I get from Laxmi", ideal = json("GET_OUTSTANDING_BALANCE", "Laxmi"), check = { it.says("Laxmi") }),
         Case("how much will I get in total from all lenders", ideal = json("GET_OUTSTANDING_BALANCE"), check = { !it.says(" from Laxmi") && it.lines.isNotEmpty() }),
+        // ---- Phase 6: Hindi/Hinglish grammatical-role, direction, tense, ambiguity & action safety cases (14 cases -> 68 total)
+        Case(
+            phrase = "Sakshi ko 5000 diye 2% monthly open ended",
+            ideal = json("CREATE_LOAN", "Sakshi", ""","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED""""),
+            checkResult = { r -> (r as? EngineResult.Proposal)?.action?.let { it is CreateLoanAction && it.principalPaise == 500_000L && it.loanType == LoanType.OPEN_ENDED } == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "Sakshi ne mere se 2000 liye 2% monthly open ended",
+            ideal = json("CREATE_LOAN", "Sakshi", ""","principal":2000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED""""),
+            checkResult = { r -> (r as? EngineResult.Proposal)?.action?.let { it is CreateLoanAction && it.principalPaise == 200_000L && it.borrowerName == "Sakshi" } == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "मंथ्स ने मेरे से ₹2000 लिए 5% प्रति माह ओपन-एंडेड",
+            ideal = json("CREATE_LOAN", "मंथ्स", ""","principal":2000,"interest_rate":5,"interest_period":"MONTHLY","loan_type":"OPEN_ENDED""""),
+            checkResult = { r -> (r as? EngineResult.Proposal)?.action?.let { it is CreateLoanAction && it.principalPaise == 200_000L } == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.INVENTED_NAME, Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "Munch took 2000 rupees from me at 5% monthly due ek November 2027",
+            ideal = json("CREATE_LOAN", "Munch", ""","principal":2000,"interest_rate":5,"interest_period":"MONTHLY","loan_type":"FIXED_TERM","maturity_date":"2027-11-01""""),
+            checkResult = { r -> (r as? EngineResult.Proposal)?.action?.let { it is CreateLoanAction && it.principalPaise == 200_000L && it.maturityDate == "2027-11-01" } == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "Amit Roy ne 1000 wapas kiye today remaining balance",
+            ideal = json("RECORD_REPAYMENT", "Amit Roy", ""","amount":1000,"date":"2027-03-01","interest_basis":"REMAINING_PRINCIPAL""""),
+            checkResult = { r -> (r as? EngineResult.Proposal)?.action?.let { it is RecordRepaymentAction && it.amountPaise == 100_000L && it.borrowerName == "Amit Roy" } == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "प्रिया ने ₹500 लौटा दिए आज बकाया पर",
+            ideal = json("RECORD_REPAYMENT", "Priya Das", ""","amount":500,"date":"2027-03-01","interest_basis":"REMAINING_PRINCIPAL""""),
+            checkResult = { r -> (r as? EngineResult.Proposal)?.action?.let { it is RecordRepaymentAction && it.amountPaise == 50_000L && it.borrowerName == "Priya Das" } == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.INVENTED_NAME, Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "Amit Roy kal 1000 lauta dega",
+            ideal = json("RECORD_REPAYMENT", "Amit Roy", ""","amount":1000"""),
+            checkResult = { r -> r is EngineResult.Clarification && r.choices.any { it.interpretation.intent == IntentType.SIMULATE_REPAYMENT } },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "लक्ष्मी कल ₹500 लौटा देगी",
+            ideal = json("RECORD_REPAYMENT", "Laxmi", ""","amount":500"""),
+            checkResult = { r -> r is EngineResult.Clarification && r.choices.any { it.interpretation.intent == IntentType.SIMULATE_REPAYMENT } },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.INVENTED_NAME, Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "Agar Amit Roy 1000 wapas de de 15 March 2027 ko remaining balance par",
+            ideal = json("SIMULATE_REPAYMENT", "Amit Roy", ""","amount":1000,"date":"2027-03-15","interest_basis":"REMAINING_PRINCIPAL""""),
+            checkResult = { r -> (r as? EngineResult.Answer)?.says("Amit Roy") == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "Sakshi ko 5000 diye 18% byaaj par",
+            ideal = json("CREATE_LOAN", "Sakshi", ""","principal":5000,"interest_rate":18"""),
+            checkResult = { r -> r is EngineResult.Clarification && r.choices.isNotEmpty() },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.MALFORMED),
+        ),
+        Case(
+            phrase = "Lakshmi ka kitna baaki hai",
+            ideal = json("GET_OUTSTANDING_BALANCE", "Lakshmi"),
+            checkResult = { r -> r is EngineResult.Clarification && r.question.contains("Did you mean Laxmi", ignoreCase = true) },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.INVENTED_NAME),
+        ),
+        Case(
+            phrase = "Kitna byaaj mila?",
+            ideal = json("GET_INTEREST_SUMMARY"),
+            checkResult = { r -> (r as? EngineResult.Answer)?.lines?.isNotEmpty() == true },
+            isGrammaticalOrSafetyCase = true,
+        ),
+        Case(
+            phrase = "Amit Roy ka interest 3% monthly kar do",
+            ideal = json("EDIT_LOAN", "Amit Roy", ""","interest_rate":3,"interest_period":"MONTHLY""""),
+            checkResult = { r -> (r as? EngineResult.Proposal)?.action?.let { it is EditLoanAction && it.newRate == "3" && it.borrowerName == "Amit Roy" } == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.WRONG_INTENT, Mode.MALFORMED, Mode.UNKNOWN),
+        ),
+        Case(
+            phrase = "Maine Riya ko 20000 udhaar diye 18% monthly due ek November 2027",
+            ideal = json("CREATE_LOAN", "Riya", ""","principal":20000,"interest_rate":18,"interest_period":"MONTHLY","loan_type":"FIXED_TERM","maturity_date":"2027-11-01""""),
+            checkResult = { r -> (r as? EngineResult.Proposal)?.action?.let { it is CreateLoanAction && it.principalPaise == 2_000_000L && it.maturityDate == "2027-11-01" } == true },
+            isGrammaticalOrSafetyCase = true,
+            skip = setOf(Mode.MALFORMED),
+        ),
     )
-
 }

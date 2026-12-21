@@ -175,7 +175,7 @@ class NluValidator(
                 is PendingTurnOutcome.Resolved -> return outcome.understanding
                 is PendingTurnOutcome.DispatchCreateLoan -> return createLoan(outcome.interpretation, activeUserText, pendingProposal = null, hi = hi)
                 is PendingTurnOutcome.DispatchRecordRepayment -> return recordRepayment(outcome.interpretation, activeUserText, recentTurns, hi)
-                is PendingTurnOutcome.DispatchEditLoan -> return editLoan(outcome.interpretation, activeUserText, hi)
+                is PendingTurnOutcome.DispatchEditLoan -> return editLoan(outcome.interpretation, activeUserText, recentTurns, hi)
                 null -> Unit
             }
         }
@@ -191,6 +191,7 @@ class NluValidator(
         val isLoanDetailsQ = activeGrammar?.isLoanDetailsQuery == true
         val isPortfolioQ = activeGrammar?.isPortfolioQuery == true
         val isAllLoans = activeGrammar?.hasAllLoansCue == true
+        val isQuestion = activeGrammar?.isQuestionOrInterrogative == true
 
         val explicitEdit = isEditReq || (i.intent == IntentType.EDIT_LOAN && !isCreateStmt)
         val explicitAddBorrower = i.intent == IntentType.ADD_BORROWER && !isCreateStmt
@@ -204,7 +205,7 @@ class NluValidator(
 
         val topicPriorUserText = ctx.topicPriorUserText
         val effectiveRatePrior = ctx.effectiveRatePrior
-        val looksLikeQuestionOrFollowUp = (activeGrammar?.isQuestionOrInterrogative == true) ||
+        val looksLikeQuestionOrFollowUp = isQuestion ||
             (activeGrammar?.hasFollowUpPrefix == true) ||
             isAllLoans ||
             isPortfolioQ
@@ -229,18 +230,47 @@ class NluValidator(
             return simulateRepayment(i, activeUserText, recentTurns, hi)
         }
 
-        // Guard against small local models turning a standalone future promise ("Woh kal lauta dega") into a completed repayment.
-        if (!fromChoice && isFuturePromise && !isCreateStmt && !isRepayStmt && i.intent == IntentType.RECORD_REPAYMENT) {
+        // Guard against small local models turning a standalone future promise ("Woh kal lauta dega") into a completed repayment or add_borrower.
+        val hasExplicitRate = i.entities.rate != null ||
+            (activeUserText.isNotBlank() && EntityExtractor.extractRateFromText(activeUserText) != null)
+        if (!fromChoice &&
+            isFuturePromise &&
+            !isCreateStmt &&
+            !isRepayStmt &&
+            !hasExplicitRate &&
+            !isQuestion
+        ) {
             return clarifyFuturePromise(i, activeUserText, recentTurns, hi)
         }
 
+        val hasExplicitBasis = activeUserText.isNotBlank() && EntityExtractor.parsePrincipalBasisFromText(activeUserText) != null
         val continuingRepayment = !fromChoice && ContextManager.isContinuingRepaymentConversation(activeUserText, recentTurns)
         if (!fromChoice &&
             (isRepayStmt || continuingRepayment) &&
             !isNewLoan && !isCreateStmt && !isEditReq &&
-            !isInterestQ && !isLoanDetailsQ && !isBalanceQ
+            !isInterestQ && !isLoanDetailsQ && (!isBalanceQ || (hasExplicitBasis && !isQuestion))
         ) {
             return recordRepayment(i, activeUserText, recentTurns, hi)
+        }
+
+        val hasExplicitEditTarget = activeUserText.isNotBlank() && (
+            EntityExtractor.extractRateFromText(activeUserText) != null ||
+                EntityExtractor.parseRatePeriodOnlyFromText(activeUserText) != null ||
+                EntityExtractor.extractExplicitRupeesPaise(activeUserText) != null ||
+                EntityExtractor.extractLoanDueDateFromText(activeUserText, ledger.today, ledger.today) != null ||
+                EntityExtractor.parseLoanTypeFromText(activeUserText) != null
+            )
+        if (!fromChoice &&
+            i.intent != IntentType.CREATE_LOAN &&
+            isEditReq &&
+            !isCreateStmt &&
+            !isRepayStmt &&
+            !isWhatIfStmt &&
+            !isFuturePromise &&
+            !isQuestion &&
+            hasExplicitEditTarget
+        ) {
+            return editLoan(mergeEditFromUserText(i, activeUserText), activeUserText, recentTurns, hi)
         }
 
         val followUp = ctx.followUp
@@ -275,7 +305,7 @@ class NluValidator(
             } else {
                 createLoanWithContext(i, activeUserText, recentTurns, pendingProposal, hi)
             }
-            IntentType.EDIT_LOAN -> editLoan(i, activeUserText, hi)
+            IntentType.EDIT_LOAN -> editLoan(i, activeUserText, recentTurns, hi)
             IntentType.RECORD_REPAYMENT -> if (!fromChoice &&
                 activeUserText.isNotBlank() &&
                 !isRepayStmt &&
@@ -890,17 +920,52 @@ class NluValidator(
         )
     }
 
-    private suspend fun editLoan(i: Interpretation, userText: String = "", hi: Boolean = false): Understanding {
+    private fun mergeEditFromUserText(i: Interpretation, userText: String): Interpretation {
         val e = i.entities
+        val extractedRate = EntityExtractor.extractRateFromText(userText)
+        val extractedPeriod = extractedRate?.second ?: EntityExtractor.parseRatePeriodOnlyFromText(userText)
+        val extractedAmount = if (!EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
+            EntityExtractor.extractExplicitRupeesPaise(userText)
+        } else {
+            null
+        }
+        val extractedType = EntityExtractor.parseLoanTypeFromText(userText)
+        val parsedInterestType = e.interestType ?: EntityExtractor.parseInterestTypeFromText(userText)
+        val extractedCompounding = if (parsedInterestType == InterestCalculationType.COMPOUND) {
+            EntityExtractor.parseCompoundingFromText(userText)
+        } else {
+            null
+        }
+        return i.copy(
+            intent = IntentType.EDIT_LOAN,
+            entities = e.copy(
+                rate = e.rate ?: extractedRate?.first,
+                ratePeriod = e.ratePeriod ?: extractedPeriod,
+                principalPaise = e.principalPaise ?: e.amountPaise ?: extractedAmount,
+                loanType = e.loanType ?: extractedType,
+                interestType = parsedInterestType,
+                compounding = e.compounding ?: extractedCompounding,
+            ),
+        )
+    }
+
+    private suspend fun editLoan(
+        i: Interpretation,
+        userText: String = "",
+        recentTurns: List<String> = emptyList(),
+        hi: Boolean = false,
+    ): Understanding {
+        val resolvedInput = if (userText.isNotBlank()) context.resolveContextualBorrower(i, userText, recentTurns) else i
+        val e = resolvedInput.entities
         if ("principal" in e.invalidFields || "amount" in e.invalidFields) {
             return Understanding.Reject(AiStrings.tr(hi, "That loan amount isn't valid.", "लोन की यह राशि मान्य नहीं है।"))
         }
         if ("interest_rate" in e.invalidFields) {
             return Understanding.Reject(AiStrings.tr(hi, "That interest rate isn't valid.", "यह ब्याज दर मान्य नहीं है।"))
         }
-        return resolver.withBorrower(i, mutating = true, hi = hi, userText = userText) { bs ->
+        return resolver.withBorrower(resolvedInput, mutating = true, hi = hi, userText = userText) { bs ->
             resolver.chooseLoan(
-                i,
+                resolvedInput,
                 bs,
                 open = true,
                 emptyOpenMessage = AiStrings.tr(hi, "${bs.borrower.name} has no open loans to edit.", "${bs.borrower.name} का संपादन के लिए कोई सक्रिय लोन नहीं है।"),
