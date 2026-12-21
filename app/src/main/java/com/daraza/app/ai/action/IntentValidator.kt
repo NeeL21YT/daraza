@@ -65,6 +65,7 @@ class IntentValidator(
     private val ids: IdGenerator = IdGenerator.Uuid,
     private val isHindi: suspend () -> Boolean = { false },
 ) {
+    private val resolver = EntityResolver(ledger)
 
     suspend fun validate(
         interpretation: Interpretation,
@@ -211,15 +212,15 @@ class IntentValidator(
                 } else {
                     val asOf = resolveQueryAsOfDate(i, activeUserText, topicPriorUserText)
                     when (val target = resolveQueryScope(i, activeUserText, topicPriorUserText, allowCarryover = followUp)) {
-                        is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, asOf, borrowerIds = target.borrowerIds))
-                        is QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = activeUserText) {
+                        is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, asOf, borrowerIds = target.borrowerIds))
+                        is EntityResolver.QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = activeUserText) {
                             if (looksLikeLoanDetailsQuery(activeUserText) && resolveTextDate(activeUserText, topicPriorUserText) == null) {
                                 Understanding.Query(LedgerQuery.LoanDetails(it.borrower.id))
                             } else {
                                 Understanding.Query(LedgerQuery.Outstanding(it.borrower.id, asOf))
                             }
                         }
-                        QueryTarget.Portfolio -> if (e.focus == QueryFocus.TOP_BORROWER) Understanding.Query(LedgerQuery.TopBorrowers) else Understanding.Query(LedgerQuery.Outstanding(null, asOf))
+                        EntityResolver.QueryTarget.Portfolio -> if (e.focus == QueryFocus.TOP_BORROWER) Understanding.Query(LedgerQuery.TopBorrowers) else Understanding.Query(LedgerQuery.Outstanding(null, asOf))
                     }
                 }
             }
@@ -231,9 +232,9 @@ class IntentValidator(
                         outstandingQuery(i, activeUserText, topicPriorUserText, explicitDate, hi)
                     } else {
                         when (val target = resolveQueryScope(i, activeUserText, topicPriorUserText, allowCarryover = followUp)) {
-                            is QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = activeUserText) { Understanding.Query(borrowerQueryForText(it.borrower.id, activeUserText, preferLoans = looksLikeLoanDetailsQuery(activeUserText))) }
-                            is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, explicitDate, borrowerIds = target.borrowerIds))
-                            QueryTarget.Portfolio -> when {
+                            is EntityResolver.QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = activeUserText) { Understanding.Query(borrowerQueryForText(it.borrower.id, activeUserText, preferLoans = looksLikeLoanDetailsQuery(activeUserText))) }
+                            is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, explicitDate, borrowerIds = target.borrowerIds))
+                            EntityResolver.QueryTarget.Portfolio -> when {
                                 e.focus == QueryFocus.ACTIVE_BORROWER_COUNT -> Understanding.Query(LedgerQuery.ActiveBorrowerCount)
                                 resolveQueryAsOfDate(i, activeUserText, activePriorUserText) != null -> outstandingQuery(i, activeUserText, activePriorUserText, resolveQueryAsOfDate(i, activeUserText, activePriorUserText), hi)
                                 else -> ask(i, "borrower_name", AiStrings.tr(hi, "Which borrower would you like to know about?", "आप किस उधारकर्ता के बारे में जानना चाहते हैं?"))
@@ -247,9 +248,9 @@ class IntentValidator(
                 resolveTextDate(activeUserText, activePriorUserText) != null && !looksLikeLoanDetailsQuery(activeUserText) ->
                     outstandingQuery(i, activeUserText, activePriorUserText, resolveTextDate(activeUserText, activePriorUserText), hi)
                 else -> when (val target = resolveQueryScope(i, activeUserText, activePriorUserText, allowCarryover = followUp)) {
-                    is QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = activeUserText) { Understanding.Query(LedgerQuery.LoanDetails(it.borrower.id)) }
-                    is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, resolveQueryAsOfDate(i, activeUserText, activePriorUserText), borrowerIds = target.borrowerIds))
-                    QueryTarget.Portfolio -> ask(i, "borrower_name", AiStrings.tr(hi, "Which borrower do you mean?", "आप किस उधारकर्ता की बात कर रहे हैं?"))
+                    is EntityResolver.QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = activeUserText) { Understanding.Query(LedgerQuery.LoanDetails(it.borrower.id)) }
+                    is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, resolveQueryAsOfDate(i, activeUserText, activePriorUserText), borrowerIds = target.borrowerIds))
+                    EntityResolver.QueryTarget.Portfolio -> ask(i, "borrower_name", AiStrings.tr(hi, "Which borrower do you mean?", "आप किस उधारकर्ता की बात कर रहे हैं?"))
                 }
             }
             IntentType.GET_REPAYMENT_HISTORY -> {
@@ -262,7 +263,7 @@ class IntentValidator(
                 val asOf = resolveQueryAsOfDate(i, activeUserText, activePriorUserText)
                 when {
                     looksLikeInterestQuery(activeUserText) || carriedInterest -> interestSummaryQuery(i, activeUserText, activePriorUserText, hi)
-                    !hasAllLoansCue(activeUserText) && !looksLikeExplicitMonthSummary(activeUserText) && resolveQueryScope(i, activeUserText, activePriorUserText, allowCarryover = followUp) !is QueryTarget.Portfolio ->
+                    !hasAllLoansCue(activeUserText) && !looksLikeExplicitMonthSummary(activeUserText) && resolveQueryScope(i, activeUserText, activePriorUserText, allowCarryover = followUp) !is EntityResolver.QueryTarget.Portfolio ->
                         routeBorrowerOrDefault(i, activeUserText, activePriorUserText, followUp, hi, explicitDate ?: asOf, defaultToLoans = true) {
                             Understanding.Query(LedgerQuery.Monthly(YearMonth.from(ledger.today)))
                         }
@@ -286,12 +287,6 @@ class IntentValidator(
         }
     }
 
-    private sealed interface QueryTarget {
-        data object Portfolio : QueryTarget
-        data class Single(val interpretation: Interpretation) : QueryTarget
-        data class Multiple(val borrowerIds: List<String>) : QueryTarget
-    }
-
     /**
      * Removes a borrower name the model made up. Kept ONLY when the user named them (including cross-script variants of an
      * active borrower mentioned in [userText]), OR when this turn is a genuine follow-up/continuation to [conversation]
@@ -300,7 +295,7 @@ class IntentValidator(
     private suspend fun dropInventedName(i: Interpretation, userText: String, conversation: List<String>): Interpretation {
         val name = i.entities.borrowerName?.trim()?.takeIf { it.isNotEmpty() } ?: return i
         if (i.resolvedBorrowerId != null || userText.isBlank()) return i
-        if (nameAppearsIn(userText, name)) return i
+        if (EntityResolver.nameAppearsIn(userText, name)) return i
         val inLedgerForUserText = ledger.portfolio().borrowers.any { b ->
             !b.borrower.isArchived &&
                 NameMatcher.mentionsBorrower(userText, b.borrower.name) &&
@@ -323,7 +318,7 @@ class IntentValidator(
             return if (inLedger) i else i.copy(entities = i.entities.copy(borrowerName = null))
         }
         if (shouldCarryBorrowerFromConversation(i, userText, conversation) &&
-            conversation.any { it.isNotBlank() && nameAppearsIn(it, name) }
+            conversation.any { it.isNotBlank() && EntityResolver.nameAppearsIn(it, name) }
         ) {
             return i
         }
@@ -386,9 +381,9 @@ class IntentValidator(
         val carry = looksLikeFollowUpQuery(userText, priorUserText) ||
             (userText.trim().split(Regex("\\s+")).size <= 8 && !hasAllLoansCue(userText) && !looksLikePortfolioQuery(userText))
         return when (val target = resolveQueryScope(i, userText, priorUserText, allowCarryover = carry)) {
-            is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.InterestRate(unit, null, target.borrowerIds))
-            is QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { Understanding.Query(LedgerQuery.InterestRate(unit, it.borrower.id)) }
-            QueryTarget.Portfolio -> Understanding.Query(LedgerQuery.InterestRate(unit))
+            is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.InterestRate(unit, null, target.borrowerIds))
+            is EntityResolver.QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { Understanding.Query(LedgerQuery.InterestRate(unit, it.borrower.id)) }
+            EntityResolver.QueryTarget.Portfolio -> Understanding.Query(LedgerQuery.InterestRate(unit))
         }
     }
 
@@ -397,9 +392,9 @@ class IntentValidator(
         val asOf = resolveQueryAsOfDate(i, userText, priorUserText) ?: if (followUp) resolveTextDate(priorUserText) else null
         val period = i.entities.timePeriod ?: TimePeriod.ALL_TIME
         return when (val target = resolveQueryScope(i, userText, priorUserText, allowCarryover = followUp)) {
-            is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Interest(period, borrowerId = null, asOfDate = asOf, borrowerIds = target.borrowerIds))
-            is QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { Understanding.Query(LedgerQuery.Interest(period, it.borrower.id, asOf)) }
-            QueryTarget.Portfolio -> Understanding.Query(LedgerQuery.Interest(period, borrowerId = null, asOfDate = asOf))
+            is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Interest(period, borrowerId = null, asOfDate = asOf, borrowerIds = target.borrowerIds))
+            is EntityResolver.QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { Understanding.Query(LedgerQuery.Interest(period, it.borrower.id, asOf)) }
+            EntityResolver.QueryTarget.Portfolio -> Understanding.Query(LedgerQuery.Interest(period, borrowerId = null, asOfDate = asOf))
         }
     }
 
@@ -407,9 +402,9 @@ class IntentValidator(
         val followUp = looksLikeFollowUpQuery(userText, priorUserText) || looksLikeSingleBorrowerCorrection(i, userText, priorUserText)
         val resolvedDate = asOf ?: if (followUp) resolveTextDate(priorUserText) else null
         return when (val target = resolveQueryScope(i, userText, priorUserText, allowCarryover = followUp)) {
-            is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, resolvedDate, borrowerIds = target.borrowerIds))
-            is QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { Understanding.Query(LedgerQuery.Outstanding(it.borrower.id, resolvedDate)) }
-            QueryTarget.Portfolio -> Understanding.Query(LedgerQuery.Outstanding(null, resolvedDate))
+            is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, resolvedDate, borrowerIds = target.borrowerIds))
+            is EntityResolver.QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { Understanding.Query(LedgerQuery.Outstanding(it.borrower.id, resolvedDate)) }
+            EntityResolver.QueryTarget.Portfolio -> Understanding.Query(LedgerQuery.Outstanding(null, resolvedDate))
         }
     }
 
@@ -418,121 +413,29 @@ class IntentValidator(
         userText: String,
         priorUserText: String,
         allowCarryover: Boolean,
-    ): QueryTarget {
-        val explicitMulti = explicitMultipleBorrowerIds(userText, i.entities.borrowerName)
-        if (explicitMulti.size >= 2) return QueryTarget.Multiple(explicitMulti)
-        val stripped = stripPortfolioCarryover(i, userText)
-        // If userText explicitly names a different active borrower than stale LLM entity (e.g. replying "Laxmi" after "Lakshmi"), trust userText.
-        val clearedIfCorrection = overrideStaleUnmatchedBorrower(stripped, userText)
-        val fromCurrent = recoverExplicitBorrower(clearedIfCorrection, userText)
-        if (fromCurrent.entities.borrowerName != null || fromCurrent.resolvedBorrowerId != null) return QueryTarget.Single(fromCurrent)
-        if (!allowCarryover || priorUserText.isBlank()) return QueryTarget.Portfolio
-        if (ALL_LOANS_CUE.containsMatchIn(userText) || ALL_LOANS_HINDI.any { userText.contains(it) }) return QueryTarget.Portfolio
-        val priorMulti = explicitMultipleBorrowerIds(priorUserText, null)
-        if (priorMulti.size >= 2) return QueryTarget.Multiple(priorMulti)
-        val fromPrior = recoverExplicitBorrower(fromCurrent, priorUserText)
-        return if (fromPrior.entities.borrowerName != null || fromPrior.resolvedBorrowerId != null) QueryTarget.Single(fromPrior) else QueryTarget.Portfolio
-    }
+    ): EntityResolver.QueryTarget =
+        resolver.resolveQueryScope(
+            i = i,
+            userText = userText,
+            priorUserText = priorUserText,
+            allowCarryover = allowCarryover,
+            hasAllLoans = hasAllLoansCue(userText),
+            stripPortfolioCarryover = ::stripPortfolioCarryover,
+        )
 
-    private suspend fun overrideStaleUnmatchedBorrower(i: Interpretation, userText: String): Interpretation {
-        val entityName = i.entities.borrowerName?.trim().takeIf { !it.isNullOrEmpty() } ?: return i
-        if (userText.isBlank() || NameMatcher.mentionsBorrower(userText, entityName)) return i
-        val active = ledger.portfolio().borrowers.filter { !it.borrower.isArchived }
-        val textWords = NameMatcher.normalize(userText).split(' ').filter { it.length >= 3 }.toSet()
-        val userMentionsReal = active.any { b ->
-            NameMatcher.normalize(b.borrower.name).split(' ').filter { it.length >= 3 }.any { bw ->
-                bw in textWords || (bw.length >= 4 && textWords.any { tw -> tw.length >= 4 && NameMatcher.phoneticKey(tw) == NameMatcher.phoneticKey(bw) })
-            }
-        }
-        return if (userMentionsReal) i.copy(entities = i.entities.copy(borrowerName = null), resolvedBorrowerId = null) else i
-    }
+    private suspend fun overrideStaleUnmatchedBorrower(i: Interpretation, userText: String): Interpretation =
+        resolver.overrideStaleUnmatchedBorrower(i, userText)
 
-    private suspend fun looksLikeSingleBorrowerCorrection(i: Interpretation, userText: String, priorUserText: String): Boolean {
-        if (priorUserText.isBlank() || userText.isBlank()) return false
-        val words = userText.trim().split(Regex("\\s+"))
-        if (words.size > 4 || hasNewLoanCue(userText) || looksLikeEditRequest(userText)) return false
-        if (i.resolvedBorrowerId != null) return true
-        val active = ledger.portfolio().borrowers.filter { !it.borrower.isArchived }
-        val textWords = NameMatcher.normalize(userText).split(' ').filter { it.length >= 3 }.toSet()
-        return active.any { b ->
-            NameMatcher.normalize(b.borrower.name).split(' ').filter { it.length >= 3 }.any { it in textWords }
-        }
-    }
+    private suspend fun looksLikeSingleBorrowerCorrection(i: Interpretation, userText: String, priorUserText: String): Boolean =
+        resolver.looksLikeSingleBorrowerCorrection(
+            i = i,
+            userText = userText,
+            priorUserText = priorUserText,
+            blockedByNewOrEdit = hasNewLoanCue(userText) || looksLikeEditRequest(userText),
+        )
 
-    private suspend fun explicitMultipleBorrowerIds(userText: String, entityBorrowerName: String?): List<String> {
-        val combined = listOf(userText, entityBorrowerName.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
-        if (combined.isBlank()) return emptyList()
-        val normCombined = NameMatcher.normalize(combined)
-        val availableWords = normCombined.split(' ').filter { it.length >= 3 }.toMutableSet()
-        val hasDevanagari = combined.any { it in '\u0900'..'\u097F' }
-        val active = ledger.portfolio().borrowers
-            .filter { !it.borrower.isArchived }
-            .sortedByDescending { NameMatcher.normalize(it.borrower.name).length }
-
-        val tokenToIds = LinkedHashMap<String, MutableList<String>>()
-        val matchedIds = HashSet<String>()
-        for (b in active) {
-            val normName = NameMatcher.normalize(b.borrower.name)
-            if (normName.isNotBlank() && Regex("""\b${Regex.escape(normName)}\b""").containsMatchIn(normCombined)) {
-                tokenToIds.getOrPut(normName) { ArrayList() }.add(b.borrower.id)
-                matchedIds += b.borrower.id
-                availableWords.removeAll(normName.split(' ').toSet())
-            }
-        }
-        for (b in active) {
-            if (b.borrower.id in matchedIds) continue
-            val normName = NameMatcher.normalize(b.borrower.name)
-            val nameWords = normName.split(' ').filter { it.length >= 3 }
-            val matchedWord = nameWords.firstOrNull { it in availableWords }
-            val key = when {
-                matchedWord != null -> matchedWord
-                hasDevanagari && NameMatcher.mentionsBorrower(combined, b.borrower.name) -> normName
-                else -> null
-            } ?: continue
-            tokenToIds.getOrPut(key) { ArrayList() }.add(b.borrower.id)
-        }
-        val unique = tokenToIds.values.mapNotNull { it.singleOrNull() }.distinct()
-        return if (unique.size >= 2) unique else emptyList()
-    }
-
-    /** Recovers an explicitly named active borrower if a small local model omitted borrower_name on a redirected query. */
-    private suspend fun recoverExplicitBorrower(i: Interpretation, userText: String): Interpretation {
-        if (i.entities.borrowerName != null || i.resolvedBorrowerId != null || userText.isBlank()) return i
-        if (ALL_LOANS_CUE.containsMatchIn(userText) || ALL_LOANS_HINDI.any { userText.contains(it) }) return i
-        val active = ledger.portfolio().borrowers.filter { !it.borrower.isArchived }
-        val normUser = NameMatcher.normalize(userText)
-        val textWords = normUser.split(' ').toSet()
-        val matched = active.filter { b ->
-            val nameWords = NameMatcher.normalize(b.borrower.name).split(' ').filter { it.length >= 3 }
-            nameWords.any { it in textWords } ||
-                (userText.any { it in '\u0900'..'\u097F' } && NameMatcher.mentionsBorrower(userText, b.borrower.name))
-        }
-        val exactFull = if (matched.size > 1) {
-            matched.filter { b ->
-                val bn = NameMatcher.normalize(b.borrower.name)
-                bn.isNotBlank() && Regex("""\b${Regex.escape(bn)}\b""").containsMatchIn(normUser)
-            }.takeIf { it.isNotEmpty() } ?: matched
-        } else matched
-        return when {
-            exactFull.size == 1 -> i.copy(resolvedBorrowerId = exactFull.single().borrower.id)
-            exactFull.size > 1 -> {
-                val token = exactFull.firstNotNullOfOrNull { b ->
-                    NameMatcher.normalize(b.borrower.name).split(' ').firstOrNull { it.length >= 3 && it in textWords }
-                }
-                if (token != null) i.copy(entities = i.entities.copy(borrowerName = token)) else i
-            }
-            else -> {
-                // Phonetic word match (e.g. ASR transcribed "Laxmi" as "Lakshmi"): keep the spoken word so withBorrower asks "Did you mean Laxmi?".
-                val phoneticToken = userText.trim().split(Regex("\\s+")).firstOrNull { rawWord ->
-                    val cleaned = NameMatcher.normalize(rawWord)
-                    cleaned.length >= 4 && active.any { b ->
-                        NameMatcher.normalize(b.borrower.name).split(' ').any { bw -> bw.length >= 4 && NameMatcher.phoneticKey(cleaned) == NameMatcher.phoneticKey(bw) }
-                    }
-                }?.let { NameMatcher.normalize(it).replaceFirstChar { ch -> ch.uppercase() } }
-                if (phoneticToken != null) i.copy(entities = i.entities.copy(borrowerName = phoneticToken)) else i
-            }
-        }
-    }
+    private suspend fun recoverExplicitBorrower(i: Interpretation, userText: String): Interpretation =
+        resolver.recoverExplicitBorrower(i, userText, hasAllLoansCue(userText))
 
     /** Clears an inferred borrower name when the user asked an overall/all-loans question without naming anyone or using a pronoun. */
     private fun stripPortfolioCarryover(i: Interpretation, userText: String): Interpretation {
@@ -556,11 +459,11 @@ class IntentValidator(
     ): Understanding {
         val explicitDate = resolveTextDate(userText, priorUserText)
         return when (val target = resolveQueryScope(i, userText, priorUserText, allowCarryover = followUp)) {
-            is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, explicitDate ?: asOf, borrowerIds = target.borrowerIds))
-            is QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { bs ->
+            is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, explicitDate ?: asOf, borrowerIds = target.borrowerIds))
+            is EntityResolver.QueryTarget.Single -> withBorrower(target.interpretation, mutating = false, hi = hi, userText = userText) { bs ->
                 Understanding.Query(borrowerQueryForText(bs.borrower.id, userText, preferLoans = defaultToLoans))
             }
-            QueryTarget.Portfolio -> if (asOf != null && asOf.isAfter(ledger.today)) {
+            EntityResolver.QueryTarget.Portfolio -> if (asOf != null && asOf.isAfter(ledger.today)) {
                 outstandingQuery(i, userText, priorUserText, asOf, hi)
             } else {
                 onPortfolio()
@@ -579,12 +482,12 @@ class IntentValidator(
         if (hasNewLoanCue(userText) || looksLikeEditRequest(userText)) return null
         val recovered = resolveQueryScope(i, userText, priorUserText, allowCarryover = followUp)
         val explicitDate = resolveTextDate(userText, priorUserText)
-        if (recovered !is QueryTarget.Single && recovered !is QueryTarget.Multiple) return null
+        if (recovered !is EntityResolver.QueryTarget.Single && recovered !is EntityResolver.QueryTarget.Multiple) return null
         return when {
             looksLikeInterestQuery(userText) || carriedInterest -> interestSummaryQuery(i, userText, priorUserText, hi)
             explicitDate != null && !looksLikeLoanDetailsQuery(userText) -> outstandingQuery(i, userText, priorUserText, explicitDate, hi)
-            recovered is QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, explicitDate, borrowerIds = recovered.borrowerIds))
-            recovered is QueryTarget.Single && (looksLikeLoanDetailsQuery(userText) || looksLikeRepaymentHistoryQuery(userText) || looksLikeBalanceQuery(userText)) ->
+            recovered is EntityResolver.QueryTarget.Multiple -> Understanding.Query(LedgerQuery.Outstanding(null, explicitDate, borrowerIds = recovered.borrowerIds))
+            recovered is EntityResolver.QueryTarget.Single && (looksLikeLoanDetailsQuery(userText) || looksLikeRepaymentHistoryQuery(userText) || looksLikeBalanceQuery(userText)) ->
                 withBorrower(recovered.interpretation, mutating = false, hi = hi, userText = userText) { bs ->
                     Understanding.Query(
                         when {
@@ -666,17 +569,17 @@ class IntentValidator(
         hi: Boolean,
     ): Understanding {
         val e = i.entities
-        val resolved = resolveBorrower(i, mutating = true, allowNew = true, hi = hi)
-        if (resolved is Resolution.Stop) return resolved.understanding
+        val resolved = resolver.resolveBorrower(i, mutating = true, allowNew = true, hi = hi)
+        if (resolved is EntityResolver.BorrowerResolution.Stop) return resolved.understanding
         val borrowerId: String?; val borrowerName: String; val newName: String?
         val existingSummary: BorrowerSummary?
         when (resolved) {
-            is Resolution.Existing -> { borrowerId = resolved.summary.borrower.id; borrowerName = resolved.summary.borrower.name; newName = null; existingSummary = resolved.summary }
-            is Resolution.New -> { borrowerId = null; borrowerName = resolved.name; newName = resolved.name; existingSummary = null }
-            is Resolution.Stop -> error("unreachable")
+            is EntityResolver.BorrowerResolution.Existing -> { borrowerId = resolved.summary.borrower.id; borrowerName = resolved.summary.borrower.name; newName = null; existingSummary = resolved.summary }
+            is EntityResolver.BorrowerResolution.New -> { borrowerId = null; borrowerName = resolved.name; newName = resolved.name; existingSummary = null }
+            is EntityResolver.BorrowerResolution.Stop -> error("unreachable")
         }
         val today = ledger.today
-        if (resolved is Resolution.Existing && i.resolvedLoanId != NEW_LOAN && !hasNewLoanCue(userText)) {
+        if (resolved is EntityResolver.BorrowerResolution.Existing && i.resolvedLoanId != NEW_LOAN && !hasNewLoanCue(userText)) {
             maybeClarifyNewOrEditLoan(i, resolved.summary, borrowerName, userText, today, hi)?.let { return it }
         }
         // If an unconfirmed loan proposal already exists for the same borrower and the user sends another create statement, ask whether to update or create new.
@@ -1671,54 +1574,14 @@ class IntentValidator(
         emptyOpenMessage: String? = null,
         hi: Boolean = false,
         onLoan: suspend (LoanSummary) -> Understanding,
-    ): Understanding {
-        val loans = bs.loans.filter { if (open) it.isOpen else it.status.countsInTotalsPublic() }
-        i.resolvedLoanId?.let { id -> loans.firstOrNull { it.loan.id == id }?.let { return onLoan(it) } }
-        return when {
-            loans.isEmpty() -> Understanding.Reject(
-                if (open) emptyOpenMessage ?: AiStrings.tr(hi, "${bs.borrower.name} has no open loans, so there is nothing to repay.", "${bs.borrower.name} का कोई सक्रिय लोन नहीं है।")
-                else AiStrings.tr(hi, "${bs.borrower.name} has no loans yet.", "${bs.borrower.name} का अभी कोई लोन नहीं है।"),
-            )
-            loans.size == 1 -> onLoan(loans[0])
-            else -> Understanding.Clarify(
-                AiStrings.tr(
-                    hi,
-                    "${bs.borrower.name} has ${loans.size} ${if (open) "open " else ""}loans. Which one do you mean?",
-                    "${bs.borrower.name} के ${loans.size} ${if (open) "सक्रिय " else ""}लोन हैं। आप किस लोन की बात कर रहे हैं?",
-                ),
-                loans.sortedBy { it.loan.lendingDate }.map { l ->
-                    Choice(
-                        AiStrings.tr(
-                            hi,
-                            "${l.loan.principal.formatInr()} lent ${DateFormatter.format(l.loan.lendingDate)} · owes ${l.outstanding.formatInr()}",
-                            "${DateFormatter.format(l.loan.lendingDate, true)} को ${l.loan.principal.formatInr()} · बकाया ${l.outstanding.formatInr()}",
-                        ),
-                        i.copy(resolvedBorrowerId = bs.borrower.id, resolvedLoanId = l.loan.id),
-                    )
-                },
-            )
-        }
-    }
-
-    private fun com.daraza.app.domain.model.LoanStatus.countsInTotalsPublic() = this != com.daraza.app.domain.model.LoanStatus.DRAFT && this != com.daraza.app.domain.model.LoanStatus.CANCELLED
-
-    private sealed interface Resolution {
-        data class Existing(val summary: BorrowerSummary) : Resolution
-        data class New(val name: String) : Resolution
-        data class Stop(val understanding: Understanding) : Resolution
-    }
+    ): Understanding = resolver.chooseLoan(i, bs, open, emptyOpenMessage, hi, onLoan)
 
     private suspend fun needsBorrower(
         i: Interpretation,
         hi: Boolean,
         userText: String = "",
         then: suspend (BorrowerSummary) -> Understanding,
-    ): Understanding =
-        if (i.entities.borrowerName == null && i.resolvedBorrowerId == null) {
-            ask(i, "borrower_name", AiStrings.tr(hi, "Which borrower do you mean?", "आप किस उधारकर्ता की बात कर रहे हैं?"))
-        } else {
-            withBorrower(i, mutating = false, hi = hi, userText = userText, then = then)
-        }
+    ): Understanding = resolver.needsBorrower(i, hi, userText, then)
 
     private suspend fun withBorrower(
         i: Interpretation,
@@ -1726,146 +1589,11 @@ class IntentValidator(
         hi: Boolean,
         userText: String = "",
         then: suspend (BorrowerSummary) -> Understanding,
-    ): Understanding =
-        when (val r = resolveBorrower(i, mutating, allowNew = false, hi = hi, userText = userText)) {
-            is Resolution.Existing -> then(r.summary)
-            is Resolution.Stop -> r.understanding
-            is Resolution.New -> error("unreachable")
-        }
-
-    /**
-     * Never guesses between people. One exact or one partial match is used (the confirmation card always shows the full name);
-     * several matches become a question; only a near-miss spelling becomes a "did you mean" question.
-     */
-    private suspend fun resolveBorrower(
-        i: Interpretation,
-        mutating: Boolean,
-        allowNew: Boolean,
-        hi: Boolean,
-        userText: String = "",
-    ): Resolution {
-        val borrowers = ledger.portfolio().borrowers.filter { !mutating || !it.borrower.isArchived }
-        if (i.resolvedBorrowerId == NEW_BORROWER && allowNew) i.entities.borrowerName?.let { return Resolution.New(it.trim()) }
-        i.resolvedBorrowerId?.let { id -> borrowers.firstOrNull { it.borrower.id == id }?.let { return Resolution.Existing(it) } }
-        val name = i.entities.borrowerName?.trim()?.takeIf { it.isNotEmpty() }
-            ?: return Resolution.Stop(ask(i, "borrower_name", AiStrings.tr(hi, "Who is this for?", "यह किसके लिए है?")))
-        val match = NameMatcher.find(name, borrowers.map { it.borrower.id to it.borrower.name })
-        val byId = borrowers.associateBy { it.borrower.id }
-        fun describe(b: BorrowerSummary): String = buildString {
-            append(b.borrower.name)
-            b.borrower.phoneNumber?.takeIf { it.length >= 4 }?.let { append(" · …").append(it.takeLast(4)) }
-            if (b.openLoanCount > 0) append(AiStrings.tr(hi, " · owes ", " · बकाया ")).append(b.totalOutstanding.formatInr())
-            else append(AiStrings.tr(hi, " · no open loans", " · कोई सक्रिय लोन नहीं"))
-        }
-        if (match.crossScript && allowNew && match.quality != NameMatcher.Quality.NONE) {
-            val question = if (match.ids.size == 1) {
-                val existingName = byId.getValue(match.ids[0]).borrower.name
-                AiStrings.tr(
-                    hi,
-                    "I found \"$existingName\" in your ledger (matching \"$name\"). Should I use this existing borrower or add \"$name\" as a new one?",
-                    "आपके खाते में \"$existingName\" मिला (\"$name\" से मिलता हुआ)। क्या मैं इसी मौजूदा उधारकर्ता को चुनूँ या \"$name\" को नया उधारकर्ता जोड़ूँ?",
-                )
-            } else {
-                AiStrings.tr(
-                    hi,
-                    "I found ${match.ids.size} existing borrowers matching \"$name\". Which one do you mean, or is this a new borrower?",
-                    "\"$name\" से मिलते ${match.ids.size} मौजूदा उधारकर्ता मिले। आप किसे चुनना चाहते हैं, या यह नया उधारकर्ता है?",
-                )
-            }
-            return Resolution.Stop(
-                Understanding.Clarify(
-                    question,
-                    match.ids.take(4).map { id ->
-                        Choice("${AiStrings.tr(hi, "Use existing: ", "मौजूदा चुनें: ")}${describe(byId.getValue(id))}", i.copy(resolvedBorrowerId = id))
-                    } + Choice(
-                        AiStrings.tr(hi, "No, add \"$name\" as a new borrower", "नहीं, \"$name\" को नए उधारकर्ता के रूप में जोड़ें"),
-                        i.copy(resolvedBorrowerId = NEW_BORROWER),
-                    ),
-                ),
-            )
-        }
-        return when (match.quality) {
-            NameMatcher.Quality.EXACT, NameMatcher.Quality.PARTIAL -> when (match.ids.size) {
-                1 -> Resolution.Existing(byId.getValue(match.ids[0]))
-                else -> Resolution.Stop(Understanding.Clarify(
-                    AiStrings.tr(
-                        hi,
-                        "You have ${match.ids.size} borrowers matching \"$name\". Which one do you mean?",
-                        "\"$name\" नाम से मिलते ${match.ids.size} उधारकर्ता हैं। आप किसकी बात कर रहे हैं?",
-                    ),
-                    match.ids.map { id -> Choice(describe(byId.getValue(id)), i.copy(resolvedBorrowerId = id)) },
-                ))
-            }
-            NameMatcher.Quality.FUZZY -> {
-                val prompt = if (match.ids.size == 1) {
-                    val candidateName = byId.getValue(match.ids[0]).borrower.name
-                    AiStrings.tr(
-                        hi,
-                        "No user named \"$name\" found. Did you mean $candidateName?",
-                        "\"$name\" नाम का कोई व्यक्ति नहीं मिला। क्या आपका मतलब $candidateName से था?",
-                    )
-                } else {
-                    AiStrings.tr(
-                        hi,
-                        "No user named \"$name\" found. Did you mean one of these?",
-                        "\"$name\" नाम का कोई व्यक्ति नहीं मिला। क्या आपका मतलब इनमें से किसी से था?",
-                    )
-                }
-                Resolution.Stop(Understanding.Clarify(
-                    prompt,
-                    match.ids.take(4).map { id -> Choice(describe(byId.getValue(id)), i.copy(resolvedBorrowerId = id)) } +
-                        if (allowNew) listOf(Choice(AiStrings.tr(hi, "No, add \"$name\" as a new borrower", "नहीं, \"$name\" को नए उधारकर्ता के रूप में जोड़ें"), i.copy(resolvedBorrowerId = NEW_BORROWER))) else emptyList(),
-                ))
-            }
-            NameMatcher.Quality.NONE -> when {
-                allowNew -> Resolution.New(name)
-                userText.isNotBlank() -> {
-                    val parsedRate = extractRateFromText(userText)
-                    val parsedDue = extractLoanDueDateFromText(userText, ledger.today)
-                    val parsedLoanType = if (parsedDue != null) LoanType.FIXED_TERM else i.entities.loanType ?: parseLoanTypeFromText(userText)
-                    val createLoanChoice = Choice(
-                        AiStrings.tr(hi, "Create a new loan for \"$name\"", "\"$name\" के लिए नया लोन बनाएँ"),
-                        Interpretation(
-                            IntentType.CREATE_LOAN,
-                            Entities(
-                                borrowerName = name,
-                                principalPaise = i.entities.principalPaise ?: i.entities.amountPaise ?: extractExplicitRupeesPaise(userText),
-                                rate = i.entities.rate ?: parsedRate?.first,
-                                ratePeriod = i.entities.ratePeriod ?: parsedRate?.second,
-                                interestType = i.entities.interestType ?: parseInterestTypeFromText(userText),
-                                compounding = i.entities.compounding ?: parseCompoundingFromText(userText),
-                                loanType = parsedLoanType,
-                                maturityDate = i.entities.maturityDate ?: parsedDue?.toString(),
-                            ),
-                            resolvedBorrowerId = NEW_BORROWER,
-                        ),
-                    )
-                    val addBorrowerChoice = Choice(
-                        AiStrings.tr(hi, "Add \"$name\" as a new borrower", "\"$name\" को नए उधारकर्ता के रूप में जोड़ें"),
-                        Interpretation(IntentType.ADD_BORROWER, Entities(borrowerName = name, phoneNumber = i.entities.phoneNumber)),
-                    )
-                    Resolution.Stop(
-                        Understanding.Clarify(
-                            AiStrings.tr(
-                                hi,
-                                "I couldn't find a borrower named \"$name\" in your ledger. Would you like to add \"$name\" as a new borrower or create a new loan?",
-                                "आपके खाते में \"$name\" नाम का कोई उधारकर्ता नहीं मिला। क्या आप \"$name\" को नया उधारकर्ता जोड़ना या नया लोन बनाना चाहते हैं?",
-                            ),
-                            listOf(createLoanChoice, addBorrowerChoice),
-                        ),
-                    )
-                }
-                else -> Resolution.Stop(Understanding.Reject(AiStrings.tr(hi, "I couldn't find a borrower named \"$name\" in your ledger.", "आपके खाते में \"$name\" नाम का कोई उधारकर्ता नहीं मिला।")))
-            }
-        }
-    }
+    ): Understanding = resolver.withBorrower(i, mutating, hi, userText, then)
 
     /** Prefers the model's own (language-matched) question when it asked about the same missing field; otherwise a local one. */
-    private fun ask(i: Interpretation, field: String, fallback: String): Understanding {
-        val modelQuestion = i.clarificationQuestion
-        val modelAskedThis = i.missingFields.any { it.equals(field, ignoreCase = true) } || (field == "interest_period" && i.missingFields.any { it.contains("period", true) })
-        return Understanding.Clarify(if (modelQuestion != null && modelAskedThis && i.missingFields.size <= 1) modelQuestion else fallback)
-    }
+    private fun ask(i: Interpretation, field: String, fallback: String): Understanding =
+        clarifyMissingField(i, field, fallback)
 
     // ------------------------------------------------------------------ pending proposal & anti-echo smart conditions
 
@@ -2110,19 +1838,8 @@ class IntentValidator(
         return null
     }
 
-    private suspend fun hasDifferentExistingBorrower(userText: String, pending: ProposedAction): Boolean {
-        val pendingName = when (pending) {
-            is CreateLoanAction -> pending.borrowerName
-            is RecordRepaymentAction -> pending.borrowerName
-            is EditLoanAction -> pending.borrowerName
-            is AddBorrowerAction -> pending.name
-        }
-        val active = ledger.portfolio().borrowers.filter { !it.borrower.isArchived }
-        return active.any {
-            NameMatcher.mentionsBorrower(userText, it.borrower.name) &&
-                NameMatcher.normalize(it.borrower.name) != NameMatcher.normalize(pendingName)
-        }
-    }
+    private suspend fun hasDifferentExistingBorrower(userText: String, pending: ProposedAction): Boolean =
+        resolver.hasDifferentExistingBorrower(userText, pending)
 
     private fun handleGeneralOrUnclear(i: Interpretation, userText: String, clarify: Boolean, hi: Boolean): Understanding {
         val raw = if (clarify) i.clarificationQuestion else i.reply
@@ -2259,7 +1976,7 @@ class IntentValidator(
                 if (borrowerName == null && resolvedBorrowerId == null) {
                     borrowerName = explicitName
                     resolvedBorrowerId = rec.resolvedBorrowerId
-                } else if (borrowerName != null && !nameAppearsIn(userText, borrowerName) && (explicitName != null || rec.resolvedBorrowerId != null)) {
+                } else if (borrowerName != null && !EntityResolver.nameAppearsIn(userText, borrowerName) && (explicitName != null || rec.resolvedBorrowerId != null)) {
                     // User explicitly named someone in this lending sentence while model copied an unrelated name from history.
                     borrowerName = explicitName
                     resolvedBorrowerId = rec.resolvedBorrowerId
@@ -2347,16 +2064,6 @@ class IntentValidator(
         EntityExtractor.extractLoanDueDateFromText(userText, baseDate, ledger.today)
 
     companion object {
-        /** True when [name] (as a model wrote it) was actually said in [text], allowing spelling variants. */
-        private fun nameAppearsIn(text: String, name: String): Boolean {
-            if (text.isBlank()) return false
-            if (NameMatcher.mentionsBorrower(text, name)) return true
-            val words = NameMatcher.normalize(text).split(' ').filter { it.isNotBlank() }
-            return NameMatcher.normalize(name).split(' ').filter { it.length >= 3 }.any { nw ->
-                nw in words || (nw.length >= 4 && words.any { w -> w.length >= 4 && NameMatcher.phoneticKey(w) == NameMatcher.phoneticKey(nw) })
-            }
-        }
-
         /** Sentinel for "the user chose to add a new borrower". */
         const val NEW_BORROWER = "new"
         /** Sentinel for "the user explicitly chose to create a new loan rather than edit an existing one". */
@@ -2534,10 +2241,10 @@ class IntentValidator(
             if (!looksLikeCreateLoanClarificationMessage(prev)) return false
             if (hasNewLoanCue(userText) || looksLikeCreateLoanStatement(userText)) {
                 val explicit = extractBorrowerNameFromLoanText(userText)
-                if (explicit != null && !nameAppearsIn(prev, explicit)) {
+                if (explicit != null && !EntityResolver.nameAppearsIn(prev, explicit)) {
                     val prevUserLoan = recentTurns.firstOrNull { looksLikeCreateLoanStatement(it) }
                     val prevBorrower = prevUserLoan?.let(::extractBorrowerNameFromLoanText)
-                    if (prevBorrower != null && !nameAppearsIn(userText, prevBorrower)) return false
+                    if (prevBorrower != null && !EntityResolver.nameAppearsIn(userText, prevBorrower)) return false
                 }
                 return true
             }
