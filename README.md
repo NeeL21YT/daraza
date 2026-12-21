@@ -13,7 +13,7 @@ It is made for people who would rather talk than type: small shopkeepers, local 
 | | |
 |---|---|
 | **Package** | `com.daraza.app` |
-| **Version** | 0.6.2 (versionCode 8) |
+| **Version** | 0.6.3 (versionCode 9) |
 | **Platform** | Android 8.0+ (`minSdk 26`, `compileSdk`/`targetSdk 37`) |
 | **Stack** | Kotlin, Jetpack Compose, Material 3, Room, DataStore |
 | **Interface languages** | English and Hindi |
@@ -466,8 +466,10 @@ Development has used two overlapping "Stage" numbering schemes. The first (capab
 | `78bfc41` | 0.6.2 | Three-page first-run onboarding (English and Hindi), shown once and persisted in preferences |
 | `77d5d5b` | | Typed amount/rate precedence over garbled model output; speaker-word stripping from names |
 | `0782e23`, `40db08c`, `96abe60` | | Local AI default with startup auto-load; expanded `EditProposalDialog`; `"Copy previous"` composer button; Hindi + English default speech mode; borrow-from-me & relative-month date fixes |
-| `7db8c2a`–`f531e79`, `9b78a87`, `929d209`, `dd2063b` | | **Incremental NLU Refactor (Phases 1–7):** extracted `EntityExtractor`, `EntityResolver`, `ContextManager`, `GrammaticalRoleAnalyzer`, `IntentRegistry`, and `NluValidator` behind `IntentValidator` facade; `251`-case JVM regression corpus (`v1.0`); `68`-case on-device GGUF eval (`v2.0`); [`docs/NLU_ARCHITECTURE.md`](docs/NLU_ARCHITECTURE.md) |
 | `3020897` | | Wrapped maturity quick-choice pills in `CreateLoanScreen` using `FlowRow` |
+| `7db8c2a`–`f531e79`, `9b78a87`, `929d209`, `dd2063b` | | **Incremental NLU Refactor (Phases 1–7):** extracted `EntityExtractor`, `EntityResolver`, `ContextManager`, `GrammaticalRoleAnalyzer`, `IntentRegistry`, and `NluValidator` behind `IntentValidator` facade; `251`-case JVM regression corpus (`v1.0`); `68`-case on-device GGUF eval (`v2.0`); [`docs/NLU_ARCHITECTURE.md`](docs/NLU_ARCHITECTURE.md) |
+| `37f7330` | | Documentation sync (`README.md`, `FINANCIAL_ENGINE.md`) |
+| `v0.6.3` | 0.6.3 | Release bump to `0.6.3` (`versionCode 9`) |
 
 ---
 
