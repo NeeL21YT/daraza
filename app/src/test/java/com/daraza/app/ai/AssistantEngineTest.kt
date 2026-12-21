@@ -535,5 +535,29 @@ class AssistantEngineTest {
         assertFalse(allAns.text.contains("from Laxmi"))
         assertTrue(allAns.lines.any { it.label.startsWith("Priya Das") })
         assertTrue(allAns.lines.any { it.label.startsWith("Laxmi") })
+
+        // "Munch took 2000 rupees from me at 5% interest and he will return it on the next month first day" creates Munch's loan, never portfolio interest.
+        val munchLocal = ScriptedProvider(
+            text("""{"intent":"GET_INTEREST_SUMMARY","entities":{}}"""),
+        )
+        val engMunch = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), settings, { ledger.today }, munchLocal)
+        val munchAsk = engMunch.handle(user("Munch took 2000 rupees from me at 5% interest and he will return it on the next month first day")) as EngineResult.Clarification
+        assertTrue(munchAsk.question.contains("5%"))
+        val munchProposal = (engMunch.resolve(munchAsk.choices[0].interpretation, fromChoice = true) as EngineResult.Proposal).action as com.daraza.app.ai.action.CreateLoanAction
+        assertEquals("Munch", munchProposal.borrowerName)
+        assertEquals(200_000L, munchProposal.principalPaise)
+        assertEquals(java.time.YearMonth.from(ledger.today).plusMonths(1).atDay(1).toString(), munchProposal.maturityDate)
+
+        // Even if the local model fails with InvalidResponse on a lending sentence with "interest", keyword routing hands off to CREATE_LOAN.
+        val munchFallbackAsk = eng.handle(user("Munch took 2000 rupees from me at 5% interest and he will return it on the next month first day")) as EngineResult.Clarification
+        assertTrue(munchFallbackAsk.question.contains("5%"))
+
+        // Hindi colloquial "मेरे से ₹2000 लिए 5% ब्याज पर और वह मुझे अगले महीने ही लौटा देगा" also hands off cleanly to CREATE_LOAN.
+        val hindiMunchAsk = eng.handle(user("मंथ्स ने मेरे से ₹2000 लिए 5% ब्याज पर और वह मुझे अगले महीने ही लौटा देगा")) as EngineResult.Clarification
+        assertTrue(hindiMunchAsk.question.contains("5%"))
+        val hindiProposal = (engMunch.resolve(hindiMunchAsk.choices[0].interpretation, fromChoice = true) as EngineResult.Proposal).action as com.daraza.app.ai.action.CreateLoanAction
+        assertEquals("मंथ्स", hindiProposal.borrowerName)
+        assertEquals(200_000L, hindiProposal.principalPaise)
+        assertEquals(ledger.today.plusMonths(1).toString(), hindiProposal.maturityDate)
     }
 }

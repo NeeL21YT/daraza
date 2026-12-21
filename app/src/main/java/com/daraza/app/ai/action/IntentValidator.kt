@@ -86,11 +86,12 @@ class IntentValidator(
         if (!fromChoice && pendingProposal != null && activeUserText.isNotBlank()) {
             handlePendingProposalTurn(i, activeUserText, recentTurns, pendingProposal, hi)?.let { return it }
         }
+        val explicitEdit = looksLikeEditRequest(activeUserText) || (i.intent == IntentType.EDIT_LOAN && !looksLikeCreateLoanStatement(activeUserText))
+        val explicitAddBorrower = i.intent == IntentType.ADD_BORROWER && !looksLikeCreateLoanStatement(activeUserText)
         if (!fromChoice &&
             (looksLikeCreateLoanStatement(activeUserText) || isContinuingCreateLoanConversation(activeUserText, recentTurns)) &&
-            !looksLikeEditRequest(activeUserText) &&
-            i.intent != IntentType.EDIT_LOAN &&
-            i.intent != IntentType.ADD_BORROWER
+            !explicitEdit &&
+            !explicitAddBorrower
         ) {
             return createLoanWithContext(i, activeUserText, recentTurns, pendingProposal, hi)
         }
@@ -498,16 +499,23 @@ class IntentValidator(
         if (i.entities.borrowerName != null || i.resolvedBorrowerId != null || userText.isBlank()) return i
         if (ALL_LOANS_CUE.containsMatchIn(userText) || ALL_LOANS_HINDI.any { userText.contains(it) }) return i
         val active = ledger.portfolio().borrowers.filter { !it.borrower.isArchived }
-        val textWords = NameMatcher.normalize(userText).split(' ').toSet()
+        val normUser = NameMatcher.normalize(userText)
+        val textWords = normUser.split(' ').toSet()
         val matched = active.filter { b ->
             val nameWords = NameMatcher.normalize(b.borrower.name).split(' ').filter { it.length >= 3 }
             nameWords.any { it in textWords } ||
                 (userText.any { it in '\u0900'..'\u097F' } && NameMatcher.mentionsBorrower(userText, b.borrower.name))
         }
+        val exactFull = if (matched.size > 1) {
+            matched.filter { b ->
+                val bn = NameMatcher.normalize(b.borrower.name)
+                bn.isNotBlank() && Regex("""\b${Regex.escape(bn)}\b""").containsMatchIn(normUser)
+            }.takeIf { it.isNotEmpty() } ?: matched
+        } else matched
         return when {
-            matched.size == 1 -> i.copy(resolvedBorrowerId = matched.single().borrower.id)
-            matched.size > 1 -> {
-                val token = matched.firstNotNullOfOrNull { b ->
+            exactFull.size == 1 -> i.copy(resolvedBorrowerId = exactFull.single().borrower.id)
+            exactFull.size > 1 -> {
+                val token = exactFull.firstNotNullOfOrNull { b ->
                     NameMatcher.normalize(b.borrower.name).split(' ').firstOrNull { it.length >= 3 && it in textWords }
                 }
                 if (token != null) i.copy(entities = i.entities.copy(borrowerName = token)) else i
@@ -728,6 +736,38 @@ class IntentValidator(
                 runCatching { YearMonth.of(year, month).atEndOfMonth() }.getOrNull()?.let { d ->
                     specific += TextDateHit(m.range.first, m.range.last + 1, d)
                 }
+            }
+        }
+        REL_DAY_THEN_MONTH_IN_TEXT.findAll(userText).forEach { m ->
+            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
+            val rawDay = listOf(1, 2, 3).firstNotNullOfOrNull { idx -> m.groupValues.getOrNull(idx)?.takeIf { it.isNotBlank() } } ?: return@forEach
+            val relMonth = m.groupValues[4]
+            resolveRelativeMonthDate(ledger.today, relMonth, rawDay)?.let { d ->
+                specific += TextDateHit(m.range.first, m.range.last + 1, d)
+            }
+        }
+        REL_MONTH_THEN_DAY_IN_TEXT.findAll(userText).forEach { m ->
+            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
+            val relMonth = m.groupValues[1]
+            val rawDay = m.groupValues[2]
+            resolveRelativeMonthDate(ledger.today, relMonth, rawDay)?.let { d ->
+                specific += TextDateHit(m.range.first, m.range.last + 1, d)
+            }
+        }
+        NEXT_MONTH_CUE.findAll(userText).forEach { m ->
+            if (specific.any { m.range.first < it.end && m.range.last + 1 > it.start }) return@forEach
+            specific += TextDateHit(m.range.first, m.range.last + 1, ledger.today.plusMonths(1))
+        }
+        NEXT_MONTH_HINDI.forEach { token ->
+            var start = 0
+            while (true) {
+                val idx = userText.indexOf(token, start)
+                if (idx < 0) break
+                val end = idx + token.length
+                if (specific.none { idx < it.end && end > it.start }) {
+                    specific += TextDateHit(idx, end, ledger.today.plusMonths(1))
+                }
+                start = end
             }
         }
         RELATIVE_DURATION_IN_TEXT.findAll(userText).forEach { m ->
@@ -1811,10 +1851,10 @@ class IntentValidator(
         if (END_OF_THIS_MONTH_CUE.containsMatchIn(userText) || END_OF_THIS_MONTH_HINDI.any { userText.contains(it) }) {
             return YearMonth.from(ledger.today).atEndOfMonth()
         }
+        resolveTextDate(userText, priorText)?.let { return it }
         if (NEXT_MONTH_CUE.containsMatchIn(userText) || NEXT_MONTH_HINDI.any { userText.contains(it) }) {
             return ledger.today.plusMonths(1)
         }
-        resolveTextDate(userText, priorText)?.let { return it }
         HINDI_RELATIVE_DURATION_IN_TEXT.find(userText)?.let { m ->
             val count = m.groupValues[1].toLongOrNull() ?: return null
             return when (m.groupValues[2]) {
@@ -2776,10 +2816,12 @@ class IntentValidator(
         )
         private val VAGUE_MONTH_NO_DAY_HINDI = listOf("इस महीने", "इसी महीने", "पिछले महीने", "इस माह", "पिछले माह")
         private val EXPLICIT_REPAY_HINGLISH = Regex(
-            """\bne\b(?:\s+mujhe|\s+mere\s+ko)?\b.*\b(?:diye|diya|di|wapas|vapas|lauta|lotaya|lotaye|chukaya|chukaye|jama|paid|returned|repaid)\b""",
+            """\bne\b(?:\s+mujhe|\s+mere\s+ko)?\b.*\b(?:diye|diya|di|wapas\s+(?:kiye|kiya|ki|diye|diya|di|kar\s+(?:diye|diya))|vapas\s+(?:kiye|kiya|ki|diye|diya|di|kar\s+(?:diye|diya))|lauta(?:ya|ye|yi|\s+(?:diye|diya|di))|lotaya|lotaye|chukaya|chukaye|jama\s+(?:kiye|kiya|ki|kar\s+(?:diye|diya))|paid|returned|repaid)\b""",
             RegexOption.IGNORE_CASE,
         )
-        private val EXPLICIT_REPAY_HINDI = Regex("""ने(?:\s+मुझे)?.*(?:दिए|दिया|दी|लौटा|वापस|चुका|जमा)""")
+        private val EXPLICIT_REPAY_HINDI = Regex(
+            """ने(?:\s+मुझे)?.*(?:लौटा(?:या|ये|ए|ई|\s*(?:दिए|दिया|दी))|वापस\s*(?:किए|किया|की|दिए|दिया|दी|कर\s*(?:दिए|दिया|दी))|चुका(?:या|ये|ए|ई|\s*(?:दिए|दिया|दी))|जमा\s*(?:किए|किया|की|कर\s*(?:दिए|दिया|दी))|(?:दिए|दिया|दी))(?!\p{L})""",
+        )
         private val EXPLICIT_REPAY_ENGLISH = Regex("""\b(?:paid|returned|repaid|gave\s+back)\b""", RegexOption.IGNORE_CASE)
         private val QUESTION_START_OR_INTERROGATIVE = Regex(
             """\b(?:when|did|how\s+much|kitna|kitne|kitni|kab|kya)\b|\?""",
@@ -2798,7 +2840,7 @@ class IntentValidator(
             RegexOption.IGNORE_CASE,
         )
         private val DUE_CLAUSE_CUE = Regex(
-            """(?:\b(?:till|until|due(?:\s+on)?|before|for|repay(?:ment)?(?:\s+in|\s+on|\s+by)?|return(?:\s+it(?:\s+to\s+me)?)?(?:\s+on|\s+by|\s+in|\s+after)?|lauta(?:ye(?:gi|ga)?|na|ne|de(?:gi|ga)?)?|wapas\s+(?:kare(?:gi|ga)?|kar\s+de(?:gi|ga)?|de(?:gi|ga)?)?|vapas\s+(?:kare(?:gi|ga)?|de(?:gi|ga)?)?|chuka(?:ye(?:gi|ga)?|de(?:gi|ga)?)?)\b|लौटा(?:एगी|एगा|ए|ना|ने)?|वापस\s*(?:करेगी|करेगा|देगी|देगा)?)\s+(.+)$""",
+            """(?:\b(?:till|until|due(?:\s+on)?|before|for|repay(?:ment)?(?:\s+in|\s+on|\s+by)?|return(?:\s+it(?:\s+to\s+me)?)?(?:\s+(?:on|by|in|after|before))?|pay(?:able)?(?:\s+it)?(?:\s+(?:on|by|in|before))?|lauta(?:ye(?:gi|ga)?|na|ne|de(?:gi|ga)?)?|wapas\s+(?:kare(?:gi|ga)?|kar\s+de(?:gi|ga)?|de(?:gi|ga)?)?|vapas\s+(?:kare(?:gi|ga)?|de(?:gi|ga)?)?|chuka(?:ye(?:gi|ga)?|de(?:gi|ga)?)?)\b|लौटा(?:\s*(?:देगा|देगी|देंगे|एगा|एगी|ए|ना|ने))?|वापस\s*(?:करेगा|करेगी|देगा|देगी|कर\s*(?:देगा|देगी))?|चुका\s*(?:देगा|देगी|एगा|एगी)?)\s+(.+)$""",
             RegexOption.IGNORE_CASE,
         )
         private val OPEN_ENDED_TEXT_CUE = Regex(
@@ -2827,14 +2869,42 @@ class IntentValidator(
             """\b(this loan|the loan|it\b|pending loan|pending proposal|is loan|ye loan|yeh loan)\b""",
             RegexOption.IGNORE_CASE,
         )
-        private val ENGLISH_LEND_VERB = Regex(
-            """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+[a-z].*\b(?:loan|rupees|rs|₹|interest)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
+        private const val REL_NEXT_MONTH_CORE = """(?:next\s+month|following\s+month|coming\s+month|ag[ae]?le\s+mahin[ae]|aane\s+wale\s+mahin[ae]|अगले\s+(?:महीने|माह)|आने\s+वाले\s+(?:महीने|माह))"""
+        private const val REL_THIS_MONTH_CORE = """(?:(?:this|current)\s+month|isi?\s+mahin[ae]|(?:इस|इसी)\s+(?:महीने|माह))"""
+        private const val REL_MONTH_CORE = """(?:the\s+)?(?:$REL_NEXT_MONTH_CORE|$REL_THIS_MONTH_CORE)"""
+        private const val REL_ORDINAL_AND_BOUNDARY_ALT = "last|end|ending|aakhiri|akhiri|ant|अंत|आखिरी|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth"
+        private val REL_NEXT_MONTH_TEST = Regex("""next|following|coming|agl|agale|aane|अगले|आने""", RegexOption.IGNORE_CASE)
+        private val REL_BOUNDARY_END = setOf("last", "end", "ending", "aakhiri", "akhiri", "ant", "अंत", "आखिरी")
+        private val REL_DAY_THEN_MONTH_IN_TEXT = Regex(
+            """(?<![\p{L}\d])(?:($REL_ORDINAL_AND_BOUNDARY_ALT)\s+(?:days?\s+(?:of\s+(?:the\s+)?)?|of\s+(?:the\s+)?|tarikh\s+(?:of\s+|ki\s+)?|tareekh\s+(?:of\s+|ki\s+)?|की\s+|को\s+|तारीख\s+)?|([0-3]?\d)(?:st|nd|rd|th)\s+(?:days?\s+(?:of\s+(?:the\s+)?)?|of\s+(?:the\s+)?)?|($DAY_WORD_ALT|$HINDI_DAY_WORD_ALT|[0-3]?\d)\s+(?:days?\s+of(?:\s+the)?|of(?:\s+the)?|tarikh\s+(?:of\s+|ki\s+)?|tareekh\s+(?:of\s+|ki\s+)?|की\s+तारीख|की|तारीख)\s+)($REL_MONTH_CORE)(?![\p{L}\d])""",
             RegexOption.IGNORE_CASE,
         )
-        private val HINGLISH_LEND_CUE = Regex("""\bko\b.*\b(?:udhaar|udhar|loan)\b|\bko\b.*\b(?:diye|diya)\b""", RegexOption.IGNORE_CASE)
-        private val HINDI_LEND_CUE = Regex("""को.*(?:उधार|लोन|दिए|दिया)""")
+        private val REL_MONTH_THEN_DAY_IN_TEXT = Regex(
+            """(?<![\p{L}\d])($REL_MONTH_CORE)(?:'s)?\s+(?:(?:on|in|ki|ka|ke|को|की|के|में)\s+)*(?:(?:day|tarikh|tareekh|तारीख)\s+)?($REL_ORDINAL_AND_BOUNDARY_ALT|$DAY_WORD_ALT|$HINDI_DAY_WORD_ALT|[0-3]?\d)(?:st|nd|rd|th)?(?:\s*(?:day|tarikh|tareekh|दिन|तारीख))?(?![\p{L}\d]|(?:\s*%))""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        private fun resolveRelativeMonthDate(baseToday: LocalDate, relMonthToken: String, rawDay: String): LocalDate? {
+            val offset = if (REL_NEXT_MONTH_TEST.containsMatchIn(relMonthToken)) 1L else 0L
+            val ym = YearMonth.from(baseToday).plusMonths(offset)
+            val trimmed = rawDay.trim()
+            val clean = trimmed.lowercase()
+            if (clean in REL_BOUNDARY_END || trimmed in REL_BOUNDARY_END) return ym.atEndOfMonth()
+            val day = if (clean == "first") 1 else parseDayToken(trimmed) ?: return null
+            return runCatching { ym.atDay(day) }.getOrNull()
+        }
+
+        private val ENGLISH_LEND_VERB = Regex(
+            """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+(?:[a-z]+|\d|₹|rs).*?\b(?:to\s+[a-z]+|loan|rupees|rs|₹|interest)|borrowed\b.*\b(?:from\s+me|rupees|rs|₹|thousand|lakh|\d)|(?:took|taken)\b(?:\s+a\s+loan(?:\s+of)?)?.*\bfrom\s+me\b|\btook\s+(?:[\d,]+|₹|rs|a\s+loan\s+of\s+[\d,]+|one|two|three|four|five|ten|twenty|fifty)\b.*\b(?:rupees|rs|₹|interest|percent|%|return|repay)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val HINGLISH_LEND_CUE = Regex(
+            """\bko\b.*\b(?:udhaar|udhar|loan|diye|diya)\b|\b(?:ne\s+)?(?:mujh\s*se|mere\s*se|ham\s*se|hum\s*se)\b.*\b(?:udhaar|udhar|loan|liye|liya)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val HINDI_LEND_CUE = Regex("""को.*(?:उधार|लोन|दिए|दिया)|(?:मुझ\s*से|मेरे\s*से|हम\s*से).*(?:उधार|लोन|लिए|लिया)""")
         private val QUERY_ABOUT_LOAN_CUE = Regex(
-            """\b(?:when\s+did|did\s+\w+\s+take|took\s+(?:a\s+)?loan|how\s+much|is\s+this|what\s+is|who\s+owes|kitna|kitne|kitni|kab)\b""",
+            """\b(?:when\s+did|did\s+[a-z\u0900-\u097F]+\s+(?:take|took|borrow)|has\s+[a-z\u0900-\u097F]+\s+taken|how\s+much|is\s+this|what\s+is|who\s+owes|who\s+took|which\s+loan|kitna|kitne|kitni|kab|kaun)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val RATE_WORD_NUMBER_MAP = mapOf(
@@ -2879,7 +2949,7 @@ class IntentValidator(
             "when is this loan",
         )
         private val BORROWER_FROM_LOAN_TEXT = Regex(
-            """\b(?:lent|lend|gave)\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:\d|₹|rs|rupees|on|at|for)\b|\bfor\s+([A-Za-z\u0900-\u097F]{2,30})'?s\b|\bis\s+([A-Za-z\u0900-\u097F]{2,30})'?s\b|\bwhen\s+is\s+([A-Za-z\u0900-\u097F]{2,30})'?s\b|(?:(?:aaj|kal|maine|mene|main|mai|humne|hamne|hum|आज|कल|मैंने|मैने|मैं|हमने)\s+)?(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ko|को)(?!\p{L})""",
+            """\b(?:lent|lend|gave)\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:\d|₹|rs|rupees|on|at|for)\b|\b(?:lent|lend|gave)\s+(?:[\d,.]+(?:\s*(?:₹|rs\.?|rupees?))?|money|₹\s*[\d,.]+|a\s+loan(?:\s+of\s+[\d,.]+)?)\s+to\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\b|(?:^|[.!?]\s+|,\s*|\band\s+)(?:(?:today|yesterday|aaj|kal)\s+)?([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:took|borrowed)\s+(?:a\s+loan\b|\d|₹|rs|rupees|one|two|three|four|five|ten|twenty|fifty|some|money)|(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ne|ने)\s+(?:mujh\s*se|mere\s*se|ham\s*se|hum\s*se|मुझ\s*से|मेरे\s*से|हम\s*से)|\b(?:for|is|when\s+is)\s+([A-Za-z\u0900-\u097F]{2,30})'?s\b|(?:(?:aaj|kal|maine|mene|main|mai|humne|hamne|hum|आज|कल|मैंने|मैने|मैं|हमने)\s+)?(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ko|को)(?!\p{L})""",
             RegexOption.IGNORE_CASE,
         )
         private val SUBJECT_NAME_IN_STATEMENT = Regex(
@@ -2887,11 +2957,16 @@ class IntentValidator(
             RegexOption.IGNORE_CASE,
         )
         private val NON_BORROWER_WORDS = setOf(
+            "i", "he", "she", "we", "they", "who", "when", "what", "which", "did", "has", "have", "had", "if",
+            "at", "on", "by", "from", "to", "for", "of", "in", "with", "and", "or", "will", "would",
             "me", "him", "her", "them", "you", "us", "someone", "anyone", "somebody", "anybody", "nobody",
             "money", "loan", "fixed", "open", "this", "that", "the", "a", "an", "new", "some",
             "today", "tomorrow", "yesterday", "aaj", "kal", "parso", "mahine", "mahina", "saal", "din", "hafte", "hafta", "tarikh", "tareekh",
             "date", "month", "year", "week", "day", "byaaj", "byaj", "interest", "udhar", "udhaar", "paisa", "paise", "rupaye", "rupees", "rs",
             "principal", "amount", "total", "ko", "ne", "se", "ki", "ka", "ke", "me", "mein", "pe", "per", "par",
+            "mujhse", "mujhe", "mere", "mujh", "hum", "humse", "usne", "woh", "vah", "मुझसे", "मेरे", "मुझ", "मुझे", "हम", "हमसे", "उसने", "उसको", "उसे", "वह",
+            "और", "ही", "तो", "भी", "अगले", "अगला", "इस", "इसी", "पहली", "पहला", "पहले", "दूसरी",
+            "जनवरी", "फ़रवरी", "फरवरी", "मार्च", "अप्रैल", "अप्रेल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "सितम्बर", "अक्टूबर", "अक्तूबर", "नवंबर", "नवम्बर", "दिसंबर", "दिसम्बर",
             "इंटरेस्ट", "इन्ट्रेस्ट", "ब्याज", "लोन", "उधार", "मूलधन", "राशि", "पैसा", "पैसे", "रुपये", "रुपए", "हिसाब", "किश्त", "भुगतान", "कर्ज़", "कर्ज",
             "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june", "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november", "dec", "december",
         )
@@ -2905,8 +2980,13 @@ class IntentValidator(
                 ?: HINDI_DAY_WORD_MAP[raw.trim()]
         }
 
-        private fun looksLikeCreateLoanStatement(text: String): Boolean {
+        internal fun looksLikeCreateLoanStatement(text: String): Boolean {
             if (text.isBlank()) return false
+            if (text.contains("gave back", ignoreCase = true) ||
+                EXPLICIT_REPAY_HINGLISH.containsMatchIn(text) ||
+                EXPLICIT_REPAY_HINDI.containsMatchIn(text) ||
+                EXPLICIT_REPAY_ENGLISH.containsMatchIn(text)
+            ) return false
             if (HYPOTHETICAL_CONDITION_CUE.containsMatchIn(text) && !ENGLISH_LEND_VERB.containsMatchIn(text)) return false
             if (QUERY_ABOUT_LOAN_CUE.containsMatchIn(text) || text.trim().endsWith("?")) return false
             if (ENGLISH_LEND_VERB.containsMatchIn(text)) return true
@@ -3105,7 +3185,7 @@ class IntentValidator(
 
         private fun extractBorrowerNameFromLoanText(text: String): String? {
             for (m in BORROWER_FROM_LOAN_TEXT.findAll(text)) {
-                val raw = (1..5).firstNotNullOfOrNull { idx -> m.groupValues.getOrNull(idx)?.takeIf { it.isNotBlank() } } ?: continue
+                val raw = m.groupValues.drop(1).firstOrNull { it.isNotBlank() } ?: continue
                 val clean = raw.trim().split(Regex("\\s+"))
                     .dropWhile { val l = it.lowercase(); l in SPEAKER_WORDS || l in NON_BORROWER_WORDS }
                     .takeWhile { val l = it.lowercase(); l !in NON_BORROWER_WORDS && l !in SPEAKER_WORDS }
@@ -3230,6 +3310,8 @@ class IntentValidator(
                 TODAY_HINDI.any { text.contains(it) } ||
                 YESTERDAY_CUE.containsMatchIn(text) ||
                 YESTERDAY_HINDI.any { text.contains(it) } ||
+                REL_DAY_THEN_MONTH_IN_TEXT.containsMatchIn(text) ||
+                REL_MONTH_THEN_DAY_IN_TEXT.containsMatchIn(text) ||
                 DAY_MONTH_WITHOUT_YEAR_IN_TEXT.containsMatchIn(text) ||
                 HINDI_DAY_MONTH_WITHOUT_YEAR_IN_TEXT.containsMatchIn(text) ||
                 MONTH_YEAR_IN_TEXT.find(text)?.groupValues?.getOrNull(1)?.isNotEmpty() == true ||

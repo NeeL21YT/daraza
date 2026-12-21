@@ -512,7 +512,7 @@ class AssistantFlowTest : ViewModelTestBase() {
         vm.onInputChange("Rahul ko paanch hazaar rupaye diye")
         t.gemini.reply("""{"intent":"GENERAL_QUESTION","reply":"ok"}""")
         vm.onSend()
-        val sent = vm.await { it.messages.any { m -> m.kind == MessageKind.USER } }.messages.first { it.kind == MessageKind.USER }
+        val sent = vm.await { it.messages.any { m -> m.kind == MessageKind.ASSISTANT } }.messages.first { it.kind == MessageKind.USER }
         assertEquals("Rahul ko paanch hazaar rupaye diye", sent.text) // what the user approved is what is sent...
         assertEquals("Rahul ko pach hazaar diye", sent.heard) // ...and what was originally heard is kept alongside it
         assertEquals("Rahul ko paanch hazaar rupaye diye", t.gemini.requests.first().single().text)

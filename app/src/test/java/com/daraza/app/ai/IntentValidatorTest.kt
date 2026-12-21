@@ -823,4 +823,65 @@ class IntentValidatorTest {
         assertEquals(null, q2.borrowerId)
         assertEquals(java.time.LocalDate.of(2027, 6, 30), q2.asOfDate)
     }
+
+    @Test fun `took from me and next month first day create loan even if model guessed interest summary`() = runTest {
+        val decLedger = FakeLedger(today = java.time.LocalDate.of(2026, 12, 21)).apply {
+            borrower("b-rs", "Rahul Sharma", "+919800011111")
+            borrower("b-rv", "Rahul Verma", "+919800022222")
+            borrower("b-am", "Amit Roy")
+            loan("l-rs", "b-rs", 5_000, lending = "2026-12-01")
+        }
+        val decValidator = IntentValidator(decLedger, CountingIds())
+        val phrase = "Munch took 2000 rupees from me at 5% interest and he will return it on the next month first day"
+
+        // Even if a small model misclassifies into GET_INTEREST_SUMMARY or ADD_BORROWER, validator proposes CREATE_LOAN with exact due date.
+        for (wrongJson in listOf(
+            """{"intent":"GET_INTEREST_SUMMARY","entities":{}}""",
+            """{"intent":"ADD_BORROWER","entities":{"borrower_name":"Munch"}}""",
+            """{"intent":"UNKNOWN_INTENT","entities":{}}""",
+        )) {
+            val clarify = decValidator.validate(parse(wrongJson), userText = phrase) as Understanding.Clarify
+            assertTrue(clarify.question.contains("5%"))
+            val action = (decValidator.validate(clarify.choices[0].interpretation, fromChoice = true) as Understanding.Propose).action as CreateLoanAction
+            assertEquals("Munch", action.borrowerName)
+            assertEquals(200_000L, action.principalPaise)
+            assertEquals("5", action.rate)
+            assertEquals(InterestRatePeriod.MONTHLY, action.ratePeriod)
+            assertEquals(LoanType.FIXED_TERM, action.loanType)
+            assertEquals("2027-01-01", action.maturityDate)
+        }
+
+        // First day of next month / 1st of next month / Hindi अगले महीने की पहली तारीख / next month alone all parse accurately,
+        // while questions ("Did Munch take 2000 from me?") and repayments ("Munch returned 2000 he took from me") stay safe.
+        val variants = listOf(
+            "Rahul Verma borrowed 5000 rupees from me at 2% per month and will return it on the first day of next month" to ("Rahul Verma" to "2027-01-01"),
+            "I gave 2000 rupees to Munch at 5% per month due अगले महीने की पहली तारीख" to ("Munch" to "2027-01-01"),
+            "Munch took 2000 rupees from me at 5% per month and will return on end of next month" to ("Munch" to "2027-01-31"),
+            "Amit Roy ne mujhse 3000 rupaye udhaar liye 2% monthly and will return next month" to ("Amit Roy" to "2027-01-21"),
+        )
+        for ((text, expected) in variants) {
+            val res = decValidator.validate(parse("""{"intent":"GENERAL_QUESTION"}"""), userText = text)
+            assertTrue("Expected Propose for '$text' but got $res", res is Understanding.Propose)
+            val prop = (res as Understanding.Propose).action as CreateLoanAction
+            assertEquals(expected.first, prop.borrowerName)
+            assertEquals(LoanType.FIXED_TERM, prop.loanType)
+            assertEquals(expected.second, prop.maturityDate)
+        }
+
+        val question = decValidator.validate(parse("""{"intent":"GET_LOAN_DETAILS","entities":{"borrower_name":"Rahul Sharma"}}"""), userText = "Did Rahul Sharma take a loan from me?")
+        assertTrue(question is Understanding.Query)
+        val repaid = decValidator.validate(parse("""{"intent":"RECORD_REPAYMENT","entities":{"borrower_name":"Rahul Sharma","amount":2000}}"""), userText = "Rahul Sharma returned 2000 he took from me today")
+        assertTrue(repaid is Understanding.Clarify) // asks partial-payment interest basis, NOT CREATE_LOAN
+
+        // Hindi colloquial "मेरे से ₹2000 लिए ... अगले महीने ही लौटा देगा" creates loan cleanly (not interest summary or repayment).
+        val hindiPhrase = "मंथ्स ने मेरे से ₹2000 लिए 5% ब्याज पर और वह मुझे अगले महीने ही लौटा देगा"
+        val hindiClarify = decValidator.validate(parse("""{"intent":"GET_INTEREST_SUMMARY","entities":{"date":"2027-01-21"}}"""), userText = hindiPhrase) as Understanding.Clarify
+        assertTrue(hindiClarify.question.contains("5%"))
+        val hindiProp = (decValidator.validate(hindiClarify.choices[0].interpretation, fromChoice = true) as Understanding.Propose).action as CreateLoanAction
+        assertEquals("मंथ्स", hindiProp.borrowerName)
+        assertEquals(200_000L, hindiProp.principalPaise)
+        assertEquals("5", hindiProp.rate)
+        assertEquals(LoanType.FIXED_TERM, hindiProp.loanType)
+        assertEquals("2027-01-21", hindiProp.maturityDate)
+    }
 }
