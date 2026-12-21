@@ -285,7 +285,7 @@ class ContextManager(
         if (userText.isBlank()) return i.entities.amountPaise ?: i.entities.principalPaise
         EntityExtractor.extractExplicitRupeesPaise(userText)?.let { return it }
         val modelAmt = i.entities.amountPaise ?: i.entities.principalPaise
-        if (modelAmt != null && modelAmt > 0 && EntityExtractor.hasNumericCueForAmount(userText)) {
+        if (modelAmt != null && modelAmt > 0 && (EntityExtractor.hasNumericCueForAmount(userText) || i.resolvedLoanId != null)) {
             return modelAmt
         }
         for (turn in recentTurns) {

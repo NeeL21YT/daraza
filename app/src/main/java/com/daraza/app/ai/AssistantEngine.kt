@@ -103,20 +103,30 @@ class AssistantEngine(
             is Step.Malformed -> EngineResult.Failed(AiError.InvalidResponse)
             is Step.Ok -> {
                 var interpretation = parsed.interpretation
+                val grammar = preExtracted?.grammar
                 if (pendingProposal == null) {
+                    val isExplicitTransferOrFuture = grammar != null &&
+                        (grammar.isCreateLoanStatement || grammar.isExplicitRepaymentStatement || grammar.isFutureRepaymentPromise)
                     // "Unknown", or a what-if repayment the user's words give no reason to believe in: understand it from the words.
                     val unsupportedWhatIf = interpretation.intent == IntentType.SIMULATE_REPAYMENT && !KeywordIntent.mentionsWhatIfOrAmount(latest)
                     // A model turning a plain question into an action (no amount, no action verb in the user's words) is wrong.
-                    val unsupportedAction = interpretation.intent.changesData && !KeywordIntent.looksLikeAction(latest)
+                    val unsupportedAction = interpretation.intent.changesData && !KeywordIntent.looksLikeAction(latest) && !isExplicitTransferOrFuture
                     val vague = interpretation.intent == IntentType.GENERAL_QUESTION || interpretation.intent == IntentType.CLARIFICATION_REQUIRED
                     if (interpretation.intent == IntentType.UNKNOWN_INTENT || unsupportedWhatIf || unsupportedAction) {
-                        val replacement = KeywordIntent.interpret(latest, prior, priorConversation)
-                        if (replacement != null) {
-                            interpretation = replacement
-                        } else if (unsupportedAction && KeywordIntent.looksLikeQuestion(latest)) {
-                            interpretation = Interpretation(IntentType.CLARIFICATION_REQUIRED)
+                        when {
+                            grammar?.isFutureRepaymentPromise == true -> interpretation = interpretation.copy(intent = IntentType.RECORD_REPAYMENT)
+                            grammar?.isExplicitRepaymentStatement == true -> interpretation = interpretation.copy(intent = IntentType.RECORD_REPAYMENT)
+                            grammar?.isCreateLoanStatement == true -> interpretation = interpretation.copy(intent = IntentType.CREATE_LOAN)
+                            else -> {
+                                val replacement = KeywordIntent.interpret(latest, prior, priorConversation)
+                                if (replacement != null) {
+                                    interpretation = replacement
+                                } else if (unsupportedAction && KeywordIntent.looksLikeQuestion(latest)) {
+                                    interpretation = Interpretation(IntentType.CLARIFICATION_REQUIRED)
+                                }
+                            }
                         }
-                    } else if (vague || (settings.current().chatProvider == ChatProvider.LOCAL && interpretation.intent.isQuery)) {
+                    } else if ((vague || (settings.current().chatProvider == ChatProvider.LOCAL && interpretation.intent.isQuery)) && !isExplicitTransferOrFuture) {
                         // A small on-device model often answers "general question" or picks a neighbouring intent with full
                         // confidence. When the user's own words clearly name a different read-only question, the words win.
                         // Gemini is trusted over keywords unless it gave up.

@@ -56,7 +56,9 @@ object GrammaticalRoleAnalyzer {
         """\b(edit|update|change|modify|correct|revise|adjust|instead|kar do|kardo|kar de|karde|badlo|badal do)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val EDIT_HINDI = listOf("कर दो", "करदो", "कर दे", "करदे", "बदलो", "बदल दो", "सुधार", "चेंज", "अपडेट", "एडिट")
+    private val EDIT_HINDI_CUE = Regex(
+        """(?<![\p{L}\p{M}])(?:कर\s*दो|करदो|कर\s*दे(?!गी|गा|ंगे)|करदे(?!गी|गा|ंगे)|बदलो|बदल\s*दो|सुधार|चेंज|अपडेट|एडिट)(?![\p{L}\p{M}])""",
+    )
 
     private val NEW_LOAN_CUE = Regex(
         """\b(new loan|another loan|second loan|add loan|create loan|naya loan|nava loan|dusra loan|doosra loan)\b""",
@@ -137,12 +139,12 @@ object GrammaticalRoleAnalyzer {
         RegexOption.IGNORE_CASE,
     )
     private val EXPLICIT_REPAY_HINDI = Regex(
-        """ने(?:\s+मुझे)?.*(?:लौटा(?:या|ये|ए|ई|\s*(?:दिए|दिया|दी))|वापस\s*(?:किए|किया|की|दिए|दिया|दी|कर\s*(?:दिए|दिया|दी))|चुका(?:या|ये|ए|ई|\s*(?:दिए|दिया|दी))|जमा\s*(?:किए|किया|की|कर\s*(?:दिए|दिया|दी))|(?:दिए|दिया|दी))(?!\p{L})""",
+        """(?<![\p{L}\p{M}])ने(?:\s+मुझे)?.*(?:लौटा(?:या|ये|ए|ई|\s*(?:दिए|दिया|दी))|वापस\s*(?:किए|किया|की|दिए|दिया|दी|कर\s*(?:दिए|दिया|दी))|चुका(?:या|ये|ए|ई|\s*(?:दिए|दिया|दी))|जमा\s*(?:किए|किया|की|कर\s*(?:दिए|दिया|दी))|भुगतान\s*(?:किया|की|कर\s*(?:दिया|दी))|(?:दिए|दिया|दी))(?!\p{L})""",
     )
     private val EXPLICIT_REPAY_ENGLISH = Regex("""\b(?:paid|returned|repaid|gave\s+back)\b""", RegexOption.IGNORE_CASE)
 
     private val FUTURE_REPAY_PROMISE_ENGLISH = Regex(
-        """\b(?:will\s+(?:return|repay|pay\s+back|give\s+back|settle|clear)|going\s+to\s+(?:return|repay|pay)|promises?\s+to\s+(?:return|repay|pay))\b""",
+        """\b(?:will\s+(?:return|repay|pay(?:\s+back)?|give\s+back|settle|clear)|going\s+to\s+(?:return|repay|pay)|promises?\s+to\s+(?:return|repay|pay))\b""",
         RegexOption.IGNORE_CASE,
     )
     private val FUTURE_REPAY_PROMISE_HINGLISH = Regex(
@@ -150,11 +152,15 @@ object GrammaticalRoleAnalyzer {
         RegexOption.IGNORE_CASE,
     )
     private val FUTURE_REPAY_PROMISE_HINDI = Regex(
-        """(?:लौटा\s*(?:देगा|देगी|देंगे)|लौटाएगा|लौटाएगी|वापस\s*(?:करेगा|करेगी|कर\s*(?:देगा|देगी)|देगा|देगी)|चुका\s*(?:देगा|देगी|देंगे))""",
+        """(?:लौटा\s*(?:देगा|देगी|देंगे)|लौटाएगा|लौटाएगी|वापस\s*(?:करेगा|करेगी|कर\s*(?:देगा|देगी)|देगा|देगी)|चुका\s*(?:देगा|देगी|देंगे)|भुगतान\s*(?:कर\s*(?:देगा|देगी|देंगे)|करेगा|करेगी|करेंगे))""",
     )
 
     val QUESTION_START_OR_INTERROGATIVE = Regex(
         """\b(?:when|did|how\s+much|kitna|kitne|kitni|kab|kya|who|which)\b|\?""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val QUERY_COMMAND_CUE = Regex(
+        """\b(?:show|batao|dikhao|hisaab|summary|details|overdue)\b|(?<![\p{L}\p{M}])(?:बताओ|दिखाओ|हिसाब|विवरण|अवधि-पार)(?![\p{L}\p{M}])""",
         RegexOption.IGNORE_CASE,
     )
     val REFERENCES_THIS_LOAN_CUE = Regex(
@@ -162,7 +168,7 @@ object GrammaticalRoleAnalyzer {
         RegexOption.IGNORE_CASE,
     )
     private val ENGLISH_LEND_VERB = Regex(
-        """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+(?:[a-z]+|\d|₹|rs).*?\b(?:to\s+[a-z]+|loan|rupees|rs|₹|interest)|borrowed\b.*\b(?:from\s+me|rupees|rs|₹|thousand|lakh|\d)|(?:took|taken)\b(?:\s+a\s+loan(?:\s+of)?)?.*\bfrom\s+me\b|\btook\s+(?:[\d,]+|₹|rs|a\s+loan\s+of\s+[\d,]+|one|two|three|four|five|ten|twenty|fifty)\b.*\b(?:rupees|rs|₹|interest|percent|%|return|repay)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
+        """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+[a-z]+\s+(?:\d+(?:\.\d+)?|₹|rs)|(?:give|gave)\s+(?:[a-z]+|\d+(?:\.\d+)?|₹|rs).*?\b(?:to\s+[a-z]+|loan|rupees|rs|₹|interest)|borrowed\b.*\b(?:from\s+me|rupees|rs|₹|thousand|lakh|\d)|(?:took|taken)\b(?:\s+a\s+loan(?:\s+of)?)?.*\bfrom\s+me\b|\btook\s+(?:[\d,]+|₹|rs|a\s+loan\s+of\s+[\d,]+|one|two|three|four|five|ten|twenty|fifty)\b.*\b(?:rupees|rs|₹|interest|percent|%|return|repay)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val HINGLISH_LEND_CUE = Regex(
@@ -205,9 +211,10 @@ object GrammaticalRoleAnalyzer {
         }
         val tense = when {
             hypothetical -> UtteranceTense.HYPOTHETICAL
-            question || interestQ || balanceQ || detailsQ || historyQ -> UtteranceTense.QUERY
+            question -> UtteranceTense.QUERY
             createLoan || explicitRepay -> UtteranceTense.COMPLETED
             futurePromise -> UtteranceTense.FUTURE_PROMISE
+            interestQ || balanceQ || detailsQ || historyQ || QUERY_COMMAND_CUE.containsMatchIn(text) -> UtteranceTense.QUERY
             editReq -> UtteranceTense.EDIT_OR_REQUEST
             else -> UtteranceTense.UNKNOWN
         }
@@ -255,6 +262,10 @@ object GrammaticalRoleAnalyzer {
 
     fun looksLikeHypotheticalRepayment(text: String): Boolean {
         if (text.isBlank() || ContextManager.looksLikeLedgerSummaryMessage(text)) return false
+        val isConceptualBasisComparison = (text.contains(" vs ", ignoreCase = true) || text.contains(" or ", ignoreCase = true)) &&
+            text.contains("remaining", ignoreCase = true) && text.contains("full", ignoreCase = true) &&
+            !text.any { it.isDigit() }
+        if (isConceptualBasisComparison) return false
         val hasCondition = HYPOTHETICAL_CONDITION_CUE.containsMatchIn(text) || HYPOTHETICAL_HINDI.any { text.contains(it) }
         val hasRepay = REPAYMENT_ACTION_CUE.containsMatchIn(text) || REPAYMENT_ACTION_HINDI.any { text.contains(it) }
         if (hasCondition && hasRepay) return true
@@ -286,7 +297,7 @@ object GrammaticalRoleAnalyzer {
         text.isNotBlank() && (NEW_LOAN_CUE.containsMatchIn(text) || NEW_LOAN_HINDI.any { text.contains(it) })
 
     fun looksLikeEditRequest(text: String): Boolean =
-        text.isNotBlank() && !hasNewLoanCue(text) && (EDIT_CUE.containsMatchIn(text) || EDIT_HINDI.any { text.contains(it) })
+        text.isNotBlank() && !hasNewLoanCue(text) && (EDIT_CUE.containsMatchIn(text) || EDIT_HINDI_CUE.containsMatchIn(text))
 
     fun hasAllLoansCue(text: String): Boolean =
         text.isNotBlank() && (ALL_LOANS_CUE.containsMatchIn(text) || ALL_LOANS_HINDI.any { text.contains(it) })

@@ -19,7 +19,9 @@ object KeywordIntent {
     private val TOTAL_LENT = re("""\b(total\s+lent|lent\s+in\s+total|how\s+much\s+(have\s+i|did\s+i)\s+lent?|kul\s+(diya|udhar)|kitna\s+(diya|udhar))\b""")
     private val TOTAL_LENT_HINDI = listOf("कुल दिया", "कुल उधार", "कितना दिया")
     private val LOAN_DETAILS = re("""\b(when\s+did\s+i\s+(lend|lent|give|gave)|kab\s+(diya|diye|liya)|loan\s+details?|details?\s+of\s+.*loan)\b""")
-    private val LOAN_DETAILS_HINDI = listOf("कब दिया", "कब दिए", "लोन की जानकारी")
+    private val LOAN_DETAILS_HINDI = listOf("कब दिया", "कब दिए", "कब लोन लिया", "कब लिया", "लोन की जानकारी")
+    private val MONTHLY_SUMMARY = re("""\b(monthly\s+summary|month'?s\s+summary|masik)\b""")
+    private val MONTHLY_SUMMARY_HINDI = listOf("मासिक", "मासिक विवरण")
     private val BORROWER_COUNT = re("""\b(how\s+many\s+(borrowers?|people|customers|clients)|kitne\s+(borrowers?|log|logon|customers?))\b""")
     private val BORROWER_COUNT_HINDI = listOf("कितने उधारकर्ता", "कितने लोग")
     private val HISTORY = re("""\b(repayment\s+history|payment\s+history|repaid|paid\s+back|payments?|bhugtan|wapas|vapas|lautaya|returned)\b""")
@@ -77,12 +79,15 @@ object KeywordIntent {
         """^(?:what\s+(?:is|are|does|do)\s+(?!i\b|my\b|we\b|our\b|they\b|he\b|she\b|the\s+(?:total|interest|balance|amount|due|pending|overdue|loan))|what'?s\s+(?:simple|compound)\b|difference\s+between\b|explain\b|define\b|how\s+(?:does|is)\s+(?:simple|compound)\s+interest)""",
     )
     private val PERSONAL_LEDGER_CUE = re("""\b(my|me|i|owe|owes|owed|borrower|ledger|loan\s+\w+|from\s+[A-Za-z]|to\s+[A-Za-z])\b""")
-    private val HINDI_DEFINITIONAL = listOf("क्या है", "किसे कहते", "मतलब क्या", "अंतर क्या", "समझाओ")
+    private val HINDI_DEFINITIONAL = listOf("क्या है", "किसे कहते", "मतलब क्या", "अंतर क्या", "क्या अंतर", "अंतर है", "फ़र्क", "फर्क", "समझाओ")
     private val HINDI_PERSONAL_CUE = listOf("मेरा", "मेरे", "मेरी", "मुझे", "कुल", "बाकी", "बकाया")
 
     fun interpret(text: String): Interpretation? {
         val t = text.trim()
         if (t.isEmpty()) return null
+        if (t.contains("partial", ignoreCase = true) && t.contains("remaining", ignoreCase = true) && t.contains("full", ignoreCase = true) && !PERSONAL_LEDGER_CUE.containsMatchIn(t)) {
+            return null
+        }
         if (DEFINITIONAL_QUESTION.containsMatchIn(t) && !PERSONAL_LEDGER_CUE.containsMatchIn(t)) return null
         if (HINDI_DEFINITIONAL.any { t.contains(it) } && HINDI_PERSONAL_CUE.none { t.contains(it) }) return null
         fun any(r: Regex, h: List<String>) = r.containsMatchIn(t) || h.any { t.contains(it) }
@@ -92,6 +97,7 @@ object KeywordIntent {
             any(BORROWER_COUNT, BORROWER_COUNT_HINDI) -> Interpretation(IntentType.GET_BORROWER_DETAILS, Entities(focus = QueryFocus.ACTIVE_BORROWER_COUNT))
             any(TOTAL_LENT, TOTAL_LENT_HINDI) -> Interpretation(IntentType.GET_TOTAL_LENT)
             any(LOAN_DETAILS, LOAN_DETAILS_HINDI) -> Interpretation(IntentType.GET_LOAN_DETAILS)
+            any(MONTHLY_SUMMARY, MONTHLY_SUMMARY_HINDI) -> Interpretation(IntentType.GET_MONTHLY_SUMMARY)
             any(INTEREST, INTEREST_HINDI) -> Interpretation(IntentType.GET_INTEREST_SUMMARY)
             any(HISTORY, HISTORY_HINDI) -> Interpretation(IntentType.GET_REPAYMENT_HISTORY)
             any(OUTSTANDING, OUTSTANDING_HINDI) -> Interpretation(IntentType.GET_OUTSTANDING_BALANCE)

@@ -14,8 +14,9 @@ object NameMatcher {
         if (normTokens.any { normText.contains(it) }) return true
         if (!hasDevanagari(text) && !hasDevanagari(borrowerName)) return false
         val latinText = phoneticFold(toLatinSearchForm(text))
+        val latinTextWords = latinText.split(' ').filter { it.length >= 2 }
         val latinTokens = toLatinSearchForm(borrowerName).split(' ').map(::phoneticFold).filter { it.length >= 2 }
-        return latinTokens.any { latinText.contains(it) }
+        return latinTokens.any { tok -> latinText.contains(tok) || latinTextWords.any { w -> close(w, tok) } }
     }
 
     fun phoneticKey(s: String): String = phoneticFold(toLatinSearchForm(s))
