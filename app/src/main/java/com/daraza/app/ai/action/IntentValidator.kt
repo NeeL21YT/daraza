@@ -2197,7 +2197,7 @@ class IntentValidator(
         recentTurns: List<String>,
     ): Interpretation {
         val e = i.entities
-        var borrowerName = e.borrowerName
+        var borrowerName = e.borrowerName?.let { stripSpeakerWords(it) }
         var resolvedBorrowerId = i.resolvedBorrowerId
         var principalPaise = e.principalPaise ?: e.amountPaise
         var rate = e.rate
@@ -2216,6 +2216,15 @@ class IntentValidator(
         val baseDate = lendingDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?.takeIf { !it.isAfter(ledger.today) } ?: ledger.today
 
+        if (userText.isNotBlank() && looksLikeCreateLoanStatement(userText)) {
+            // A small model often garbles figures. What the user typed is the source of truth: an amount or rate written
+            // in the message replaces whatever the model returned.
+            if (!userTextContainsRateOrDateOnly(userText)) extractExplicitRupeesPaise(userText)?.let { principalPaise = it }
+            extractRateFromText(userText)?.let { (r, p) ->
+                rate = r
+                if (p != null) ratePeriod = p
+            }
+        }
         if (userText.isNotBlank()) {
             if (loanType == null) loanType = parseLoanTypeFromText(userText)
             val textDue = extractLoanDueDateFromText(userText, baseDate)
@@ -2701,11 +2710,20 @@ class IntentValidator(
             return rate to period
         }
 
+        private val SPEAKER_WORDS = setOf("maine", "mene", "main", "mai", "humne", "hamne", "hum", "i", "मैंने", "मैने", "मैं", "हमने")
+
+        /** "Maine Riya" is the speaker plus the name; only "Riya" is the borrower. */
+        internal fun stripSpeakerWords(name: String): String {
+            val words = name.trim().split(Regex("\\s+")).dropWhile { it.lowercase() in SPEAKER_WORDS }
+            return words.joinToString(" ").ifBlank { name.trim() }
+        }
+
         private fun extractBorrowerNameFromLoanText(text: String): String? {
             for (m in BORROWER_FROM_LOAN_TEXT.findAll(text)) {
                 val raw = (1..5).firstNotNullOfOrNull { idx -> m.groupValues.getOrNull(idx)?.takeIf { it.isNotBlank() } } ?: continue
                 val clean = raw.trim().split(Regex("\\s+")).takeWhile { it.lowercase() !in NON_BORROWER_WORDS }.joinToString(" ")
-                if (clean.length >= 2 && clean.lowercase() !in NON_BORROWER_WORDS) return clean
+                val bare = stripSpeakerWords(clean)
+                if (bare.length >= 2 && bare.lowercase() !in NON_BORROWER_WORDS && bare.lowercase() !in SPEAKER_WORDS) return bare
             }
             return null
         }

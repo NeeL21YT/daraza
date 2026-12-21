@@ -182,4 +182,22 @@ class AssistantRobustnessTest {
         assertNull(KeywordIntent.interpret("hello there"))
         assertNull(KeywordIntent.interpret("   "))
     }
+
+    // ------------------------------------------------------------------ small model garbles a new-loan sentence
+
+    @Test fun `what the user typed beats the figures and name a small model returned`() = runTest {
+        val garbled = """{"intent":"CREATE_LOAN","entities":{"borrower_name":"Maine Riya","principal":5000,"interest_rate":"2","rate_period":"MONTHLY","maturity_date":"2027-06-01"}}"""
+        val said = "Maine Riya ko ₹20000 Udhar Diye 3% byaaj per aur vah Mujhe lautayegi 1 June 2027 ko"
+        val first = engine(ScriptedProvider(text(garbled.replace(""","maturity_date":"2027-06-01"""", "")))).handle(listOf(user(said)))
+        // The user never said per month / year, so Daraza asks instead of keeping the model's guess; the question carries the typed 3%.
+        assertTrue((first as EngineResult.Clarification).question.contains("3%"))
+        val second = engine(ScriptedProvider(text("""{"intent":"CLARIFICATION_REQUIRED","entities":{}}""")))
+            .handle(listOf(user(said), bot(first.question), user("per month")))
+        if (second is EngineResult.Clarification) error(second.question)
+        val action = (second as EngineResult.Proposal).action as com.daraza.app.ai.action.CreateLoanAction
+        assertEquals("Riya", action.newBorrowerName)
+        assertEquals(2_000_000L, action.principalPaise)
+        assertEquals("3", action.rate)
+        assertEquals("2027-06-01", action.maturityDate)
+    }
 }
