@@ -2,8 +2,11 @@ package com.daraza.app.ai
 
 import com.daraza.app.ai.action.Choice
 import com.daraza.app.ai.action.IntentValidator
+import com.daraza.app.ai.action.PreExtractedSignals
 import com.daraza.app.ai.action.ProposedAction
 import com.daraza.app.ai.action.Understanding
+import com.daraza.app.ai.intent.EntityExtractor
+import com.daraza.app.ai.intent.GrammaticalRoleAnalyzer
 import com.daraza.app.ai.intent.IntentParser
 import com.daraza.app.ai.intent.IntentType
 import com.daraza.app.ai.intent.KeywordIntent
@@ -23,6 +26,9 @@ import com.daraza.app.ai.query.AmountGuard
 import com.daraza.app.ai.query.AnswerLine
 import com.daraza.app.ai.query.LedgerQueryService
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 /** What the assistant produced for one user turn. Exactly one of these reaches the screen. */
 sealed interface EngineResult {
@@ -59,22 +65,37 @@ class AssistantEngine(
         val recent = history.takeLast(MAX_CONTEXT_TURNS)
         val options = ChatOptions(systemInstruction = system, jsonSchema = IntentSchema.schema, maxOutputTokens = 1024)
 
-        var parsed = interpret(recent, options)
-        if (parsed is Step.Malformed) {
-            // One repair attempt: show the model its own invalid output and ask again. Never loops.
-            val repair = recent + AiChatMessage(ChatRole.MODEL, parsed.raw.take(1500)) +
-                AiChatMessage(ChatRole.USER, "That was not valid JSON for the required schema. Reply again with ONLY the JSON object.")
-            parsed = interpret(repair, options)
-        }
         val userTurns = recent.filter { it.role == ChatRole.USER }
         val latest = userTurns.lastOrNull()?.text.orEmpty()
         val prior = userTurns.dropLast(1).lastOrNull()?.text.orEmpty()
         val priorConversation = recent.dropLast(1).asReversed().map { it.text }
+
+        // Run deterministic extraction and syntax analysis concurrently with the single LLM inference call.
+        val (parsed, preExtracted) = coroutineScope {
+            val signalsJob = if (latest.isNotBlank()) {
+                async(Dispatchers.Default) {
+                    PreExtractedSignals(
+                        extracted = EntityExtractor.extractAll(latest, today(), prior),
+                        grammar = GrammaticalRoleAnalyzer.analyze(latest),
+                    )
+                }
+            } else {
+                null
+            }
+            var step = interpret(recent, options)
+            if (step is Step.Malformed) {
+                // One repair attempt: show the model its own invalid output and ask again. Never loops.
+                val repair = recent + AiChatMessage(ChatRole.MODEL, step.raw.take(1500)) +
+                    AiChatMessage(ChatRole.USER, "That was not valid JSON for the required schema. Reply again with ONLY the JSON object.")
+                step = interpret(repair, options)
+            }
+            step to signalsJob?.await()
+        }
         val canFallback = parsed is Step.Malformed ||
             (parsed is Step.Failed && parsed.error == AiError.InvalidResponse)
         if (canFallback) {
             return KeywordIntent.interpret(latest, prior, priorConversation)
-                ?.let { resolve(it, latest, prior, priorConversation, pendingProposal) }
+                ?.let { resolve(it, latest, prior, priorConversation, pendingProposal, preExtracted = preExtracted) }
                 ?: EngineResult.Failed(AiError.InvalidResponse)
         }
         return when (parsed) {
@@ -111,7 +132,7 @@ class AssistantEngine(
                             ?.let { f -> interpretation = interpretation.copy(entities = interpretation.entities.copy(focus = f)) }
                     }
                 }
-                resolve(interpretation, latest, prior, priorConversation, pendingProposal)
+                resolve(interpretation, latest, prior, priorConversation, pendingProposal, preExtracted = preExtracted)
             }
         }
     }
@@ -124,8 +145,9 @@ class AssistantEngine(
         priorConversation: List<String> = emptyList(),
         pendingProposal: ProposedAction? = null,
         fromChoice: Boolean = false,
+        preExtracted: PreExtractedSignals? = null,
     ): EngineResult =
-        when (val u = validator.validate(interpretation, question, priorQuestion, priorConversation, pendingProposal, fromChoice)) {
+        when (val u = validator.validate(interpretation, question, priorQuestion, priorConversation, pendingProposal, fromChoice, preExtracted)) {
         is Understanding.Propose -> EngineResult.Proposal(u.action)
         is Understanding.Clarify -> EngineResult.Clarification(u.question, u.choices)
         is Understanding.Reply -> EngineResult.Reply(u.text)

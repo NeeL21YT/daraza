@@ -2,6 +2,7 @@ package com.daraza.app.ai.action
 
 import com.daraza.app.ai.AiStrings
 import com.daraza.app.ai.intent.EntityExtractor
+import com.daraza.app.ai.intent.GrammaticalRoleAnalyzer
 import com.daraza.app.ai.intent.IntentType
 import com.daraza.app.ai.intent.Interpretation
 import com.daraza.app.ai.query.InterestUnit
@@ -80,12 +81,12 @@ class ContextManager(
                     cleaned,
                     activeUserText,
                     activePriorUserText,
-                    blockedByNewOrEdit = IntentValidator.hasNewLoanCue(activeUserText) || IntentValidator.looksLikeEditRequest(activeUserText),
+                    blockedByNewOrEdit = GrammaticalRoleAnalyzer.hasNewLoanCue(activeUserText) || GrammaticalRoleAnalyzer.looksLikeEditRequest(activeUserText),
                 )
             )
         val carriedInterest = followUp &&
-            IntentValidator.looksLikeInterestQuery(topicPrior) &&
-            !IntentValidator.looksLikeNonInterestSwitch(activeUserText)
+            GrammaticalRoleAnalyzer.looksLikeInterestQuery(topicPrior) &&
+            !GrammaticalRoleAnalyzer.looksLikeNonInterestSwitch(activeUserText)
         return cleaned to ConversationContext(
             activeUserText = activeUserText,
             activePriorUserText = activePriorUserText,
@@ -112,7 +113,7 @@ class ContextManager(
                 (NameMatcher.normalize(b.borrower.name) == NameMatcher.normalize(name) || NameMatcher.mentionsBorrower(name, b.borrower.name))
         }
         if (inLedgerForUserText) return i
-        if (IntentValidator.looksLikePortfolioQuery(userText) || IntentValidator.hasAllLoansCue(userText)) {
+        if (GrammaticalRoleAnalyzer.looksLikePortfolioQuery(userText) || GrammaticalRoleAnalyzer.hasAllLoansCue(userText)) {
             return i.copy(entities = i.entities.copy(borrowerName = null))
         }
         if (hasExplicitOtherPersonInText(i.intent, userText)) {
@@ -137,7 +138,7 @@ class ContextManager(
         val explicitExisting = resolver.recoverExplicitBorrower(
             Interpretation(intent),
             userText,
-            hasAllLoans = IntentValidator.hasAllLoansCue(userText),
+            hasAllLoans = GrammaticalRoleAnalyzer.hasAllLoansCue(userText),
         )
         if (explicitExisting.resolvedBorrowerId != null || explicitExisting.entities.borrowerName != null) return true
         return EntityExtractor.extractBorrowerNameFromLoanText(userText) != null ||
@@ -151,21 +152,21 @@ class ContextManager(
         conversation: List<String>,
     ): Boolean {
         if (conversation.none { it.isNotBlank() }) return false
-        if (IntentValidator.looksLikePortfolioQuery(userText) || IntentValidator.hasAllLoansCue(userText)) return false
+        if (GrammaticalRoleAnalyzer.looksLikePortfolioQuery(userText) || GrammaticalRoleAnalyzer.hasAllLoansCue(userText)) return false
         if (hasExplicitOtherPersonInText(i.intent, userText)) return false
         val trimmed = userText.trim()
         val words = trimmed.split(Regex("\\s+"))
-        if (IntentValidator.FOLLOW_UP_PREFIX_CUE.containsMatchIn(trimmed)) return true
-        if (IntentValidator.PERSON_PRONOUN.containsMatchIn(userText) || IntentValidator.PERSON_PRONOUN_HINDI.any { userText.contains(it) }) return true
-        if (IntentValidator.looksLikeHypotheticalRepayment(userText)) return true
+        if (GrammaticalRoleAnalyzer.FOLLOW_UP_PREFIX_CUE.containsMatchIn(trimmed)) return true
+        if (GrammaticalRoleAnalyzer.PERSON_PRONOUN.containsMatchIn(userText) || GrammaticalRoleAnalyzer.PERSON_PRONOUN_HINDI.any { userText.contains(it) }) return true
+        if (GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(userText)) return true
         if (words.size <= 6) return true
         val prev = conversation.firstOrNull { it.isNotBlank() } ?: return false
         val activeClarification = looksLikeCreateLoanClarificationMessage(prev) ||
             looksLikeRepaymentClarificationMessage(prev) ||
             looksLikeWhatIfAssistantMessage(prev)
         return activeClarification &&
-            !IntentValidator.looksLikeCreateLoanStatement(userText) &&
-            !IntentValidator.looksLikeExplicitRepaymentStatement(userText)
+            !GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText) &&
+            !GrammaticalRoleAnalyzer.looksLikeExplicitRepaymentStatement(userText)
     }
 
     /** Finds the relevant preceding query topic in [recentTurns], skipping intermediate clarification or mutation chatter. */
@@ -177,39 +178,39 @@ class ContextManager(
             !looksLikeCreateLoanClarificationMessage(turn) &&
                 !looksLikeWhatIfAssistantMessage(turn) &&
                 !looksLikeRepaymentClarificationMessage(turn) &&
-                !IntentValidator.looksLikeCreateLoanStatement(turn) &&
-                !IntentValidator.looksLikeExplicitRepaymentStatement(turn) &&
-                !IntentValidator.looksLikeHypotheticalRepayment(turn) &&
+                !GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(turn) &&
+                !GrammaticalRoleAnalyzer.looksLikeExplicitRepaymentStatement(turn) &&
+                !GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(turn) &&
                 isQueryTopicTurn(turn)
         }.orEmpty()
         return listOf(activePriorUserText, fallbackTurn).filter { it.isNotBlank() }.joinToString(" ")
     }
 
     private fun isQueryTopicTurn(turn: String): Boolean =
-        IntentValidator.looksLikeInterestQuery(turn) ||
+        GrammaticalRoleAnalyzer.looksLikeInterestQuery(turn) ||
             EntityExtractor.looksLikeEarningQuery(turn) ||
-            IntentValidator.looksLikeBalanceQuery(turn) ||
-            IntentValidator.looksLikeLoanDetailsQuery(turn) ||
-            IntentValidator.looksLikeRepaymentHistoryQuery(turn) ||
+            GrammaticalRoleAnalyzer.looksLikeBalanceQuery(turn) ||
+            GrammaticalRoleAnalyzer.looksLikeLoanDetailsQuery(turn) ||
+            GrammaticalRoleAnalyzer.looksLikeRepaymentHistoryQuery(turn) ||
             EntityExtractor.resolveTextDate(turn, ledger.today) != null
 
     /** Carries a per-day/month/year rate-unit question across short follow-ups ("what about Rahul?"). */
     fun carriedRateUnit(text: String, priorText: String): InterestUnit? {
         if (text.isBlank() || priorText.isBlank()) return null
-        if (IntentValidator.looksLikeHypotheticalRepayment(text) ||
-            IntentValidator.looksLikeExplicitRepaymentStatement(text) ||
-            IntentValidator.hasNewLoanCue(text)
+        if (GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(text) ||
+            GrammaticalRoleAnalyzer.looksLikeExplicitRepaymentStatement(text) ||
+            GrammaticalRoleAnalyzer.hasNewLoanCue(text)
         ) return null
-        if (IntentValidator.looksLikeNonInterestSwitch(text) ||
-            IntentValidator.looksLikeBalanceQuery(text) ||
-            IntentValidator.looksLikeLoanDetailsQuery(text) ||
-            IntentValidator.looksLikeRepaymentHistoryQuery(text)
+        if (GrammaticalRoleAnalyzer.looksLikeNonInterestSwitch(text) ||
+            GrammaticalRoleAnalyzer.looksLikeBalanceQuery(text) ||
+            GrammaticalRoleAnalyzer.looksLikeLoanDetailsQuery(text) ||
+            GrammaticalRoleAnalyzer.looksLikeRepaymentHistoryQuery(text)
         ) return null
         val priorUnit = EntityExtractor.rateUnitIn(priorText) ?: return null
-        if (!(IntentValidator.looksLikeInterestQuery(priorText) || EntityExtractor.looksLikeEarningQuery(priorText))) return null
+        if (!(GrammaticalRoleAnalyzer.looksLikeInterestQuery(priorText) || EntityExtractor.looksLikeEarningQuery(priorText))) return null
         val words = text.trim().split(Regex("\\s+")).size
         return priorUnit.takeIf {
-            words <= 6 && (IntentValidator.FOLLOW_UP_PREFIX_CUE.containsMatchIn(text.trim()) || IntentValidator.hasAllLoansCue(text))
+            words <= 6 && (GrammaticalRoleAnalyzer.FOLLOW_UP_PREFIX_CUE.containsMatchIn(text.trim()) || GrammaticalRoleAnalyzer.hasAllLoansCue(text))
         }
     }
 
@@ -217,9 +218,9 @@ class ContextManager(
     fun stripPortfolioCarryover(i: Interpretation, userText: String): Interpretation {
         val name = i.entities.borrowerName
         if ((i.resolvedBorrowerId == null && name.isNullOrBlank()) || userText.isBlank()) return i
-        if (!IntentValidator.looksLikePortfolioQuery(userText) && !IntentValidator.hasAllLoansCue(userText)) return i
+        if (!GrammaticalRoleAnalyzer.looksLikePortfolioQuery(userText) && !GrammaticalRoleAnalyzer.hasAllLoansCue(userText)) return i
         if (name != null && NameMatcher.mentionsBorrower(userText, name)) return i
-        if (IntentValidator.PERSON_PRONOUN.containsMatchIn(userText) || IntentValidator.PERSON_PRONOUN_HINDI.any { userText.contains(it) }) return i
+        if (GrammaticalRoleAnalyzer.PERSON_PRONOUN.containsMatchIn(userText) || GrammaticalRoleAnalyzer.PERSON_PRONOUN_HINDI.any { userText.contains(it) }) return i
         return i.copy(entities = i.entities.copy(borrowerName = null), resolvedBorrowerId = null)
     }
 
@@ -227,28 +228,28 @@ class ContextManager(
     fun looksLikeFollowUpQuery(userText: String, priorUserText: String): Boolean {
         if (priorUserText.isBlank() || userText.isBlank()) return false
         val words = userText.trim().split(Regex("\\s+"))
-        if (IntentValidator.hasNewLoanCue(userText) || IntentValidator.looksLikeEditRequest(userText)) return false
-        if (IntentValidator.FOLLOW_UP_PREFIX_CUE.containsMatchIn(userText.trim())) return true
-        if (words.size <= 6 && IntentValidator.hasAllLoansCue(userText) && !IntentValidator.looksLikeExplicitMonthSummary(userText) &&
+        if (GrammaticalRoleAnalyzer.hasNewLoanCue(userText) || GrammaticalRoleAnalyzer.looksLikeEditRequest(userText)) return false
+        if (GrammaticalRoleAnalyzer.FOLLOW_UP_PREFIX_CUE.containsMatchIn(userText.trim())) return true
+        if (words.size <= 6 && GrammaticalRoleAnalyzer.hasAllLoansCue(userText) && !GrammaticalRoleAnalyzer.looksLikeExplicitMonthSummary(userText) &&
             !userText.contains("total lent", ignoreCase = true) && !userText.contains("overdue", ignoreCase = true)
         ) return true
         return words.size <= 6 && (
             EntityExtractor.containsMonthWithoutYear(userText) ||
-                IntentValidator.PERSON_PRONOUN.containsMatchIn(userText) ||
-                IntentValidator.PERSON_PRONOUN_HINDI.any { userText.contains(it) } ||
+                GrammaticalRoleAnalyzer.PERSON_PRONOUN.containsMatchIn(userText) ||
+                GrammaticalRoleAnalyzer.PERSON_PRONOUN_HINDI.any { userText.contains(it) } ||
                 userText.trim().endsWith("then", ignoreCase = true)
             )
     }
 
     /** Resolves borrower identity for repayment/simulation turns from current text, stale-entity scrub, or recent turns. */
     suspend fun resolveContextualBorrower(i: Interpretation, userText: String, recentTurns: List<String>): Interpretation {
-        if (IntentValidator.hasAllLoansCue(userText) || IntentValidator.looksLikePortfolioQuery(userText)) {
+        if (GrammaticalRoleAnalyzer.hasAllLoansCue(userText) || GrammaticalRoleAnalyzer.looksLikePortfolioQuery(userText)) {
             return i.copy(entities = i.entities.copy(borrowerName = null), resolvedBorrowerId = null)
         }
         val explicitCurrent = resolver.recoverExplicitBorrower(
             i.copy(entities = i.entities.copy(borrowerName = null), resolvedBorrowerId = null),
             userText,
-            hasAllLoans = IntentValidator.hasAllLoansCue(userText),
+            hasAllLoans = GrammaticalRoleAnalyzer.hasAllLoansCue(userText),
         )
         if (explicitCurrent.resolvedBorrowerId != null || explicitCurrent.entities.borrowerName != null) {
             return explicitCurrent.copy(entities = i.entities.copy(borrowerName = explicitCurrent.entities.borrowerName ?: i.entities.borrowerName))
@@ -262,7 +263,7 @@ class ContextManager(
             val recovered = resolver.recoverExplicitBorrower(
                 Interpretation(i.intent),
                 turn,
-                hasAllLoans = IntentValidator.hasAllLoansCue(turn),
+                hasAllLoans = GrammaticalRoleAnalyzer.hasAllLoansCue(turn),
             )
             if (recovered.resolvedBorrowerId != null || recovered.entities.borrowerName != null) {
                 return cleared.copy(
@@ -289,9 +290,9 @@ class ContextManager(
         }
         for (turn in recentTurns) {
             val isSameThreadTurn = if (forWhatIf) {
-                looksLikeWhatIfAssistantMessage(turn) || IntentValidator.looksLikeHypotheticalRepayment(turn)
+                looksLikeWhatIfAssistantMessage(turn) || GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(turn)
             } else {
-                looksLikeRepaymentClarificationMessage(turn) || IntentValidator.looksLikeExplicitRepaymentStatement(turn)
+                looksLikeRepaymentClarificationMessage(turn) || GrammaticalRoleAnalyzer.looksLikeExplicitRepaymentStatement(turn)
             }
             if (!isSameThreadTurn) break
             EntityExtractor.extractExplicitRupeesPaise(turn)?.let { return it }
@@ -326,7 +327,7 @@ class ContextManager(
         }
         if (EntityExtractor.parsePrincipalBasisFromText(userText) != null) {
             for (turn in recentTurns) {
-                if (!looksLikeWhatIfAssistantMessage(turn) && !IntentValidator.looksLikeHypotheticalRepayment(turn)) break
+                if (!looksLikeWhatIfAssistantMessage(turn) && !GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(turn)) break
                 EntityExtractor.extractExactDateFromPrompt(turn)?.let { return it }
             }
         }
@@ -382,7 +383,7 @@ class ContextManager(
             }
         }
 
-        if (userText.isNotBlank() && IntentValidator.looksLikeCreateLoanStatement(userText)) {
+        if (userText.isNotBlank() && GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText)) {
             if (!EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
                 EntityExtractor.extractExplicitRupeesPaise(userText)?.let { principalPaise = it }
             }
@@ -415,8 +416,8 @@ class ContextManager(
             if (principalPaise == null && !EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
                 principalPaise = EntityExtractor.extractExplicitRupeesPaise(userText)
             }
-            if (IntentValidator.looksLikeCreateLoanStatement(userText)) {
-                val rec = resolver.recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), userText, IntentValidator.hasAllLoansCue(userText))
+            if (GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText)) {
+                val rec = resolver.recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), userText, GrammaticalRoleAnalyzer.hasAllLoansCue(userText))
                 val explicitName = rec.entities.borrowerName ?: EntityExtractor.extractBorrowerNameFromLoanText(userText)
                 if (borrowerName == null && resolvedBorrowerId == null) {
                     borrowerName = explicitName
@@ -426,7 +427,7 @@ class ContextManager(
                     resolvedBorrowerId = rec.resolvedBorrowerId
                 }
             } else if (borrowerName == null && resolvedBorrowerId == null) {
-                val rec = resolver.recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), userText, IntentValidator.hasAllLoansCue(userText))
+                val rec = resolver.recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), userText, GrammaticalRoleAnalyzer.hasAllLoansCue(userText))
                 borrowerName = rec.entities.borrowerName
                 resolvedBorrowerId = rec.resolvedBorrowerId
                 if (borrowerName == null && resolvedBorrowerId == null) {
@@ -442,10 +443,10 @@ class ContextManager(
             for (turn in recentTurns) {
                 if (turn.isBlank()) continue
                 val isAssistantPrompt = looksLikeCreateLoanClarificationMessage(turn)
-                val isUserLoanTurn = IntentValidator.looksLikeCreateLoanStatement(turn) || looksLikeLoanTermFollowUp(turn, emptyList())
+                val isUserLoanTurn = GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(turn) || looksLikeLoanTermFollowUp(turn, emptyList())
                 if (!isAssistantPrompt && !isUserLoanTurn) break
                 if (borrowerName == null && resolvedBorrowerId == null) {
-                    val rec = resolver.recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), turn, IntentValidator.hasAllLoansCue(turn))
+                    val rec = resolver.recoverExplicitBorrower(Interpretation(IntentType.CREATE_LOAN), turn, GrammaticalRoleAnalyzer.hasAllLoansCue(turn))
                     borrowerName = rec.entities.borrowerName ?: EntityExtractor.extractBorrowerNameFromLoanText(turn)
                     resolvedBorrowerId = rec.resolvedBorrowerId
                 }
@@ -621,13 +622,13 @@ class ContextManager(
                 }
 
                 // If user asks future projection on this unconfirmed loan, compute via Stage 2 calculator without saving.
-                val mentionsPendingBorrowerOrThis = NameMatcher.mentionsBorrower(userText, pending.borrowerName) || IntentValidator.REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText)
+                val mentionsPendingBorrowerOrThis = NameMatcher.mentionsBorrower(userText, pending.borrowerName) || GrammaticalRoleAnalyzer.REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText)
                 val targetDate = EntityExtractor.resolveTextDate(userText, ledger.today) ?: i.entities.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 if (mentionsPendingBorrowerOrThis &&
-                    (IntentValidator.looksLikeInterestQuery(userText) || IntentValidator.looksLikeBalanceQuery(userText)) &&
+                    (GrammaticalRoleAnalyzer.looksLikeInterestQuery(userText) || GrammaticalRoleAnalyzer.looksLikeBalanceQuery(userText)) &&
                     targetDate != null &&
                     !targetDate.isBefore(lending) &&
-                    !IntentValidator.looksLikeCreateLoanStatement(userText)
+                    !GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText)
                 ) {
                     val money = Money.ofPaise(pending.principalPaise)
                     val cfg = InterestConfiguration(
@@ -667,14 +668,14 @@ class ContextManager(
                 }
 
                 // Direct modification to the pending CreateLoanAction.
-                val isShortConditionOrEdit = !IntentValidator.looksLikeCreateLoanStatement(userText) && (
+                val isShortConditionOrEdit = !GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText) && (
                     i.intent == IntentType.EDIT_LOAN ||
-                        IntentValidator.REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText) ||
+                        GrammaticalRoleAnalyzer.REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText) ||
                         EntityExtractor.parseLoanTypeFromText(userText) != null ||
                         EntityExtractor.parseInterestTypeFromText(userText) != null ||
                         EntityExtractor.parseCompoundingFromText(userText) != null ||
                         EntityExtractor.extractLoanDueDateFromText(userText, lending, ledger.today) != null ||
-                        (IntentValidator.looksLikeEditRequest(userText) && (i.entities.rate != null || i.entities.principalPaise != null || i.entities.amountPaise != null || EntityExtractor.extractRateFromText(userText) != null || EntityExtractor.extractExplicitRupeesPaise(userText) != null)) ||
+                        (GrammaticalRoleAnalyzer.looksLikeEditRequest(userText) && (i.entities.rate != null || i.entities.principalPaise != null || i.entities.amountPaise != null || EntityExtractor.extractRateFromText(userText) != null || EntityExtractor.extractExplicitRupeesPaise(userText) != null)) ||
                         ((i.intent == IntentType.CLARIFICATION_REQUIRED || i.intent == IntentType.UNKNOWN_INTENT || i.intent == IntentType.GENERAL_QUESTION) && looksLikeLoanTermFollowUp(userText, recentTurns))
                     )
                 if (isShortConditionOrEdit) {
@@ -697,7 +698,7 @@ class ContextManager(
                     val newCalc = EntityExtractor.parseInterestTypeFromText(userText) ?: i.entities.interestType ?: basePending.entities.interestType
                     val newComp = EntityExtractor.parseCompoundingFromText(userText) ?: i.entities.compounding ?: basePending.entities.compounding
                     val newPrincipal = i.entities.principalPaise ?: i.entities.amountPaise
-                        ?: if (IntentValidator.looksLikeEditRequest(userText) || EntityExtractor.extractExplicitRupeesPaise(userText) != null && !EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
+                        ?: if (GrammaticalRoleAnalyzer.looksLikeEditRequest(userText) || EntityExtractor.extractExplicitRupeesPaise(userText) != null && !EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
                             EntityExtractor.extractExplicitRupeesPaise(userText)
                         } else null
                     val updated = basePending.copy(
@@ -718,7 +719,7 @@ class ContextManager(
                 val basisOverride = i.entities.interestBasis ?: EntityExtractor.parsePrincipalBasisFromText(userText)
                 val amtOverride = i.entities.amountPaise ?: i.entities.principalPaise
                 val looksLikeModifyPending = basisOverride != null ||
-                    ((i.intent == IntentType.EDIT_LOAN || IntentValidator.looksLikeEditRequest(userText) || IntentValidator.REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText)) &&
+                    ((i.intent == IntentType.EDIT_LOAN || GrammaticalRoleAnalyzer.looksLikeEditRequest(userText) || GrammaticalRoleAnalyzer.REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText)) &&
                         (amtOverride != null || i.entities.date != null || EntityExtractor.resolveExplicitPastOrTodayDateFromText(userText, ledger.today, "") != null))
                 if (looksLikeModifyPending) {
                     val updated = pending.toInterpretation().let { base ->
@@ -736,7 +737,7 @@ class ContextManager(
                 }
             }
             is EditLoanAction -> {
-                if (i.intent == IntentType.EDIT_LOAN && (i.entities.borrowerName == null || NameMatcher.mentionsBorrower(userText, pending.borrowerName) || IntentValidator.REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText))) {
+                if (i.intent == IntentType.EDIT_LOAN && (i.entities.borrowerName == null || NameMatcher.mentionsBorrower(userText, pending.borrowerName) || GrammaticalRoleAnalyzer.REFERENCES_THIS_LOAN_CUE.containsMatchIn(userText))) {
                     val base = pending.toInterpretation()
                     val merged = base.copy(
                         entities = base.entities.copy(
@@ -843,21 +844,21 @@ class ContextManager(
             if (userText.isBlank() || recentTurns.isEmpty()) return false
             val prev = recentTurns.firstOrNull { it.isNotBlank() } ?: return false
             if (!looksLikeCreateLoanClarificationMessage(prev)) return false
-            if (IntentValidator.hasNewLoanCue(userText) || IntentValidator.looksLikeCreateLoanStatement(userText)) {
+            if (GrammaticalRoleAnalyzer.hasNewLoanCue(userText) || GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(userText)) {
                 val explicit = EntityExtractor.extractBorrowerNameFromLoanText(userText)
                 if (explicit != null && !EntityResolver.nameAppearsIn(prev, explicit)) {
-                    val prevUserLoan = recentTurns.firstOrNull { IntentValidator.looksLikeCreateLoanStatement(it) }
+                    val prevUserLoan = recentTurns.firstOrNull { GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(it) }
                     val prevBorrower = prevUserLoan?.let(EntityExtractor::extractBorrowerNameFromLoanText)
                     if (prevBorrower != null && !EntityResolver.nameAppearsIn(userText, prevBorrower)) return false
                 }
                 return true
             }
-            if (IntentValidator.looksLikeInterestQuery(userText) ||
-                IntentValidator.looksLikeLoanDetailsQuery(userText) ||
-                IntentValidator.looksLikeRepaymentHistoryQuery(userText) ||
-                IntentValidator.looksLikeBalanceQuery(userText) ||
-                IntentValidator.looksLikePortfolioQuery(userText) ||
-                IntentValidator.QUESTION_START_OR_INTERROGATIVE.containsMatchIn(userText)
+            if (GrammaticalRoleAnalyzer.looksLikeInterestQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeLoanDetailsQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeRepaymentHistoryQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeBalanceQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikePortfolioQuery(userText) ||
+                GrammaticalRoleAnalyzer.QUESTION_START_OR_INTERROGATIVE.containsMatchIn(userText)
             ) return false
             return looksLikeLoanTermFollowUp(userText, recentTurns)
         }
@@ -887,18 +888,18 @@ class ContextManager(
         }
 
         fun looksLikeExplicitChangeToLoanType(text: String): Boolean =
-            text.isNotBlank() && IntentValidator.EDIT_CUE.containsMatchIn(text) && !INTERROGATIVE_CUE.containsMatchIn(text)
+            text.isNotBlank() && GrammaticalRoleAnalyzer.EDIT_CUE.containsMatchIn(text) && !INTERROGATIVE_CUE.containsMatchIn(text)
 
         fun isAskingSimpleOrCompound(text: String): Boolean =
             text.isNotBlank() && SIMPLE_OR_COMPOUND_CUE.containsMatchIn(text) && (INTERROGATIVE_CUE.containsMatchIn(text) || text.contains(" or ", true) || text.contains(" या "))
 
         fun isContinuingRepaymentConversation(userText: String, recentTurns: List<String>): Boolean {
             if (userText.isBlank() || recentTurns.isEmpty()) return false
-            if (IntentValidator.hasAllLoansCue(userText) ||
-                IntentValidator.looksLikeInterestQuery(userText) ||
-                IntentValidator.looksLikeLoanDetailsQuery(userText) ||
-                IntentValidator.looksLikeRepaymentHistoryQuery(userText) ||
-                IntentValidator.looksLikeBalanceQuery(userText)
+            if (GrammaticalRoleAnalyzer.hasAllLoansCue(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeInterestQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeLoanDetailsQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeRepaymentHistoryQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeBalanceQuery(userText)
             ) return false
             val prev = recentTurns.firstOrNull { it.isNotBlank() } ?: return false
             if (!looksLikeRepaymentClarificationMessage(prev)) return false
@@ -912,21 +913,21 @@ class ContextManager(
             if (userText.isBlank() || recentTurns.isEmpty()) return false
             val prev = recentTurns.firstOrNull { it.isNotBlank() } ?: return false
             if (looksLikeLedgerSummaryMessage(prev)) return false
-            val prevIsWhatIf = looksLikeWhatIfAssistantMessage(prev) || IntentValidator.looksLikeHypotheticalRepayment(prev)
+            val prevIsWhatIf = looksLikeWhatIfAssistantMessage(prev) || GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(prev)
             if (!prevIsWhatIf) return false
             if (EntityExtractor.parsePrincipalBasisFromText(userText) != null) return true
-            if (IntentValidator.hasAllLoansCue(userText) ||
-                IntentValidator.looksLikePortfolioQuery(userText) ||
-                IntentValidator.looksLikeInterestQuery(userText) ||
-                IntentValidator.looksLikeLoanDetailsQuery(userText) ||
-                IntentValidator.looksLikeRepaymentHistoryQuery(userText) ||
-                IntentValidator.looksLikeNonInterestSwitch(userText) ||
-                IntentValidator.looksLikeBalanceQuery(userText)
+            if (GrammaticalRoleAnalyzer.hasAllLoansCue(userText) ||
+                GrammaticalRoleAnalyzer.looksLikePortfolioQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeInterestQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeLoanDetailsQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeRepaymentHistoryQuery(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeNonInterestSwitch(userText) ||
+                GrammaticalRoleAnalyzer.looksLikeBalanceQuery(userText)
             ) return false
             val words = userText.trim().split(Regex("\\s+"))
             return EntityExtractor.userTextContainsDateHint(userText) ||
                 EntityExtractor.hasNumericCueForAmount(userText) ||
-                IntentValidator.FOLLOW_UP_PREFIX_CUE.containsMatchIn(userText.trim()) ||
+                GrammaticalRoleAnalyzer.FOLLOW_UP_PREFIX_CUE.containsMatchIn(userText.trim()) ||
                 words.size <= 6
         }
     }
