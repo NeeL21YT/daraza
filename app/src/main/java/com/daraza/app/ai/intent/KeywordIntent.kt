@@ -19,7 +19,7 @@ object KeywordIntent {
     private val TOTAL_LENT = re("""\b(total\s+lent|lent\s+in\s+total|how\s+much\s+(have\s+i|did\s+i)\s+lent?|kul\s+(diya|udhar)|kitna\s+(diya|udhar))\b""")
     private val TOTAL_LENT_HINDI = listOf("कुल दिया", "कुल उधार", "कितना दिया")
     private val LOAN_DETAILS = re("""\b(when\s+did\s+i\s+(lend|lent|give|gave)|kab\s+(diya|diye|liya)|loan\s+details?|details?\s+of\s+.*loan)\b""")
-    private val LOAN_DETAILS_HINDI = listOf("कब दिया", "कब दिए", "कब लोन लिया", "कब लिया", "लोन की जानकारी")
+    private val LOAN_DETAILS_HINDI = listOf("कब दिया", "कब दिए", "कब लोन लिया", "कब कर्ज़ लिया", "कब लिया", "लोन की जानकारी", "कर्ज़ की जानकारी")
     private val MONTHLY_SUMMARY = re("""\b(monthly\s+summary|month'?s\s+summary|masik)\b""")
     private val MONTHLY_SUMMARY_HINDI = listOf("मासिक", "मासिक विवरण")
     private val BORROWER_COUNT = re("""\b(how\s+many\s+(borrowers?|people|customers|clients)|kitne\s+(borrowers?|log|logon|customers?))\b""")

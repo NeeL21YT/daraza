@@ -16,6 +16,19 @@ import java.time.LocalDate
 object AiStrings {
     fun tr(hi: Boolean, en: String, hindi: String): String = if (hi) hindi else en
 
+    fun containsDevanagari(text: String): Boolean = text.any { it in '\u0900'..'\u097F' }
+
+    /**
+     * True when [text] is written in Hindi rather than just embedding a Devanagari borrower name inside an English sentence.
+     */
+    fun isHindiSentence(text: String): Boolean {
+        val tokens = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val devWords = tokens.count { containsDevanagari(it) }
+        if (devWords == 0) return false
+        val latinWords = tokens.count { t -> t.any { it in 'a'..'z' || it in 'A'..'Z' } }
+        return devWords >= 2 && devWords >= latinWords
+    }
+
     fun date(d: LocalDate, hi: Boolean): String = DateFormatter.format(d, hi)
 
     fun rateLabel(rate: BigDecimal, period: InterestRatePeriod, customDays: Int?, hi: Boolean): String {
@@ -89,7 +102,7 @@ object AiStrings {
             LoanStatus.MATURED -> "आज देय"
             LoanStatus.OVERDUE -> "अतिदेय"
             LoanStatus.SETTLED -> "चुक्ता"
-            LoanStatus.DRAFT -> "ड्राफ़्ट"
+            LoanStatus.DRAFT -> "प्रारूप"
             LoanStatus.CANCELLED -> "रद्द"
         }
     }
@@ -97,23 +110,23 @@ object AiStrings {
     fun domainError(err: DomainError, hi: Boolean): String {
         if (!hi) return err.message
         return when (err) {
-            is DomainError.InvalidLoanAmount -> "लोन की राशि शून्य से अधिक (और मान्य सीमा के भीतर) होनी चाहिए।"
+            is DomainError.InvalidLoanAmount -> "कर्ज़ की राशि शून्य से अधिक (और मान्य सीमा के भीतर) होनी चाहिए।"
             is DomainError.InvalidRepaymentAmount -> "भुगतान की राशि शून्य से अधिक होनी चाहिए।"
-            is DomainError.RepaymentExceedsBalance -> "भुगतान की राशि इस लोन के कुल बकाया से अधिक है।"
+            is DomainError.RepaymentExceedsBalance -> "भुगतान की राशि इस कर्ज़ के कुल बकाया से अधिक है।"
             DomainError.FinancialOverflow -> "यह राशि सुरक्षित गणना सीमा से बहुत अधिक है।"
             is DomainError.InvalidCurrency -> "${err.currencyCode} मुद्रा समर्थित नहीं है।"
             is DomainError.CurrencyMismatch -> "मुद्रा मेल नहीं खाती।"
             is DomainError.InvalidInterestRate -> "अमान्य ब्याज दर: ${err.reason}"
             is DomainError.InvalidInterestConfiguration -> "अमान्य ब्याज नियम: ${err.reason}"
             is DomainError.InvalidMaturityDate -> "अमान्य अंतिम तिथि: ${err.reason}"
-            is DomainError.DateBeforeLendingDate -> "${date(err.date, true)}, लोन देने की तारीख ${date(err.lendingDate, true)} से पहले की है।"
+            is DomainError.DateBeforeLendingDate -> "${date(err.date, true)}, कर्ज़ देने की तारीख ${date(err.lendingDate, true)} से पहले की है।"
             is DomainError.DateInFuture -> "${date(err.date, true)} भविष्य की तारीख है।"
             is DomainError.OutOfOrderEntry -> "तारीख ${date(err.date, true)} की प्रविष्टि ${date(err.latestEventDate, true)} के बाद नहीं जोड़ी जा सकती।"
-            is DomainError.BorrowerArchived -> "यह उधारकर्ता आर्काइव किया हुआ है।"
-            is DomainError.LoanNotFound -> "यह लोन नहीं मिला।"
-            is DomainError.LoanAlreadySettled -> "यह लोन पहले ही चुकता हो चुका है।"
-            is DomainError.LoanNotActive -> "यह लोन सक्रिय नहीं है, इसलिए बदलाव नहीं हो सकता।"
-            is DomainError.LoanHasFinancialHistory -> "इस लोन में पहले से भुगतान या समायोजन दर्ज हैं, इसलिए राशि और अंतिम तिथि नहीं बदली जा सकतीं।"
+            is DomainError.BorrowerArchived -> "यह उधारकर्ता संग्रहीत है।"
+            is DomainError.LoanNotFound -> "यह कर्ज़ नहीं मिला।"
+            is DomainError.LoanAlreadySettled -> "यह कर्ज़ पहले ही चुकता हो चुका है।"
+            is DomainError.LoanNotActive -> "यह कर्ज़ सक्रिय नहीं है, इसलिए बदलाव नहीं हो सकता।"
+            is DomainError.LoanHasFinancialHistory -> "इस कर्ज़ में पहले से भुगतान या समायोजन दर्ज हैं, इसलिए राशि और अंतिम तिथि नहीं बदली जा सकतीं।"
             is DomainError.ConcurrentModification -> "यह रिकॉर्ड अभी अपडेट हुआ था। कृपया फिर प्रयास करें।"
             is DomainError.DuplicateTransaction -> "यह लेन-देन पहले ही दर्ज हो चुका है।"
             else -> err.message

@@ -398,13 +398,20 @@ class ContextManager(
             if (textDue != null) {
                 maturityDate = textDue.toString()
                 loanType = LoanType.FIXED_TERM
+                val currentLending = lendingDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                if (currentLending != null && currentLending.isAfter(ledger.today)) {
+                    lendingDate = null
+                }
                 if (lendingDate == null) {
                     val pastHit = EntityExtractor.findAllTextDateHits(userText, ledger.today)
                         .firstOrNull { !it.date.isAfter(ledger.today) && it.date != textDue }
                     if (pastHit != null) lendingDate = pastHit.date.toString()
                 }
             }
-            if (rate == null || ratePeriod == null) {
+            val askingCompounding = recentTurns.any {
+                it.contains("added to the balance", ignoreCase = true) || it.contains("ब्याज कितनी बार जोड़ा जाए")
+            }
+            if (!askingCompounding && (rate == null || ratePeriod == null)) {
                 EntityExtractor.extractRateFromText(userText)?.let { (r, p) ->
                     if (rate == null) rate = r
                     if (ratePeriod == null && p != null) ratePeriod = p
@@ -412,7 +419,13 @@ class ContextManager(
                 if (ratePeriod == null) ratePeriod = EntityExtractor.parseRatePeriodOnlyFromText(userText)
             }
             if (interestType == null) interestType = EntityExtractor.parseInterestTypeFromText(userText)
-            if (compounding == null) compounding = EntityExtractor.parseCompoundingFromText(userText)
+            val textCompounding = EntityExtractor.parseExplicitCompoundingInStatement(userText)
+            if (compounding == null) {
+                compounding = textCompounding
+            } else if (textCompounding == null && userTurns.none { EntityExtractor.parseExplicitCompoundingInStatement(it) != null }) {
+                // Prevent small local models from guessing compounding frequency when the user did not specify one.
+                compounding = null
+            }
             if (principalPaise == null && !EntityExtractor.userTextContainsRateOrDateOnly(userText)) {
                 principalPaise = EntityExtractor.extractExplicitRupeesPaise(userText)
             }
@@ -422,7 +435,11 @@ class ContextManager(
                 if (borrowerName == null && resolvedBorrowerId == null) {
                     borrowerName = explicitName
                     resolvedBorrowerId = rec.resolvedBorrowerId
-                } else if (borrowerName != null && !EntityResolver.nameAppearsIn(userText, borrowerName) && (explicitName != null || rec.resolvedBorrowerId != null)) {
+                } else if (borrowerName != null &&
+                    (!EntityResolver.nameAppearsIn(userText, borrowerName) ||
+                        (explicitName != null && !userText.contains(borrowerName, ignoreCase = true))) &&
+                    (explicitName != null || rec.resolvedBorrowerId != null)
+                ) {
                     borrowerName = explicitName
                     resolvedBorrowerId = rec.resolvedBorrowerId
                 }
@@ -475,11 +492,43 @@ class ContextManager(
                     if (ratePeriod == null && !isAssistantPrompt) ratePeriod = EntityExtractor.parseRatePeriodOnlyFromText(turn)
                 }
                 if (interestType == null && !isAssistantPrompt) interestType = EntityExtractor.parseInterestTypeFromText(turn)
-                if (compounding == null && !isAssistantPrompt) compounding = EntityExtractor.parseCompoundingFromText(turn)
+                if (compounding == null && !isAssistantPrompt) compounding = EntityExtractor.parseExplicitCompoundingInStatement(turn)
                 if (loanType == null && !isAssistantPrompt) loanType = EntityExtractor.parseLoanTypeFromText(turn)
                 if (loanType == null && turn.contains("fixed-term loan due", ignoreCase = true)) {
                     loanType = LoanType.FIXED_TERM
                 }
+            }
+        }
+
+        // Guard against small local models copying the prompt example rate ("18") when no user turn stated 18%.
+        val currentRate = rate
+        if (userText.isNotBlank() && currentRate != null && currentRate == "18") {
+            val activeLoanUserTexts = buildList {
+                add(userText)
+                for (turn in recentTurns) {
+                    val isAssistantPrompt = looksLikeCreateLoanClarificationMessage(turn)
+                    val isUserLoanTurn = GrammaticalRoleAnalyzer.looksLikeCreateLoanStatement(turn) || looksLikeLoanTermFollowUp(turn, emptyList())
+                    if (!isAssistantPrompt && !isUserLoanTurn) break
+                    if (!isAssistantPrompt) add(turn)
+                }
+            }
+            val answeringRatePrompt = recentTurns.firstOrNull()?.let {
+                it.contains("interest rate should i use", ignoreCase = true) || it.contains("ब्याज दर रखनी है")
+            } == true
+            val rateStatedInUserText = activeLoanUserTexts.any { t ->
+                val hasInterestCue = EntityExtractor.mentionsRateWord(t) ||
+                    t.contains("byaaj", ignoreCase = true) ||
+                    t.contains("byaj", ignoreCase = true) ||
+                    t.contains("interest", ignoreCase = true) ||
+                    t.contains("ब्याज") ||
+                    t.contains("परसेंट") ||
+                    answeringRatePrompt
+                EntityExtractor.extractRateFromText(t) != null ||
+                    (hasInterestCue && EntityExtractor.textMentionsRateValue(t, currentRate))
+            }
+            if (!rateStatedInUserText) {
+                rate = null
+                ratePeriod = null
             }
         }
 
@@ -534,23 +583,23 @@ class ContextManager(
                     if (pending.loanType == LoanType.OPEN_ENDED) {
                         val choices = listOf(
                             Choice(
-                                AiStrings.tr(hi, "Keep Open-ended (no fixed due date)", "ओपन-एंडेड ही रखें (कोई तय तिथि नहीं)"),
+                                AiStrings.tr(hi, "Keep Open-ended (no fixed due date)", "अनिश्चित अवधि ही रखें (कोई तय तिथि नहीं)"),
                                 basePending.copy(entities = basePending.entities.copy(loanType = LoanType.OPEN_ENDED, maturityDate = null)),
                             ),
                             Choice(
-                                AiStrings.tr(hi, "Make Fixed-term — 3 months (${DateFormatter.format(threeM, false)})", "निश्चित अवधि — 3 महीने (${DateFormatter.format(threeM, true)})"),
+                                AiStrings.tr(hi, "Make Fixed-term — 3 months (${DateFormatter.format(threeM, false)})", "नियत अवधि — 3 महीने (${DateFormatter.format(threeM, true)})"),
                                 basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = threeM.toString())),
                             ),
                             Choice(
-                                AiStrings.tr(hi, "Make Fixed-term — 6 months (${DateFormatter.format(sixM, false)})", "निश्चित अवधि — 6 महीने (${DateFormatter.format(sixM, true)})"),
+                                AiStrings.tr(hi, "Make Fixed-term — 6 months (${DateFormatter.format(sixM, false)})", "नियत अवधि — 6 महीने (${DateFormatter.format(sixM, true)})"),
                                 basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = sixM.toString())),
                             ),
                             Choice(
-                                AiStrings.tr(hi, "Make Fixed-term — 1 year (${DateFormatter.format(oneY, false)})", "निश्चित अवधि — 1 साल (${DateFormatter.format(oneY, true)})"),
+                                AiStrings.tr(hi, "Make Fixed-term — 1 year (${DateFormatter.format(oneY, false)})", "नियत अवधि — 1 साल (${DateFormatter.format(oneY, true)})"),
                                 basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = oneY.toString())),
                             ),
                             Choice(
-                                AiStrings.tr(hi, "Make Fixed-term (another due date)", "निश्चित अवधि (कोई अन्य तिथि)"),
+                                AiStrings.tr(hi, "Make Fixed-term (another due date)", "नियत अवधि (कोई अन्य तिथि)"),
                                 basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = null)),
                             ),
                         )
@@ -559,7 +608,7 @@ class ContextManager(
                                 AiStrings.tr(
                                     hi,
                                     "This pending loan for ${pending.borrowerName} (${Money.ofPaise(pending.principalPaise).formatInr()} at $rateLabel, $calcDesc) is currently Open-ended (no fixed due date). Would you like to keep it open-ended or switch it to a fixed-term loan?",
-                                    "${pending.borrowerName} के लिए यह प्रतीक्षारत लोन (${Money.ofPaise(pending.principalPaise).formatInr()}, $rateLabel, $calcDesc) अभी ओपन-एंडेड है (कोई तय अंतिम तिथि नहीं)। क्या आप इसे ओपन-एंडेड ही रखना चाहते हैं या निश्चित अवधि (फिक्स्ड) वाला बनाना चाहते हैं?",
+                                    "${pending.borrowerName} के लिए यह प्रतीक्षारत कर्ज़ (${Money.ofPaise(pending.principalPaise).formatInr()}, $rateLabel, $calcDesc) अभी अनिश्चित अवधि का है (कोई तय अंतिम तिथि नहीं)। क्या आप इसे अनिश्चित अवधि ही रखना चाहते हैं या नियत अवधि वाला बनाना चाहते हैं?",
                                 ),
                                 choices,
                             ),
@@ -568,11 +617,11 @@ class ContextManager(
                         val due = pending.maturityDate?.let { DateFormatter.format(LocalDate.parse(it), hi) }.orEmpty()
                         val choices = listOf(
                             Choice(
-                                AiStrings.tr(hi, "Keep Fixed-term (due $due)", "निश्चित अवधि ही रखें (अंतिम तिथि $due)"),
+                                AiStrings.tr(hi, "Keep Fixed-term (due $due)", "नियत अवधि ही रखें (अंतिम तिथि $due)"),
                                 basePending.copy(entities = basePending.entities.copy(loanType = LoanType.FIXED_TERM)),
                             ),
                             Choice(
-                                AiStrings.tr(hi, "Switch to Open-ended (no fixed date)", "ओपन-एंडेड करें (कोई तय तिथि नहीं)"),
+                                AiStrings.tr(hi, "Switch to Open-ended (no fixed date)", "अनिश्चित अवधि करें (कोई तय तिथि नहीं)"),
                                 basePending.copy(entities = basePending.entities.copy(loanType = LoanType.OPEN_ENDED, maturityDate = null)),
                             ),
                             Choice(
@@ -585,7 +634,7 @@ class ContextManager(
                                 AiStrings.tr(
                                     hi,
                                     "This pending loan for ${pending.borrowerName} (${Money.ofPaise(pending.principalPaise).formatInr()} at $rateLabel, $calcDesc) is Fixed-term (due on $due). Keep it fixed-term or switch it?",
-                                    "${pending.borrowerName} के लिए यह प्रतीक्षारत लोन निश्चित अवधि (फिक्स्ड) वाला है (अंतिम तिथि $due)। इसे ऐसे ही रखें या बदलें?",
+                                    "${pending.borrowerName} के लिए यह प्रतीक्षारत कर्ज़ नियत अवधि वाला है (अंतिम तिथि $due)। इसे ऐसे ही रखें या बदलें?",
                                 ),
                                 choices,
                             ),
@@ -613,8 +662,8 @@ class ContextManager(
                                 hi,
                                 if (isComp) "This pending loan for ${pending.borrowerName} uses Compound interest (${pending.compounding.name.lowercase()}). Keep compound or switch to simple?"
                                 else "This pending loan for ${pending.borrowerName} uses Simple interest. Keep simple or switch to compound?",
-                                if (isComp) "${pending.borrowerName} के इस प्रतीक्षारत लोन में चक्रवृद्धि ब्याज लागू है। इसे ऐसे ही रखें या साधारण ब्याज करें?"
-                                else "${pending.borrowerName} के इस प्रतीक्षारत लोन में साधारण ब्याज लागू है। इसे ऐसे ही रखें या चक्रवृद्धि ब्याज करें?",
+                                if (isComp) "${pending.borrowerName} के इस प्रतीक्षारत कर्ज़ में चक्रवृद्धि ब्याज लागू है। इसे ऐसे ही रखें या साधारण ब्याज करें?"
+                                else "${pending.borrowerName} के इस प्रतीक्षारत कर्ज़ में साधारण ब्याज लागू है। इसे ऐसे ही रखें या चक्रवृद्धि ब्याज करें?",
                             ),
                             choices,
                         ),
@@ -660,7 +709,7 @@ class ContextManager(
                                 AiStrings.tr(
                                     hi,
                                     "If you confirm this loan for ${pending.borrowerName}, by ${DateFormatter.format(targetDate)} the total owed would be ${bal.totalOutstanding.formatInr()} (${bal.outstandingPrincipal.formatInr()} principal + ${bal.totalInterest.formatInr()} interest). Tap Confirm above when you're ready to save it.",
-                                    "यदि आप ${pending.borrowerName} का यह लोन कन्फर्म करते हैं, तो ${DateFormatter.format(targetDate, true)} तक कुल बकाया ${bal.totalOutstanding.formatInr()} होगा (मूलधन ${bal.outstandingPrincipal.formatInr()} + ब्याज ${bal.totalInterest.formatInr()})। सेव करने के लिए ऊपर Confirm दबाएँ।",
+                                    "यदि आप ${pending.borrowerName} का यह कर्ज़ पुष्टि करते हैं, तो ${DateFormatter.format(targetDate, true)} तक कुल बकाया ${bal.totalOutstanding.formatInr()} होगा (मूलधन ${bal.outstandingPrincipal.formatInr()} + ब्याज ${bal.totalInterest.formatInr()})। सहेजने के लिए ऊपर पुष्टि करें दबाएँ।",
                                 ),
                             ),
                         )
@@ -768,8 +817,10 @@ class ContextManager(
             "ब्याज कितनी बार जोड़ा जाए",
             "open-ended or a fixed-term loan",
             "ओपन-एंडेड है या निश्चित अवधि",
+            "अनिश्चित अवधि है या नियत अवधि",
             "fixed-term loan due for repayment",
             "फिक्स्ड लोन कब तक चुकाना है",
+            "नियत अवधि कर्ज़ कब तक चुकाना है",
             "when is this loan",
         )
 
@@ -799,6 +850,8 @@ class ContextManager(
             "still owed to you",
             "यदि नियत अवधि वाला लोन देय तिथि पर चुकाया जाता है",
             "यदि नियत अवधि वाला लोन देय तिथि पर बंद हो जाता है",
+            "यदि नियत अवधि वाला कर्ज़ देय तिथि पर चुकाया जाता है",
+            "यदि नियत अवधि वाला कर्ज़ देय तिथि पर बंद हो जाता है",
             "यदि बीच में कोई भुगतान न हो",
             "अनुमानित हैं",
             "ब्याज बनेगा",

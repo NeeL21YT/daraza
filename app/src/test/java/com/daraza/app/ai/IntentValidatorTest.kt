@@ -16,6 +16,7 @@ import com.daraza.app.ai.intent.ParseOutcome
 import com.daraza.app.ai.query.LedgerQuery
 import com.daraza.app.ai.query.LedgerQueryService
 import com.daraza.app.domain.finance.LoanBalanceCalculator
+import com.daraza.app.domain.model.CompoundingFrequency
 import com.daraza.app.domain.model.InterestCalculationType
 import com.daraza.app.domain.model.InterestRatePeriod
 import com.daraza.app.domain.model.LoanType
@@ -468,12 +469,26 @@ class IntentValidatorTest {
         ) as Understanding.Clarify
         val u = hiValidator.validate(clarifyBasis.choices[0].interpretation) as Understanding.Propose
         assertEquals("यह भुगतान दर्ज करें?", u.action.card.title)
-        assertEquals(listOf("उधारकर्ता", "लोन", "प्राप्त भुगतान", "तारीख", "ब्याज में जाएगा", "मूलधन में जाएगा", "इसके बाद बकाया"), u.action.card.rows.map { it.label })
+        assertEquals(listOf("उधारकर्ता", "कर्ज़", "प्राप्त भुगतान", "तारीख", "ब्याज में जाएगा", "मूलधन में जाएगा", "इसके बाद बकाया"), u.action.card.rows.map { it.label })
 
         val q = LedgerQueryService(ledger) { true }
         val ans = q.answer(LedgerQuery.Outstanding("b-rs"))
         assertEquals("Rahul Sharma पर बकाया", ans.title)
         assertTrue(ans.lines.any { it.label.contains("राहुल") || it.label.contains("बकाया") })
+
+        assertEquals("प्रारूप", AiStrings.loanStatusLabel(com.daraza.app.domain.model.LoanStatus.DRAFT, true))
+        assertEquals(
+            "यह उधारकर्ता संग्रहीत है।",
+            AiStrings.domainError(com.daraza.app.domain.error.DomainError.BorrowerArchived("b-rs"), true),
+        )
+        ledger.borrower("b-mr", "Meera")
+        val forcedProp = (validator.validate(
+            parse("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Meera","principal":5000,"interest_rate":2,"interest_period":"MONTHLY","loan_type":"FIXED_TERM","maturity_date":"2027-06-01"}}"""),
+            "मैंने Meera को 5000 दिए 2% प्रति माह नियत अवधि 1 जून 2027 तक",
+            forceHindi = true,
+        ) as Understanding.Propose).action
+        assertEquals("यह कर्ज़ बनाएँ?", forcedProp.card.title)
+        assertTrue(forcedProp.card.rows.any { it.label == "कर्ज़ का प्रकार" && it.value == "नियत अवधि" })
     }
 
     @Test fun `repayment statement misclassified as monthly summary with isi mahine asks date then remaining vs full basis`() = runTest {
@@ -883,5 +898,69 @@ class IntentValidatorTest {
         assertEquals("5", hindiProp.rate)
         assertEquals(LoanType.FIXED_TERM, hindiProp.loanType)
         assertEquals("2027-01-21", hindiProp.maturityDate)
+    }
+
+    @Test fun `granted loan to borrower with rate for month compound interest and return date recovers cleanly`() = runTest {
+        val decLedger = FakeLedger(today = java.time.LocalDate.of(2026, 12, 21))
+        val decValidator = IntentValidator(decLedger, CountingIds())
+        val phrase = "I granted loan to Riya at rupees 5000 at 3% interest for month it's a compound interest and she will return it to me at 17th June 2027"
+
+        // Even if a local model guesses ADD_BORROWER, GET_BORROWER_DETAILS, or puts the due date in `date`,
+        // we never ask "add borrower or create loan?" and never confuse "for month" with compounding frequency.
+        for (modelJson in listOf(
+            """{"intent":"ADD_BORROWER","entities":{"borrower_name":"Riya"}}""",
+            """{"intent":"GET_BORROWER_DETAILS","entities":{"borrower_name":"Riya"}}""",
+            """{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000,"interest_rate":3,"interest_period":"MONTHLY","interest_type":"COMPOUND","compounding":"MONTHLY","date":"2027-06-17"}}""",
+            """{"intent":"UNKNOWN_INTENT","entities":{}}""",
+        )) {
+            val askCompounding = decValidator.validate(parse(modelJson), userText = phrase) as Understanding.Clarify
+            assertTrue("Expected compounding frequency prompt for $modelJson, got: ${askCompounding.question}", askCompounding.question.contains("added to the balance", ignoreCase = true))
+            val prop = (decValidator.validate(askCompounding.choices[0].interpretation, fromChoice = true) as Understanding.Propose).action as CreateLoanAction
+            assertEquals("Riya", prop.borrowerName)
+            assertEquals(500_000L, prop.principalPaise)
+            assertEquals("3", prop.rate)
+            assertEquals(InterestRatePeriod.MONTHLY, prop.ratePeriod)
+            assertEquals(InterestCalculationType.COMPOUND, prop.calculationType)
+            assertEquals(CompoundingFrequency.MONTHLY, prop.compounding)
+            assertEquals(LoanType.FIXED_TERM, prop.loanType)
+            assertEquals("2027-06-17", prop.maturityDate)
+        }
+
+        // Typed reply ("quarterly") to the compounding prompt preserves 3% MONTHLY rate period from Turn 1.
+        val turn1Prompt = (decValidator.validate(parse("""{"intent":"GET_BORROWER_DETAILS","entities":{"borrower_name":"Riya"}}"""), userText = phrase) as Understanding.Clarify).question
+        val typedFollowUp = decValidator.validate(
+            parse("""{"intent":"UNKNOWN_INTENT","entities":{}}"""),
+            userText = "quarterly",
+            priorUserText = turn1Prompt,
+            priorConversation = listOf(turn1Prompt, phrase),
+        ) as Understanding.Propose
+        val typedLoan = typedFollowUp.action as CreateLoanAction
+        assertEquals("Riya", typedLoan.borrowerName)
+        assertEquals(InterestRatePeriod.MONTHLY, typedLoan.ratePeriod)
+        assertEquals(CompoundingFrequency.QUARTERLY, typedLoan.compounding)
+        assertEquals("2027-06-17", typedLoan.maturityDate)
+    }
+
+    @Test fun `hindi phonetic percent char parsent overrides hallucinated 18 percent and scrubs unstated prompt rate`() = runTest {
+        val decLedger = FakeLedger(today = java.time.LocalDate.of(2026, 12, 21))
+        val decValidator = IntentValidator(decLedger, CountingIds())
+        val hindiPhrase = "मैं रिया को ₹2000 उधार दिए चार परसेंट ब्याज के और वह मुझे 10 दिसंबर 2027 को लौटा देगी"
+
+        // Even when small local model copies Riya/20000/18 from compactLocalPrompt, "चार परसेंट" yields 4% and ₹2,000.
+        val hallucinated = """{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":20000,"interest_rate":18,"loan_type":"FIXED_TERM","maturity_date":"2027-11-01"}}"""
+        val askPeriod = decValidator.validate(parse(hallucinated), userText = hindiPhrase) as Understanding.Clarify
+        assertTrue("Expected 4% period question, got: ${askPeriod.question}", askPeriod.question.contains("4%"))
+        assertFalse(askPeriod.question.contains("18%"))
+        val prop = (decValidator.validate(askPeriod.choices[0].interpretation, fromChoice = true) as Understanding.Propose).action as CreateLoanAction
+        assertEquals("रिया", prop.borrowerName)
+        assertEquals(200_000L, prop.principalPaise)
+        assertEquals("4", prop.rate)
+        assertEquals(LoanType.FIXED_TERM, prop.loanType)
+        assertEquals("2027-12-10", prop.maturityDate)
+
+        // When user gives no rate at all (even if day "18" appears in date), prompt example rate "18" is scrubbed.
+        val noRatePhrase = "मैंने रिया को ₹2000 उधार दिए due 18 June 2027"
+        val askRate = decValidator.validate(parse(hallucinated), userText = noRatePhrase) as Understanding.Clarify
+        assertTrue("Expected rate prompt instead of hallucinated 18%, got: ${askRate.question}", askRate.question.contains("rate", ignoreCase = true))
     }
 }

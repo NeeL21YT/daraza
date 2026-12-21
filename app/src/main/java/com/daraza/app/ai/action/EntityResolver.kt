@@ -83,7 +83,7 @@ class EntityResolver(private val ledger: LedgerGateway) {
             append(b.borrower.name)
             b.borrower.phoneNumber?.takeIf { it.length >= 4 }?.let { append(" · …").append(it.takeLast(4)) }
             if (b.openLoanCount > 0) append(AiStrings.tr(hi, " · owes ", " · बकाया ")).append(b.totalOutstanding.formatInr())
-            else append(AiStrings.tr(hi, " · no open loans", " · कोई सक्रिय लोन नहीं"))
+            else append(AiStrings.tr(hi, " · no open loans", " · कोई सक्रिय कर्ज़ नहीं"))
         }
         if (match.crossScript && allowNew && match.quality != NameMatcher.Quality.NONE) {
             val question = if (match.ids.size == 1) {
@@ -155,8 +155,14 @@ class EntityResolver(private val ledger: LedgerGateway) {
                     val parsedRate = EntityExtractor.extractRateFromText(userText)
                     val parsedDue = EntityExtractor.extractLoanDueDateFromText(userText, ledger.today, ledger.today)
                     val parsedLoanType = if (parsedDue != null) LoanType.FIXED_TERM else i.entities.loanType ?: EntityExtractor.parseLoanTypeFromText(userText)
+                    val resolvedInterestType = i.entities.interestType ?: EntityExtractor.parseInterestTypeFromText(userText)
+                    val resolvedCompounding = if (resolvedInterestType == com.daraza.app.domain.model.InterestCalculationType.COMPOUND) {
+                        i.entities.compounding ?: EntityExtractor.parseExplicitCompoundingInStatement(userText)
+                    } else {
+                        null
+                    }
                     val createLoanChoice = Choice(
-                        AiStrings.tr(hi, "Create a new loan for \"$name\"", "\"$name\" के लिए नया लोन बनाएँ"),
+                        AiStrings.tr(hi, "Create a new loan for \"$name\"", "\"$name\" के लिए नया कर्ज़ बनाएँ"),
                         Interpretation(
                             IntentType.CREATE_LOAN,
                             Entities(
@@ -164,8 +170,8 @@ class EntityResolver(private val ledger: LedgerGateway) {
                                 principalPaise = i.entities.principalPaise ?: i.entities.amountPaise ?: EntityExtractor.extractExplicitRupeesPaise(userText),
                                 rate = i.entities.rate ?: parsedRate?.first,
                                 ratePeriod = i.entities.ratePeriod ?: parsedRate?.second,
-                                interestType = i.entities.interestType ?: EntityExtractor.parseInterestTypeFromText(userText),
-                                compounding = i.entities.compounding ?: EntityExtractor.parseCompoundingFromText(userText),
+                                interestType = resolvedInterestType,
+                                compounding = resolvedCompounding,
                                 loanType = parsedLoanType,
                                 maturityDate = i.entities.maturityDate ?: parsedDue?.toString(),
                             ),
@@ -181,7 +187,7 @@ class EntityResolver(private val ledger: LedgerGateway) {
                             AiStrings.tr(
                                 hi,
                                 "I couldn't find a borrower named \"$name\" in your ledger. Would you like to add \"$name\" as a new borrower or create a new loan?",
-                                "आपके खाते में \"$name\" नाम का कोई उधारकर्ता नहीं मिला। क्या आप \"$name\" को नया उधारकर्ता जोड़ना या नया लोन बनाना चाहते हैं?",
+                                "आपके खाते में \"$name\" नाम का कोई उधारकर्ता नहीं मिला। क्या आप \"$name\" को नया उधारकर्ता जोड़ना या नया कर्ज़ बनाना चाहते हैं?",
                             ),
                             listOf(createLoanChoice, addBorrowerChoice),
                         ),
@@ -204,15 +210,15 @@ class EntityResolver(private val ledger: LedgerGateway) {
         i.resolvedLoanId?.let { id -> loans.firstOrNull { it.loan.id == id }?.let { return onLoan(it) } }
         return when {
             loans.isEmpty() -> Understanding.Reject(
-                if (open) emptyOpenMessage ?: AiStrings.tr(hi, "${bs.borrower.name} has no open loans, so there is nothing to repay.", "${bs.borrower.name} का कोई सक्रिय लोन नहीं है।")
-                else AiStrings.tr(hi, "${bs.borrower.name} has no loans yet.", "${bs.borrower.name} का अभी कोई लोन नहीं है।"),
+                if (open) emptyOpenMessage ?: AiStrings.tr(hi, "${bs.borrower.name} has no open loans, so there is nothing to repay.", "${bs.borrower.name} का कोई सक्रिय कर्ज़ नहीं है।")
+                else AiStrings.tr(hi, "${bs.borrower.name} has no loans yet.", "${bs.borrower.name} का अभी कोई कर्ज़ नहीं है।"),
             )
             loans.size == 1 -> onLoan(loans[0])
             else -> Understanding.Clarify(
                 AiStrings.tr(
                     hi,
                     "${bs.borrower.name} has ${loans.size} ${if (open) "open " else ""}loans. Which one do you mean?",
-                    "${bs.borrower.name} के ${loans.size} ${if (open) "सक्रिय " else ""}लोन हैं। आप किस लोन की बात कर रहे हैं?",
+                    "${bs.borrower.name} के ${loans.size} ${if (open) "सक्रिय " else ""}कर्ज़ हैं। आप किस कर्ज़ की बात कर रहे हैं?",
                 ),
                 loans.sortedBy { it.loan.lendingDate }.map { l ->
                     Choice(

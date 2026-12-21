@@ -86,8 +86,8 @@ class LedgerQueryService(
         allowedPaise = b.allowed, loanId = loanId,
     )
 
-    suspend fun answer(query: LedgerQuery): QueryAnswer {
-        val hi = isHindi()
+    suspend fun answer(query: LedgerQuery, forceHindi: Boolean? = null): QueryAnswer {
+        val hi = forceHindi ?: isHindi()
         val view = ledger.portfolio()
         val s = view.summary
         fun borrower(id: String) = view.borrowers.firstOrNull { it.borrower.id == id }
@@ -99,10 +99,10 @@ class LedgerQueryService(
                 b.money(AiStrings.tr(hi, "Still owed to you", "कुल बकाया"), s.totalOutstanding)
                 b.money(AiStrings.tr(hi, "of which principal", "जिसमें मूलधन"), s.principalOutstanding)
                 b.money(AiStrings.tr(hi, "of which interest", "जिसमें ब्याज"), s.interestOwed)
-                b.text(AiStrings.tr(hi, "Open loans", "सक्रिय लोन"), s.openLoans.toString())
+                b.text(AiStrings.tr(hi, "Open loans", "सक्रिय कर्ज़"), s.openLoans.toString())
                 answer(
                     AiStrings.tr(hi, "Total lent", "कुल दिया गया पैसा"),
-                    if (!s.hasAnyLoans) AiStrings.tr(hi, "You haven't recorded any loans yet.", "आपने अभी तक कोई लोन दर्ज नहीं किया है।")
+                    if (!s.hasAnyLoans) AiStrings.tr(hi, "You haven't recorded any loans yet.", "आपने अभी तक कोई कर्ज़ दर्ज नहीं किया है।")
                     else AiStrings.tr(
                         hi,
                         "You have lent ${s.totalLent.formatInr()} in total. ${s.totalRepaymentsReceived.formatInr()} has come back, and ${s.totalOutstanding.formatInr()} is still owed to you.",
@@ -134,15 +134,15 @@ class LedgerQueryService(
                 val active = view.borrowers.filter { !it.borrower.isArchived }
                 val withOpen = active.count { it.openLoanCount > 0 }
                 val b = Builder()
-                b.text(AiStrings.tr(hi, "Borrowers with open loans", "सक्रिय लोन वाले उधारकर्ता"), withOpen.toString())
+                b.text(AiStrings.tr(hi, "Borrowers with open loans", "सक्रिय कर्ज़ वाले उधारकर्ता"), withOpen.toString())
                 b.text(AiStrings.tr(hi, "All active borrowers", "कुल सक्रिय उधारकर्ता"), active.size.toString())
-                b.text(AiStrings.tr(hi, "Open loans", "सक्रिय लोन"), s.openLoans.toString())
+                b.text(AiStrings.tr(hi, "Open loans", "सक्रिय कर्ज़"), s.openLoans.toString())
                 answer(
                     AiStrings.tr(hi, "Active borrowers", "सक्रिय उधारकर्ता"),
                     AiStrings.tr(
                         hi,
                         "You have $withOpen borrower${if (withOpen == 1) "" else "s"} with open loans, out of ${active.size} in your ledger.",
-                        "आपके खाते में कुल ${active.size} में से $withOpen उधारकर्ताओं के लोन अभी सक्रिय हैं।",
+                        "आपके खाते में कुल ${active.size} में से $withOpen उधारकर्ताओं के कर्ज़ अभी सक्रिय हैं।",
                     ),
                     b,
                 )
@@ -151,8 +151,8 @@ class LedgerQueryService(
             is LedgerQuery.BorrowerDetails -> {
                 val bs = borrower(query.borrowerId) ?: return notFound(hi)
                 val b = Builder()
-                b.text(AiStrings.tr(hi, "Loans", "लोन"), bs.loans.count { it.status.countsInTotals }.toString())
-                b.text(AiStrings.tr(hi, "Open loans", "सक्रिय लोन"), bs.openLoanCount.toString())
+                b.text(AiStrings.tr(hi, "Loans", "कर्ज़"), bs.loans.count { it.status.countsInTotals }.toString())
+                b.text(AiStrings.tr(hi, "Open loans", "सक्रिय कर्ज़"), bs.openLoanCount.toString())
                 b.money(AiStrings.tr(hi, "Total lent", "कुल दिया गया"), bs.totalLent)
                 b.money(AiStrings.tr(hi, "Total repaid", "कुल चुकाया गया"), bs.totalRepaid)
                 b.money(AiStrings.tr(hi, "Owed now", "अभी बकाया"), bs.totalOutstanding)
@@ -162,7 +162,7 @@ class LedgerQueryService(
                     AiStrings.tr(
                         hi,
                         "${bs.borrower.name} has ${bs.openLoanCount} open loan${if (bs.openLoanCount == 1) "" else "s"}. You lent ${bs.totalLent.formatInr()}, they repaid ${bs.totalRepaid.formatInr()}, and ${bs.totalOutstanding.formatInr()} is owed now.",
-                        "${bs.borrower.name} के ${bs.openLoanCount} सक्रिय लोन हैं। आपने ${bs.totalLent.formatInr()} दिए, उन्होंने ${bs.totalRepaid.formatInr()} चुकाए और अभी ${bs.totalOutstanding.formatInr()} बकाया हैं।",
+                        "${bs.borrower.name} के ${bs.openLoanCount} सक्रिय कर्ज़ हैं। आपने ${bs.totalLent.formatInr()} दिए, उन्होंने ${bs.totalRepaid.formatInr()} चुकाए और अभी ${bs.totalOutstanding.formatInr()} बकाया हैं।",
                     ),
                     b,
                 )
@@ -174,13 +174,13 @@ class LedgerQueryService(
                 val b = Builder()
                 loans.forEachIndexed { i, l -> loanLines(b, i + 1, l, hi) }
                 val summary = when (loans.size) {
-                    0 -> AiStrings.tr(hi, "${bs.borrower.name} has no loans yet.", "${bs.borrower.name} का अभी कोई लोन नहीं है।")
+                    0 -> AiStrings.tr(hi, "${bs.borrower.name} has no loans yet.", "${bs.borrower.name} का अभी कोई कर्ज़ नहीं है।")
                     1 -> {
                         val l = loans[0]
                         AiStrings.tr(
                             hi,
                             "${bs.borrower.name} took 1 loan of ${l.loan.principal.formatInr()} on ${DateFormatter.format(l.loan.lendingDate)} (${AiStrings.loanStatusLabel(l.status, false)}). ${bs.totalOutstanding.formatInr()} is owed now.",
-                            "${bs.borrower.name} ने ${DateFormatter.format(l.loan.lendingDate, true)} को ${l.loan.principal.formatInr()} का 1 लोन लिया (${AiStrings.loanStatusLabel(l.status, true)})। अभी ${bs.totalOutstanding.formatInr()} बकाया है।",
+                            "${bs.borrower.name} ने ${DateFormatter.format(l.loan.lendingDate, true)} को ${l.loan.principal.formatInr()} का 1 कर्ज़ लिया (${AiStrings.loanStatusLabel(l.status, true)})। अभी ${bs.totalOutstanding.formatInr()} बकाया है।",
                         )
                     }
                     else -> {
@@ -188,12 +188,12 @@ class LedgerQueryService(
                         AiStrings.tr(
                             hi,
                             "${bs.borrower.name} has ${loans.size} loans (most recent: ${latest.loan.principal.formatInr()} lent on ${DateFormatter.format(latest.loan.lendingDate)}); ${bs.totalOutstanding.formatInr()} is owed in total.",
-                            "${bs.borrower.name} के ${loans.size} लोन हैं (सबसे नया: ${DateFormatter.format(latest.loan.lendingDate, true)} को ${latest.loan.principal.formatInr()}); कुल ${bs.totalOutstanding.formatInr()} बकाया हैं।",
+                            "${bs.borrower.name} के ${loans.size} कर्ज़ हैं (सबसे नया: ${DateFormatter.format(latest.loan.lendingDate, true)} को ${latest.loan.principal.formatInr()}); कुल ${bs.totalOutstanding.formatInr()} बकाया हैं।",
                         )
                     }
                 }
                 answer(
-                    AiStrings.tr(hi, "${bs.borrower.name}'s loans", "${bs.borrower.name} के लोन"),
+                    AiStrings.tr(hi, "${bs.borrower.name}'s loans", "${bs.borrower.name} के कर्ज़"),
                     summary,
                     b,
                 )
@@ -211,12 +211,12 @@ class LedgerQueryService(
                 val total = overdue.fold(Money.ZERO) { acc, l -> acc + l.outstanding }
                 if (overdue.size > 1) b.money(AiStrings.tr(hi, "Total overdue", "कुल अतिदेय"), total)
                 answer(
-                    AiStrings.tr(hi, "Overdue loans", "अतिदेय लोन"),
-                    if (overdue.isEmpty()) AiStrings.tr(hi, "None of your loans are overdue.", "आपका कोई भी लोन अतिदेय नहीं है।")
+                    AiStrings.tr(hi, "Overdue loans", "अतिदेय कर्ज़"),
+                    if (overdue.isEmpty()) AiStrings.tr(hi, "None of your loans are overdue.", "आपका कोई भी कर्ज़ अतिदेय नहीं है।")
                     else AiStrings.tr(
                         hi,
                         "${overdue.size} loan${if (overdue.size == 1) " is" else "s are"} overdue, totalling ${total.formatInr()}.",
-                        "${overdue.size} लोन अतिदेय हैं, जिनका कुल बकाया ${total.formatInr()} है।",
+                        "${overdue.size} कर्ज़ अतिदेय हैं, जिनका कुल बकाया ${total.formatInr()} है।",
                     ),
                     b,
                 )
@@ -259,7 +259,7 @@ class LedgerQueryService(
 
     private fun loanLines(b: Builder, n: Int, l: LoanSummary, hi: Boolean) {
         val bal = l.balance
-        val loanPrefix = AiStrings.tr(hi, "Loan $n", "लोन $n")
+        val loanPrefix = AiStrings.tr(hi, "Loan $n", "कर्ज़ $n")
         b.text(
             loanPrefix,
             AiStrings.tr(
@@ -335,7 +335,7 @@ class LedgerQueryService(
                 b.money(AiStrings.tr(hi, "Total owed to you", "कुल बकाया राशि"), totalOwed)
                 b.money(AiStrings.tr(hi, "Principal", "मूलधन"), totalPrincipal)
                 b.money(AiStrings.tr(hi, "Interest", "ब्याज"), totalInterest)
-                b.text(AiStrings.tr(hi, "Open loans", "सक्रिय लोन"), openCount.toString())
+                b.text(AiStrings.tr(hi, "Open loans", "सक्रिय कर्ज़"), openCount.toString())
                 if (open.size in 2..6 || (multi != null && open.size in 1..6)) {
                     open.forEach { l ->
                         val label = AiStrings.tr(
@@ -353,7 +353,7 @@ class LedgerQueryService(
                     else AiStrings.tr(
                         hi,
                         "In total, ${totalOwed.formatInr()} is owed to you$fromWho across $openCount open loan${if (openCount == 1) "" else "s"}, including ${totalInterest.formatInr()} of interest.",
-                        "$openCount सक्रिय लोन में$fromWho कुल ${totalOwed.formatInr()} बकाया हैं, जिसमें ${totalInterest.formatInr()} ब्याज शामिल है।",
+                        "$openCount सक्रिय कर्ज़ में$fromWho कुल ${totalOwed.formatInr()} बकाया हैं, जिसमें ${totalInterest.formatInr()} ब्याज शामिल है।",
                     ),
                     b,
                     extraFacts = "Calculation date: As of ${DateFormatter.format(today)} (today).",
@@ -368,16 +368,16 @@ class LedgerQueryService(
                             AiStrings.tr(
                                 hi,
                                 "Loan ${i + 1} (lent ${DateFormatter.format(l.loan.lendingDate)}): principal left",
-                                "लोन ${i + 1} (${DateFormatter.format(l.loan.lendingDate, true)}): शेष मूलधन",
+                                "कर्ज़ ${i + 1} (${DateFormatter.format(l.loan.lendingDate, true)}): शेष मूलधन",
                             ),
                             bal.outstandingPrincipal,
                         )
-                        b.money(AiStrings.tr(hi, "Loan ${i + 1}: interest", "लोन ${i + 1}: ब्याज"), bal.totalInterest)
+                        b.money(AiStrings.tr(hi, "Loan ${i + 1}: interest", "कर्ज़ ${i + 1}: ब्याज"), bal.totalInterest)
                     }
                 }
                 answer(
                     AiStrings.tr(hi, "Amount owed by ${single.borrower.name}", "${single.borrower.name} पर बकाया"),
-                    if (open.isEmpty()) AiStrings.tr(hi, "${single.borrower.name} has no open loans.", "${single.borrower.name} का कोई सक्रिय लोन नहीं है।")
+                    if (open.isEmpty()) AiStrings.tr(hi, "${single.borrower.name} has no open loans.", "${single.borrower.name} का कोई सक्रिय कर्ज़ नहीं है।")
                     else AiStrings.tr(
                         hi,
                         "${single.borrower.name} currently owes you ${single.totalOutstanding.formatInr()}, including the calculated interest.",
@@ -394,9 +394,9 @@ class LedgerQueryService(
         val b = Builder()
         if (open.isEmpty()) {
             val emptySummary = if (whoName == null) {
-                AiStrings.tr(hi, "You have no open loans, so nobody will owe you anything on $dateText.", "कोई सक्रिय लोन नहीं है, इसलिए $dateText को कोई बकाया नहीं होगा।")
+                AiStrings.tr(hi, "You have no open loans, so nobody will owe you anything on $dateText.", "कोई सक्रिय कर्ज़ नहीं है, इसलिए $dateText को कोई बकाया नहीं होगा।")
             } else {
-                AiStrings.tr(hi, "$whoName has no open loans.", "$whoName का कोई सक्रिय लोन नहीं है।")
+                AiStrings.tr(hi, "$whoName has no open loans.", "$whoName का कोई सक्रिय कर्ज़ नहीं है।")
             }
             return answer(AiStrings.tr(hi, "Projected amount on $dateText", "$dateText को अनुमानित राशि"), emptySummary, b)
         }
@@ -434,16 +434,16 @@ class LedgerQueryService(
         b.money(AiStrings.tr(hi, "Total by $dateText", "$dateText तक कुल बकाया"), totalOwed)
         b.money(AiStrings.tr(hi, "Principal", "मूलधन"), totalPrincipal)
         b.money(AiStrings.tr(hi, "Interest", "ब्याज"), totalInterest)
-        b.text(AiStrings.tr(hi, "Open loans", "सक्रिय लोन"), open.size.toString())
+        b.text(AiStrings.tr(hi, "Open loans", "सक्रिय कर्ज़"), open.size.toString())
         if (anyFixedMaturedBeforeTarget) {
-            b.money(AiStrings.tr(hi, "If fixed loan(s) paid on due date", "नियत लोन देय तिथि पर चुकने पर"), totalIfFixedPaidAtMaturity)
+            b.money(AiStrings.tr(hi, "If fixed loan(s) paid on due date", "नियत अवधि कर्ज़ देय तिथि पर चुकने पर"), totalIfFixedPaidAtMaturity)
         }
         items.take(6).forEachIndexed { idx, item ->
             val l = item.summary
             val prefix = if (single == null) {
                 AiStrings.tr(hi, "${l.borrowerName} (lent ${DateFormatter.format(l.loan.lendingDate)})", "${l.borrowerName} (${DateFormatter.format(l.loan.lendingDate, true)})")
             } else {
-                AiStrings.tr(hi, "Loan ${idx + 1} (lent ${DateFormatter.format(l.loan.lendingDate)})", "लोन ${idx + 1} (${DateFormatter.format(l.loan.lendingDate, true)})")
+                AiStrings.tr(hi, "Loan ${idx + 1} (lent ${DateFormatter.format(l.loan.lendingDate)})", "कर्ज़ ${idx + 1} (${DateFormatter.format(l.loan.lendingDate, true)})")
             }
             b.money(AiStrings.tr(hi, "$prefix on $dateText", "$prefix ($dateText को)"), item.atTarget.totalOutstanding)
             item.atMaturity?.let { mb ->
@@ -462,8 +462,8 @@ class LedgerQueryService(
             "By $dateText, ${totalOwed.formatInr()} is projected$whoSuffix across ${open.size} open loan${if (open.size == 1) "" else "s"} (${totalPrincipal.formatInr()} principal + ${totalInterest.formatInr()} interest, assuming no repayments before then).$maturityNote"
         } else {
             val whoSuffix = whoName?.let { " $it से" }.orEmpty()
-            val maturityNote = if (anyFixedMaturedBeforeTarget) " यदि नियत अवधि वाला लोन देय तिथि पर चुकाया जाता है, तो कुल राशि ${totalIfFixedPaidAtMaturity.formatInr()} होगी।" else ""
-            "$dateText तक$whoSuffix ${open.size} सक्रिय लोन से कुल ${totalOwed.formatInr()} अनुमानित हैं (मूलधन ${totalPrincipal.formatInr()} + ब्याज ${totalInterest.formatInr()}, यदि बीच में कोई भुगतान न हो)।$maturityNote"
+            val maturityNote = if (anyFixedMaturedBeforeTarget) " यदि नियत अवधि वाला कर्ज़ देय तिथि पर चुकाया जाता है, तो कुल राशि ${totalIfFixedPaidAtMaturity.formatInr()} होगी।" else ""
+            "$dateText तक$whoSuffix ${open.size} सक्रिय कर्ज़ से कुल ${totalOwed.formatInr()} अनुमानित हैं (मूलधन ${totalPrincipal.formatInr()} + ब्याज ${totalInterest.formatInr()}, यदि बीच में कोई भुगतान न हो)।$maturityNote"
         }
         val title = if (whoName == null) {
             AiStrings.tr(hi, "Projected total on $dateText", "$dateText को अनुमानित कुल")
@@ -536,8 +536,8 @@ class LedgerQueryService(
         }.filter { it.isOpen }
         val title = AiStrings.tr(hi, "Interest you are earning", "आप जो ब्याज कमा रहे हैं")
         if (loans.isEmpty()) {
-            val none = if (whoName == null) AiStrings.tr(hi, "You have no open loans earning interest right now.", "अभी आपका कोई सक्रिय लोन ब्याज नहीं कमा रहा।")
-            else AiStrings.tr(hi, "$whoName has no open loans earning interest right now.", "$whoName का कोई सक्रिय लोन अभी ब्याज नहीं कमा रहा।")
+            val none = if (whoName == null) AiStrings.tr(hi, "You have no open loans earning interest right now.", "अभी आपका कोई सक्रिय कर्ज़ ब्याज नहीं कमा रहा।")
+            else AiStrings.tr(hi, "$whoName has no open loans earning interest right now.", "$whoName का कोई सक्रिय कर्ज़ अभी ब्याज नहीं कमा रहा।")
             return answer(title, none, Builder())
         }
         val today = ledger.today
@@ -553,7 +553,7 @@ class LedgerQueryService(
         b.money(AiStrings.tr(hi, "Per week", "प्रति सप्ताह"), week)
         b.money(AiStrings.tr(hi, "Per month", "प्रति माह"), month)
         b.money(AiStrings.tr(hi, "Per year", "प्रति वर्ष"), year)
-        b.text(AiStrings.tr(hi, "Open loans counted", "गिने गए सक्रिय लोन"), loans.size.toString())
+        b.text(AiStrings.tr(hi, "Open loans counted", "गिने गए सक्रिय कर्ज़"), loans.size.toString())
         val asked = when (unit) { InterestUnit.DAY -> day; InterestUnit.WEEK -> week; InterestUnit.MONTH -> month; InterestUnit.YEAR -> year }
         val unitEn = when (unit) { InterestUnit.DAY -> "per day"; InterestUnit.WEEK -> "per week"; InterestUnit.MONTH -> "per month"; InterestUnit.YEAR -> "per year" }
         val unitHi = when (unit) { InterestUnit.DAY -> "प्रति दिन"; InterestUnit.WEEK -> "प्रति सप्ताह"; InterestUnit.MONTH -> "प्रति माह"; InterestUnit.YEAR -> "प्रति वर्ष" }
@@ -562,7 +562,7 @@ class LedgerQueryService(
         val summary = AiStrings.tr(
             hi,
             "Your open loans$from earn about ${asked.formatInr()} $unitEn in interest, as of today and if nothing is repaid.",
-            "आपके सक्रिय लोन$fromHi आज की स्थिति में, बिना किसी भुगतान के, लगभग ${asked.formatInr()} $unitHi ब्याज कमा रहे हैं।",
+            "आपके सक्रिय कर्ज़$fromHi आज की स्थिति में, बिना किसी भुगतान के, लगभग ${asked.formatInr()} $unitHi ब्याज कमा रहे हैं।",
         )
         return answer(title, summary, b, loanId = loans.singleOrNull()?.loan?.id, extraFacts = "Assumes no repayments. Asked for: $unitEn.")
     }
@@ -594,8 +594,8 @@ class LedgerQueryService(
             if (counted.isEmpty()) {
                 return answer(
                     AiStrings.tr(hi, "Projected interest by $dateText", "$dateText तक अनुमानित ब्याज"),
-                    if (whoName == null) AiStrings.tr(hi, "You haven't recorded any loans yet.", "आपने अभी तक कोई लोन दर्ज नहीं किया है।")
-                    else AiStrings.tr(hi, "$whoName has no loans yet.", "$whoName का अभी कोई लोन नहीं है।"),
+                    if (whoName == null) AiStrings.tr(hi, "You haven't recorded any loans yet.", "आपने अभी तक कोई कर्ज़ दर्ज नहीं किया है।")
+                    else AiStrings.tr(hi, "$whoName has no loans yet.", "$whoName का अभी कोई कर्ज़ नहीं है।"),
                     b,
                 )
             }
@@ -639,12 +639,12 @@ class LedgerQueryService(
             b.money(AiStrings.tr(hi, "Interest still owed on $dateText", "$dateText को बकाया ब्याज"), totalOwed)
             b.money(AiStrings.tr(hi, "Interest actually received", "अब तक प्राप्त ब्याज"), totalReceived)
             if (anyFixedMaturedBeforeTarget) {
-                b.money(AiStrings.tr(hi, "If fixed loan(s) paid on due date", "नियत लोन देय तिथि पर चुकने पर"), totalIfFixedPaidAtMaturity)
+                b.money(AiStrings.tr(hi, "If fixed loan(s) paid on due date", "नियत अवधि कर्ज़ देय तिथि पर चुकने पर"), totalIfFixedPaidAtMaturity)
             }
             if (rows.size <= 6) {
                 rows.filter { it.loan.isOpen || !it.earned.isZero }.forEachIndexed { idx, item ->
                     val l = item.loan
-                    val label = if (single == null) "${l.borrowerName} (${l.loan.principal.formatInr()})" else "${AiStrings.tr(hi, "Loan ${idx + 1}", "लोन ${idx + 1}")} (${l.loan.principal.formatInr()})"
+                    val label = if (single == null) "${l.borrowerName} (${l.loan.principal.formatInr()})" else "${AiStrings.tr(hi, "Loan ${idx + 1}", "कर्ज़ ${idx + 1}")} (${l.loan.principal.formatInr()})"
                     b.money(AiStrings.tr(hi, "$label: interest by $dateText", "$label: $dateText तक ब्याज"), item.earned)
                     item.atMaturityEarned?.let { me ->
                         b.allow(me)
@@ -663,7 +663,7 @@ class LedgerQueryService(
                 "By $dateText, you will earn ${totalEarned.formatInr()} in interest$whoText (${totalReceived.formatInr()} received so far, ${totalOwed.formatInr()} still owed on $dateText, assuming no repayments before then).$maturityNote"
             } else {
                 val whoText = whoName?.let { " ($it)" }.orEmpty()
-                val maturityNote = if (anyFixedMaturedBeforeTarget) " यदि नियत अवधि वाला लोन देय तिथि पर बंद हो जाता है, तो कुल ब्याज ${totalIfFixedPaidAtMaturity.formatInr()} होगा।" else ""
+                val maturityNote = if (anyFixedMaturedBeforeTarget) " यदि नियत अवधि वाला कर्ज़ देय तिथि पर बंद हो जाता है, तो कुल ब्याज ${totalIfFixedPaidAtMaturity.formatInr()} होगा।" else ""
                 "$dateText तक$whoText कुल ${totalEarned.formatInr()} ब्याज बनेगा (अब तक ${totalReceived.formatInr()} प्राप्त, $dateText को ${totalOwed.formatInr()} बकाया, यदि बीच में कोई भुगतान न हो)।$maturityNote"
             }
             return answer(
@@ -700,7 +700,7 @@ class LedgerQueryService(
         } else {
             val label = when (period) { TimePeriod.ALL_TIME -> "अब तक"; TimePeriod.TODAY -> "आज"; TimePeriod.THIS_MONTH -> "इस माह"; TimePeriod.LAST_MONTH -> "पिछले माह"; TimePeriod.THIS_YEAR -> "इस वर्ष" }
             val whoText = whoName?.let { " ($it)" }.orEmpty()
-            if (counted.isEmpty()) "आपने अभी तक कोई लोन दर्ज नहीं किया है।" else "$label$whoText: ${accrued.formatInr()} ब्याज जुड़ा है और ${received.formatInr()} प्राप्त हुआ है। ${owed.formatInr()} ब्याज अभी भी बकाया है।"
+            if (counted.isEmpty()) "आपने अभी तक कोई कर्ज़ दर्ज नहीं किया है।" else "$label$whoText: ${accrued.formatInr()} ब्याज जुड़ा है और ${received.formatInr()} प्राप्त हुआ है। ${owed.formatInr()} ब्याज अभी भी बकाया है।"
         }
         return answer(
             title,
@@ -726,7 +726,7 @@ class LedgerQueryService(
             accrued += cumulativeInterest(l, to) - cumulativeInterest(l, from.minusDays(1))
         }
         val b = Builder()
-        b.text(AiStrings.tr(hi, "New loans", "नए लोन"), lent.size.toString())
+        b.text(AiStrings.tr(hi, "New loans", "नए कर्ज़"), lent.size.toString())
         b.money(AiStrings.tr(hi, "Lent", "दिया गया"), lentTotal)
         b.money(AiStrings.tr(hi, "Repayments received", "प्राप्त भुगतान"), received)
         b.money(AiStrings.tr(hi, "of which interest", "जिसमें ब्याज"), toInterest)
@@ -737,7 +737,7 @@ class LedgerQueryService(
             AiStrings.tr(
                 hi,
                 "In $name you lent ${lentTotal.formatInr()} across ${lent.size} new loan${if (lent.size == 1) "" else "s"} and received ${received.formatInr()} in repayments. ${accrued.formatInr()} of interest accrued.",
-                "$name में आपने ${lent.size} नए लोन में ${lentTotal.formatInr()} उधार दिए और भुगतान में ${received.formatInr()} प्राप्त हुए। इस दौरान ${accrued.formatInr()} ब्याज जुड़ा।",
+                "$name में आपने ${lent.size} नए कर्ज़ में ${lentTotal.formatInr()} उधार दिए और भुगतान में ${received.formatInr()} प्राप्त हुए। इस दौरान ${accrued.formatInr()} ब्याज जुड़ा।",
             ),
             b,
         )
@@ -749,7 +749,7 @@ class LedgerQueryService(
         val d = ledger.loanDetail(loanId) ?: return notFound(hi)
         val bal = d.balance ?: return QueryAnswer(
             AiStrings.tr(hi, "Interest", "ब्याज"),
-            AiStrings.tr(hi, "I couldn't calculate this loan right now.", "इस लोन की गणना अभी नहीं हो सकी।"),
+            AiStrings.tr(hi, "I couldn't calculate this loan right now.", "इस कर्ज़ की गणना अभी नहीं हो सकी।"),
             emptyList(),
             "The calculation failed.",
             emptySet(),
@@ -758,8 +758,8 @@ class LedgerQueryService(
         val c = d.currentConfiguration
         val b = Builder()
         b.money(AiStrings.tr(hi, "Amount lent", "दी गई राशि"), d.loan.principal)
-        b.text(AiStrings.tr(hi, "Lent on", "लोन देने की तारीख"), DateFormatter.format(d.loan.lendingDate, hi))
-        b.text(AiStrings.tr(hi, "Days since lending", "लोन दिए हुए दिन"), d.daysElapsed.toString())
+        b.text(AiStrings.tr(hi, "Lent on", "कर्ज़ देने की तारीख"), DateFormatter.format(d.loan.lendingDate, hi))
+        b.text(AiStrings.tr(hi, "Days since lending", "कर्ज़ दिए हुए दिन"), d.daysElapsed.toString())
         b.text(AiStrings.tr(hi, "Interest rate", "ब्याज दर"), AiStrings.rateLabel(c.rate, c.ratePeriod, c.customPeriodDays, hi))
         b.text(
             AiStrings.tr(hi, "Interest type", "ब्याज का प्रकार"),
@@ -800,11 +800,11 @@ class LedgerQueryService(
                 (if (c.calculationType.name == "SIMPLE") "as simple interest on the principal" else "compounded") +
                 ". After ${d.daysElapsed} days, ${bal.totalInterest.formatInr()} of interest is owed and ${bal.interestPaid.formatInr()} has been paid. In total ${bal.totalOutstanding.formatInr()} is owed now."
         } else {
-            "$name के ${d.loan.principal.formatInr()} के लोन (तारीख ${DateFormatter.format(d.loan.lendingDate, true)}) पर $rateText से " +
+            "$name के ${d.loan.principal.formatInr()} के कर्ज़ (तारीख ${DateFormatter.format(d.loan.lendingDate, true)}) पर $rateText से " +
                 (if (c.calculationType.name == "SIMPLE") "साधारण ब्याज" else "चक्रवृद्धि ब्याज") +
                 " लगता है। ${d.daysElapsed} दिनों के बाद ${bal.totalInterest.formatInr()} ब्याज बकाया है और ${bal.interestPaid.formatInr()} ब्याज चुकाया जा चुका है। अभी कुल ${bal.totalOutstanding.formatInr()} बकाया हैं।"
         }
-        return answer(AiStrings.tr(hi, "How $name's interest works", "$name के लोन के ब्याज का विवरण"), summary, b, loanId)
+        return answer(AiStrings.tr(hi, "How $name's interest works", "$name के कर्ज़ के ब्याज का विवरण"), summary, b, loanId)
     }
 
     // ------------------------------------------------------------------ what-if repayment simulation
@@ -841,7 +841,7 @@ class LedgerQueryService(
                         if (!hi) {
                             "On $dateText, $name's total balance is ${owedOnDate.formatInr()}, so ${amount.formatInr()} is ${extra.formatInr()} more than needed. Returning ${owedOnDate.formatInr()} on $dateText would pay off the loan in full. Nothing was saved."
                         } else {
-                            "$dateText को $name पर कुल बकाया ${owedOnDate.formatInr()} है, इसलिए ${amount.formatInr()} आवश्यक राशि से ${extra.formatInr()} अधिक है। $dateText को ${owedOnDate.formatInr()} लौटाने पर पूरा लोन चुकता हो जाएगा। कुछ सेव नहीं हुआ।"
+                            "$dateText को $name पर कुल बकाया ${owedOnDate.formatInr()} है, इसलिए ${amount.formatInr()} आवश्यक राशि से ${extra.formatInr()} अधिक है। $dateText को ${owedOnDate.formatInr()} लौटाने पर पूरा कर्ज़ चुकता हो जाएगा। कुछ सेव नहीं हुआ।"
                         }
                     }
                     else -> AiStrings.domainError(err, hi)
@@ -916,7 +916,7 @@ class LedgerQueryService(
                     buildString {
                         append("अनुमान (कुछ सेव नहीं हुआ): यदि $name $dateText को ${p.amount.formatInr()} लौटाते हैं, तो ")
                         if (p.settlesLoan) {
-                            append("पूरा लोन चुकता हो जाएगा (${p.toInterest.formatInr()} ब्याज में + ${p.toPrincipal.formatInr()} मूलधन में, बकाया ₹0.00)।")
+                            append("पूरा कर्ज़ चुकता हो जाएगा (${p.toInterest.formatInr()} ब्याज में + ${p.toPrincipal.formatInr()} मूलधन में, बकाया ₹0.00)।")
                         } else {
                             append("${p.toInterest.formatInr()} ब्याज में जाएगा और ${p.toPrincipal.formatInr()} से मूलधन घटेगा, और ${p.remainingTotal.formatInr()} बकाया रहेगा (मूलधन ${p.remainingPrincipal.formatInr()}")
                             if (!p.remainingInterest.isZero) append(" + ब्याज ${p.remainingInterest.formatInr()}")

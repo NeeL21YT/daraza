@@ -38,7 +38,7 @@ sealed interface ExecutionResult {
             (if (alreadyRecorded) "This loan was already recorded. " else "Loan created. ") +
                 "${borrowerName} owes ${owedToday.formatInr()} today (${principal.formatInr()} lent)."
         } else {
-            (if (alreadyRecorded) "यह लोन पहले ही दर्ज हो चुका था। " else "लोन बन गया। ") +
+            (if (alreadyRecorded) "यह कर्ज़ पहले ही दर्ज हो चुका था। " else "कर्ज़ बन गया। ") +
                 "आज ${borrowerName} पर ${owedToday.formatInr()} बकाया हैं (${principal.formatInr()} दिए गए)।"
         }
     }
@@ -61,7 +61,7 @@ sealed interface ExecutionResult {
         } else {
             (if (alreadyRecorded) "यह भुगतान पहले ही दर्ज हो चुका था। " else "भुगतान दर्ज हुआ। ") +
                 "${amount.formatInr()} प्राप्त हुए: ${toInterest.formatInr()} ब्याज में और ${toPrincipal.formatInr()} मूलधन में। " +
-                if (remaining.isZero) "यह लोन पूरी तरह चुकता हो गया।" else "${borrowerName} पर अभी ${remaining.formatInr()} बकाया हैं।"
+                if (remaining.isZero) "यह कर्ज़ पूरी तरह चुकता हो गया।" else "${borrowerName} पर अभी ${remaining.formatInr()} बकाया हैं।"
         }
     }
 
@@ -88,7 +88,7 @@ sealed interface ExecutionResult {
         override val message get() = if (!hindi) {
             if (alreadyRecorded) "This loan change was already saved. $summary" else "Loan updated. $summary"
         } else {
-            if (alreadyRecorded) "यह बदलाव पहले ही सेव हो चुका था। $summary" else "लोन अपडेट हुआ। $summary"
+            if (alreadyRecorded) "यह बदलाव पहले ही सेव हो चुका था। $summary" else "कर्ज़ अपडेट हुआ। $summary"
         }
     }
 
@@ -115,9 +115,9 @@ class FinancialActionCoordinator(
 ) {
     private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    suspend fun confirm(action: ProposedAction): ExecutionResult {
+    suspend fun confirm(action: ProposedAction, forceHindi: Boolean? = null): ExecutionResult {
         if (!inFlight.add(action.id)) return ExecutionResult.InProgress
-        val hi = isHindi()
+        val hi = forceHindi ?: (isHindi() || AiStrings.containsDevanagari(action.card.title))
         return try {
             when (action) {
                 is AddBorrowerAction -> addBorrower(action, hi)
@@ -204,7 +204,7 @@ class FinancialActionCoordinator(
     }
 
     private suspend fun editLoan(a: EditLoanAction, hi: Boolean): ExecutionResult {
-        val detail = ledger.loanDetail(a.loanId) ?: return ExecutionResult.Failed(AiStrings.tr(hi, "That loan could not be found.", "वह लोन नहीं मिल सका।"))
+        val detail = ledger.loanDetail(a.loanId) ?: return ExecutionResult.Failed(AiStrings.tr(hi, "That loan could not be found.", "वह कर्ज़ नहीं मिल सका।"))
         val loan = detail.loan
         val wantTermsChange = (a.newPrincipalPaise != null && a.newPrincipalPaise != a.currentPrincipalPaise) ||
             a.clearMaturityDate ||
@@ -288,14 +288,14 @@ class FinancialActionCoordinator(
             }
         }
         if (a.clearMaturityDate && a.currentMaturityDate != null) {
-            add(AiStrings.tr(hi, "switched to open-ended (no fixed due date)", "ओपन-एंडेड कर दिया गया (कोई तय तिथि नहीं)"))
+            add(AiStrings.tr(hi, "switched to open-ended (no fixed due date)", "अनिश्चित अवधि कर दिया गया (कोई तय तिथि नहीं)"))
         } else a.newMaturityDate?.takeIf { it != a.currentMaturityDate }?.let {
             val dFmt = DateFormatter.format(LocalDate.parse(it), hi)
             add(AiStrings.tr(hi, "due date changed to $dFmt", "अंतिम तिथि बदलकर $dFmt हो गई"))
         }
     }.joinToString(", ").let { changes ->
-        if (changes.isEmpty()) AiStrings.tr(hi, "${a.borrowerName}'s loan was updated.", "${a.borrowerName} का लोन अपडेट हो गया।")
-        else AiStrings.tr(hi, "${a.borrowerName}'s loan: $changes.", "${a.borrowerName} का लोन: $changes।")
+        if (changes.isEmpty()) AiStrings.tr(hi, "${a.borrowerName}'s loan was updated.", "${a.borrowerName} का कर्ज़ अपडेट हो गया।")
+        else AiStrings.tr(hi, "${a.borrowerName}'s loan: $changes.", "${a.borrowerName} का कर्ज़: $changes।")
     }
 
     private fun borrowerIdFor(actionId: String): String = UUID.nameUUIDFromBytes("daraza-borrower:$actionId".toByteArray()).toString()

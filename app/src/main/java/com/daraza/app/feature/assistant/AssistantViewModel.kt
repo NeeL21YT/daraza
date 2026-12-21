@@ -74,8 +74,8 @@ enum class Phase { IDLE, INITIALIZING, LISTENING, PROCESSING_AUDIO, THINKING, WA
 private enum class Busy { THINKING, EXECUTING, SPEAKING }
 
 @Serializable data class LinePayload(val label: String, val value: String)
-@Serializable data class AnswerPayload(val lines: List<LinePayload> = emptyList(), val loanId: String? = null)
-@Serializable data class ResultPayload(val loanId: String? = null, val borrowerId: String? = null)
+@Serializable data class AnswerPayload(val lines: List<LinePayload> = emptyList(), val loanId: String? = null, val hindi: Boolean = false)
+@Serializable data class ResultPayload(val loanId: String? = null, val borrowerId: String? = null, val hindi: Boolean = false)
 @Serializable data class VoiceMeta(val heard: String)
 @Serializable data class ChoicePayload(val label: String, val interpretation: Interpretation)
 
@@ -94,6 +94,7 @@ data class UiMessage(
     val error: AiError? = null,
     /** For messages that were spoken: what the recogniser originally heard, when the user changed it before sending. */
     val heard: String? = null,
+    val hindi: Boolean? = null,
 )
 
 /** A voice-input problem shown to the user, with what they can do about it. [heard] is text that WAS recognised before the problem. */
@@ -136,6 +137,8 @@ data class AssistantUiState(
     val lastUserMessage: String? = null,
     val showSpeechLanguageToggle: Boolean = false,
     val activeSpeechScriptTag: String = "en-IN",
+    val explicitSpeechScriptTag: String? = null,
+    val respondInHindi: Boolean = false,
 ) {
     val isBusy: Boolean get() = phase in setOf(Phase.INITIALIZING, Phase.LISTENING, Phase.PROCESSING_AUDIO, Phase.THINKING, Phase.EXECUTING)
     val canEditHeard: Boolean get() = heardText != null && input.trim() != heardText.trim()
@@ -258,11 +261,14 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         val showSpeechToggle = settings.voice.voiceInputEnabled &&
             settings.voice.speechLanguage == SpeechLanguageChoice.HINDI_ENGLISH &&
             settings.voice.recognition != RecognitionPreference.SARVAM
+        val explicitScript = explicitSpeechScriptOverride(settings, l.speechScriptOverride, l.speechScriptOverrideForReply)
         val activeSpeechScriptTag = effectiveSpeechScriptTag(
             replyLanguage = settings.voice.replyLanguage,
             overrideTag = l.speechScriptOverride,
             overrideForReply = l.speechScriptOverrideForReply,
         )
+        val respondInHindi = explicitScript == "hi-IN" ||
+            (explicitScript != "en-IN" && settings.voice.replyLanguage.equals("hi-IN", ignoreCase = true))
         val lastUserMessage = shown.lastOrNull { it.kind == MessageKind.USER }?.text
         AssistantUiState(
             messages = shown, hasOlder = older, input = l.input, phase = phase,
@@ -279,6 +285,8 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             lastUserMessage = lastUserMessage,
             showSpeechLanguageToggle = showSpeechToggle,
             activeSpeechScriptTag = activeSpeechScriptTag,
+            explicitSpeechScriptTag = explicitScript,
+            respondInHindi = respondInHindi,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AssistantUiState())
 
@@ -466,6 +474,47 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
 
     fun cancelThinking() { if (local.value.busy == Busy.THINKING) { work?.cancel(); local.update { it.copy(busy = null) } } }
 
+    private fun explicitSpeechScriptOverride(
+        settings: AiSettings,
+        overrideTag: String?,
+        overrideForReply: String?,
+    ): String? {
+        val showSpeechToggle = settings.voice.voiceInputEnabled &&
+            settings.voice.speechLanguage == SpeechLanguageChoice.HINDI_ENGLISH &&
+            settings.voice.recognition != RecognitionPreference.SARVAM
+        return if (showSpeechToggle && overrideTag != null && overrideForReply == settings.voice.replyLanguage) {
+            overrideTag
+        } else {
+            null
+        }
+    }
+
+    private suspend fun resolveHindiForTurn(
+        textHint: String = "",
+        messages: List<StoredMessage> = emptyList(),
+        extraHint: String = "",
+    ): Boolean {
+        if (ai.isHindi()) return true
+        val s = ai.settings.current()
+        when (explicitSpeechScriptOverride(s, local.value.speechScriptOverride, local.value.speechScriptOverrideForReply)) {
+            "en-IN" -> return false
+            "hi-IN" -> return true
+        }
+        if (s.voice.replyLanguage.equals("hi-IN", ignoreCase = true)) return true
+        if (AiStrings.containsDevanagari(textHint) || AiStrings.containsDevanagari(extraHint)) return true
+        if (messages.isEmpty()) return false
+        val prevNonUser = messages.dropLastWhile { it.kind == MessageKind.USER }.lastOrNull() ?: return false
+        if (!AiStrings.containsDevanagari(prevNonUser.text)) return false
+        if (textHint.isBlank()) return true
+        // Keep Hindi when the user follows up with a brief Latin/numeric clarification (e.g. "2", "monthly")
+        // right after an open Hindi question, choice prompt, or pending Hindi proposal.
+        val isOpenHindiPrompt = prevNonUser.kind == MessageKind.CHOICES ||
+            (prevNonUser.kind == MessageKind.PROPOSAL && prevNonUser.status == ActionStatus.PENDING.name) ||
+            (prevNonUser.kind == MessageKind.ASSISTANT && prevNonUser.text.contains('?'))
+        val wordCount = textHint.trim().split(Regex("\\s+")).size
+        return isOpenHindiPrompt && wordCount <= 4
+    }
+
     private suspend fun runEngine(conv: String) {
         val myJob = currentCoroutineContext()[Job]
         local.update { it.copy(busy = Busy.THINKING) }
@@ -473,10 +522,12 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             val rawRecent = ai.conversations.recentMessages(conv, CONTEXT_MESSAGES)
             val history = rawRecent.mapNotNull(::toChat)
             val pendingProposal = latestPendingProposal(rawRecent)
-            val result = ai.engine.handle(history, pendingProposal)
+            val latestUser = rawRecent.lastOrNull { it.kind == MessageKind.USER }?.text.orEmpty()
+            val forceHi = resolveHindiForTurn(latestUser, rawRecent)
+            val result = ai.engine.handle(history, pendingProposal, forceHindi = forceHi)
             withContext(NonCancellable) {
                 clearThinkingIfCurrent(myJob)
-                handle(conv, result)
+                handle(conv, result, forceHi)
             }
         } finally {
             if (work == null || work === myJob || work?.isActive != true) finishTurn()
@@ -489,7 +540,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
         }
     }
 
-    private suspend fun handle(conv: String, r: EngineResult) {
+    private suspend fun handle(conv: String, r: EngineResult, forceHi: Boolean = false) {
         if (r !is EngineResult.Failed) {
             ai.conversations.recentMessages(conv, 4)
                 .filter { it.kind == MessageKind.ERROR && it.status != STATUS_NOTE }
@@ -503,7 +554,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
                 ai.conversations.append(conv, NewMessage(MessageKind.PROPOSAL, r.action.card.title, ActionCodec.encode(r.action), ActionStatus.PENDING.name))
             }
             is EngineResult.Answer -> {
-                val m = ai.conversations.append(conv, NewMessage(MessageKind.ANSWER, r.text, json.encodeToString(AnswerPayload.serializer(), AnswerPayload(r.lines.map { LinePayload(it.label, it.value) }, r.loanId))))
+                val m = ai.conversations.append(conv, NewMessage(MessageKind.ANSWER, r.text, json.encodeToString(AnswerPayload.serializer(), AnswerPayload(r.lines.map { LinePayload(it.label, it.value) }, r.loanId, hindi = forceHi))))
                 autoSpeak(m.id, r.text)
             }
             is EngineResult.Clarification ->
@@ -540,10 +591,11 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
                 val priorQuestion = userMsgs.dropLast(1).lastOrNull()?.text.orEmpty()
                 val priorConversation = recentRaw.asReversed().map { it.text }
                 val pendingProposal = latestPendingProposal(recentRaw)
-                val result = ai.engine.resolve(choice.interpretation, lastQuestion, priorQuestion, priorConversation, pendingProposal, fromChoice = true)
+                val forceHi = resolveHindiForTurn(lastQuestion, recentRaw, "${msg.text} ${choice.label}")
+                val result = ai.engine.resolve(choice.interpretation, lastQuestion, priorQuestion, priorConversation, pendingProposal, fromChoice = true, forceHindi = forceHi)
                 withContext(NonCancellable) {
                     clearThinkingIfCurrent(myJob)
-                    handle(conv, result)
+                    handle(conv, result, forceHi)
                 }
             } finally {
                 if (work == null || work === myJob || work?.isActive != true) finishTurn()
@@ -560,21 +612,22 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             if (msg.status != ActionStatus.PENDING.name) return@launch
             val action = msg.payload?.let(ActionCodec::decode) ?: return@launch
             local.update { it.copy(busy = Busy.EXECUTING) }
+            val forceHi = resolveHindiForTurn("", emptyList(), action.card.title)
             // Run to completion even if the user leaves the screen: the repositories make each change atomic, and the proposal id makes a repeat harmless.
-            val result = withContext(NonCancellable) { ai.coordinator.confirm(action) }
+            val result = withContext(NonCancellable) { ai.coordinator.confirm(action, forceHindi = forceHi) }
             when (result) {
                 is ExecutionResult.Failed -> {
-                    val nothingSaved = AiStrings.tr(ai.isHindi(), NOTHING_SAVED, NOTHING_SAVED_HI)
+                    val nothingSaved = AiStrings.tr(forceHi, NOTHING_SAVED, NOTHING_SAVED_HI)
                     ai.conversations.append(conv, NewMessage(MessageKind.ERROR, "${result.message}\n\n$nothingSaved", status = STATUS_NOTE, payload = "Failed"))
                 }
                 ExecutionResult.InProgress -> Unit
                 else -> {
                     ai.conversations.updateMessage(messageId, ActionStatus.EXECUTED.name)
                     val payload = when (result) {
-                        is ExecutionResult.LoanCreated -> ResultPayload(loanId = result.loanId)
-                        is ExecutionResult.LoanUpdated -> ResultPayload(loanId = result.loanId)
-                        is ExecutionResult.RepaymentRecorded -> ResultPayload(loanId = result.loanId)
-                        is ExecutionResult.BorrowerAdded -> ResultPayload(borrowerId = result.borrowerId)
+                        is ExecutionResult.LoanCreated -> ResultPayload(loanId = result.loanId, hindi = forceHi)
+                        is ExecutionResult.LoanUpdated -> ResultPayload(loanId = result.loanId, hindi = forceHi)
+                        is ExecutionResult.RepaymentRecorded -> ResultPayload(loanId = result.loanId, hindi = forceHi)
+                        is ExecutionResult.BorrowerAdded -> ResultPayload(borrowerId = result.borrowerId, hindi = forceHi)
                     }
                     val m = ai.conversations.append(conv, NewMessage(MessageKind.RESULT, result.message, json.encodeToString(ResultPayload.serializer(), payload)))
                     autoSpeak(m.id, result.message)
@@ -590,7 +643,8 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
             val msg = ai.conversations.message(messageId) ?: return@launch
             if (msg.status != ActionStatus.PENDING.name) return@launch
             ai.conversations.updateMessage(messageId, ActionStatus.CANCELLED.name)
-            ai.conversations.append(conv, NewMessage(MessageKind.ASSISTANT, AiStrings.tr(ai.isHindi(), CANCELLED_TEXT, CANCELLED_TEXT_HI)))
+            val forceHi = resolveHindiForTurn("", emptyList(), msg.text)
+            ai.conversations.append(conv, NewMessage(MessageKind.ASSISTANT, AiStrings.tr(forceHi, CANCELLED_TEXT, CANCELLED_TEXT_HI)))
         }
     }
 
@@ -609,11 +663,13 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
                 com.daraza.app.ai.action.NameMatcher.normalize(edited.borrowerName) != com.daraza.app.ai.action.NameMatcher.normalize(action.borrowerName)
             local.update { it.copy(busy = Busy.THINKING) }
             try {
+                val forceHi = resolveHindiForTurn("", emptyList(), action.card.title)
                 val r = ai.engine.resolve(
                     base.copy(
                         entities = edited,
                         resolvedBorrowerId = if (borrowerChanged) null else base.resolvedBorrowerId,
                     ),
+                    forceHindi = forceHi,
                 )
                 withContext(NonCancellable) {
                     if (local.value.busy == Busy.THINKING) local.update { it.copy(busy = null) }
@@ -622,7 +678,7 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
                             ai.conversations.updateMessage(messageId, ActionStatus.SUPERSEDED.name)
                             ai.conversations.append(conv, NewMessage(MessageKind.PROPOSAL, r.action.card.title, ActionCodec.encode(r.action), ActionStatus.PENDING.name))
                         }
-                        else -> handle(conv, r) // the edit was not valid: explain why; the original proposal stays pending
+                        else -> handle(conv, r, forceHi) // the edit was not valid: explain why; the original proposal stays pending
                     }
                 }
             } finally { finishTurn() }
@@ -823,14 +879,23 @@ class AssistantViewModel(private val ai: AiServices) : ViewModel() {
     private fun toUi(m: StoredMessage): UiMessage {
         val answer = if (m.kind == MessageKind.ANSWER) runCatching { json.decodeFromString(AnswerPayload.serializer(), m.payload.orEmpty()) }.getOrNull() else null
         val result = if (m.kind == MessageKind.RESULT) runCatching { json.decodeFromString(ResultPayload.serializer(), m.payload.orEmpty()) }.getOrNull() else null
+        val action = if (m.kind == MessageKind.PROPOSAL) m.payload?.let(ActionCodec::decode) else null
+        val hindi = when (m.kind) {
+            MessageKind.PROPOSAL -> action?.card?.title?.let(AiStrings::containsDevanagari) ?: false
+            MessageKind.ANSWER -> answer?.hindi ?: (AiStrings.isHindiSentence(m.text) || answer?.lines.orEmpty().any { AiStrings.isHindiSentence(it.label) })
+            MessageKind.RESULT -> result?.hindi ?: AiStrings.isHindiSentence(m.text)
+            MessageKind.ASSISTANT, MessageKind.CHOICES -> AiStrings.isHindiSentence(m.text)
+            MessageKind.USER, MessageKind.ERROR -> null
+        }
         return UiMessage(
             id = m.id, kind = m.kind, text = m.text, createdAt = m.createdAt, status = m.status,
-            action = if (m.kind == MessageKind.PROPOSAL) m.payload?.let(ActionCodec::decode) else null,
+            action = action,
             choices = if (m.kind == MessageKind.CHOICES) decodeChoices(m).map { it.label } else emptyList(),
             lines = answer?.lines?.map { AnswerLine(it.label, it.value) }.orEmpty(),
             loanId = answer?.loanId ?: result?.loanId, borrowerId = result?.borrowerId,
             error = if (m.kind == MessageKind.ERROR) errorFrom(m.payload) else null,
             heard = if (m.kind == MessageKind.USER) m.payload?.let { runCatching { json.decodeFromString(VoiceMeta.serializer(), it).heard }.getOrNull() }?.takeIf { it.trim() != m.text.trim() } else null,
+            hindi = hindi,
         )
     }
 

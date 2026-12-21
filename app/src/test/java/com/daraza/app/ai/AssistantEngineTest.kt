@@ -559,5 +559,53 @@ class AssistantEngineTest {
         assertEquals("मंथ्स", hindiProposal.borrowerName)
         assertEquals(200_000L, hindiProposal.principalPaise)
         assertEquals(ledger.today.plusMonths(1).toString(), hindiProposal.maturityDate)
+
+        // Screenshot regression: "I granted loan to Riya at rupees 5000 at 3% interest for month it's a compound interest and she will return it to me at 17th June 2027"
+        val grantLocal = ScriptedProvider(
+            text("""{"intent":"GET_BORROWER_DETAILS","entities":{"borrower_name":"Riya"}}"""),
+            text("""{"intent":"ADD_BORROWER","entities":{"borrower_name":"Riya"}}"""),
+            text("""{"intent":"UNKNOWN_INTENT","entities":{}}"""),
+        )
+        val grantSettings = InMemoryAiProviderSettings(AiSettings(chatProvider = ChatProvider.LOCAL))
+        val engGrant = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), grantSettings, { ledger.today }, grantLocal)
+        val grantPhrase = "I granted loan to Riya at rupees 5000 at 3% interest for month it's a compound interest and she will return it to me at 17th June 2027"
+        val grantAsk1 = engGrant.handle(user(grantPhrase)) as EngineResult.Clarification
+        assertTrue(grantAsk1.question.contains("added to the balance", ignoreCase = true))
+        val grantAsk2 = engGrant.handle(user(grantPhrase)) as EngineResult.Clarification
+        assertTrue(grantAsk2.question.contains("added to the balance", ignoreCase = true))
+        val grantTypedProp = (engGrant.handle(
+            listOf(
+                AiChatMessage(ChatRole.USER, grantPhrase),
+                AiChatMessage(ChatRole.MODEL, grantAsk2.question),
+                AiChatMessage(ChatRole.USER, "quarterly"),
+            ),
+        ) as EngineResult.Proposal).action as com.daraza.app.ai.action.CreateLoanAction
+        assertEquals("Riya", grantTypedProp.borrowerName)
+        assertEquals(500_000L, grantTypedProp.principalPaise)
+        assertEquals(com.daraza.app.domain.model.InterestRatePeriod.MONTHLY, grantTypedProp.ratePeriod)
+        assertEquals(com.daraza.app.domain.model.CompoundingFrequency.QUARTERLY, grantTypedProp.compounding)
+        assertEquals("2027-06-17", grantTypedProp.maturityDate)
+
+        // Hindi phonetic percent "चार परसेंट" replaces prompt-copied 18% from compactLocalPrompt.
+        val promptLeakLocal = ScriptedProvider(
+            text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":20000,"interest_rate":18,"interest_period":null,"loan_type":"FIXED_TERM","maturity_date":"2027-11-01"}}"""),
+        )
+        val engHindiPercent = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), grantSettings, { ledger.today }, promptLeakLocal)
+        val askFourPercent = engHindiPercent.handle(user("मैं रिया को ₹2000 उधार दिए चार परसेंट ब्याज के और वह मुझे 10 दिसंबर 2027 को लौटा देगी")) as EngineResult.Clarification
+        assertTrue(askFourPercent.question.contains("4%"))
+        assertFalse(askFourPercent.question.contains("18%"))
+
+        // Explicit forceHindi responds in pure Hindi (कर्ज़, नियत अवधि, अनिश्चित अवधि) even when app UI is English.
+        val openLoanProvider = ScriptedProvider(
+            text("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"Riya","principal":5000,"interest_rate":2,"interest_period":"MONTHLY"}}"""),
+        )
+        val engForcedHindi = AssistantEngine(ScriptedProvider(), IntentValidator(ledger, CountingIds()), LedgerQueryService(ledger), grantSettings, { ledger.today }, openLoanProvider)
+        val askTypeHindi = engForcedHindi.handle(user("I lent Riya 5000 at 2% monthly"), forceHindi = true) as EngineResult.Clarification
+        assertTrue(askTypeHindi.question.contains("कर्ज़"))
+        assertTrue(askTypeHindi.question.contains("अनिश्चित अवधि"))
+        assertTrue(askTypeHindi.question.contains("नियत अवधि"))
+        val propHindi = (engForcedHindi.resolve(askTypeHindi.choices[0].interpretation, fromChoice = true, forceHindi = true) as EngineResult.Proposal).action
+        assertEquals("यह कर्ज़ बनाएँ?", propHindi.card.title)
+        assertTrue(propHindi.card.rows.any { it.label == "कर्ज़ का प्रकार" && it.value == "अनिश्चित अवधि" })
     }
 }

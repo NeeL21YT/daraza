@@ -42,6 +42,7 @@ class IntentValidator(
         pendingProposal: ProposedAction? = null,
         fromChoice: Boolean = false,
         preExtracted: PreExtractedSignals? = null,
+        forceHindi: Boolean? = null,
     ): Understanding = nlu.validate(
         interpretation = interpretation,
         userText = userText,
@@ -50,6 +51,7 @@ class IntentValidator(
         pendingProposal = pendingProposal,
         fromChoice = fromChoice,
         preExtracted = preExtracted,
+        forceHindi = forceHindi,
     )
 
     suspend fun validateStructured(
@@ -60,6 +62,7 @@ class IntentValidator(
         pendingProposal: ProposedAction? = null,
         fromChoice: Boolean = false,
         preExtracted: PreExtractedSignals? = null,
+        forceHindi: Boolean? = null,
     ): NluValidationResult = nlu.validateStructured(
         interpretation = interpretation,
         userText = userText,
@@ -68,6 +71,7 @@ class IntentValidator(
         pendingProposal = pendingProposal,
         fromChoice = fromChoice,
         preExtracted = preExtracted,
+        forceHindi = forceHindi,
     )
 
     companion object {

@@ -195,12 +195,15 @@ object TestAiFactory {
         val pin = PinManager(InMemoryPinStore(), FastPinHasher())
         val settings = InMemoryAiProviderSettings()
         val ledger = RepositoryLedgerGateway(RoomPortfolioRepository(db), lending.loans, lending.repayments, { today }, lending.borrowers)
-        val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = isHindi), LedgerQueryService(ledger, isHindi = isHindi), settings, { today }, localProvider)
-        val coordinator = FinancialActionCoordinator(lending.borrowers, lending.loans, lending.repayments, ledger, clock, isHindi = isHindi)
+        val effectiveHindi: suspend () -> Boolean = {
+            isHindi() || settings.current().voice.replyLanguage.equals("hi-IN", ignoreCase = true)
+        }
+        val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = effectiveHindi), LedgerQueryService(ledger, isHindi = effectiveHindi), settings, { today }, localProvider)
+        val coordinator = FinancialActionCoordinator(lending.borrowers, lending.loans, lending.repayments, ledger, clock, isHindi = effectiveHindi)
         val speech = SpeechOutput(tts, player, device, sarvamConfigured = { true }, speakerFor = { null })
         val services = AiServices(
             credentials, pin, CredentialRevealService(credentials, pin), auth, settings, gemini, stt, tts, ledger, engine, coordinator,
-            RoomConversationRepository(db.conversationDao(), clock), speechInput, AndroidSpeechEngine(context), speech, clock, isHindi,
+            RoomConversationRepository(db.conversationDao(), clock), speechInput, AndroidSpeechEngine(context), speech, clock, effectiveHindi,
             localInferenceEngine = localInferenceEngine,
         )
         return TestAi(services, gemini, stt, tts, speechInput, auth, player, device, keys)

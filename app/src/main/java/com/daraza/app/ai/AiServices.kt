@@ -166,10 +166,13 @@ class AiServices(
                 RecorderSarvamVoice(VoiceRecordingManager(context, appScope), stt) { credentials.load(ProviderId.SARVAM) is CredentialLoad.Present },
                 android.os.Build.VERSION.SDK_INT, context.packageName, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             )
+            val effectiveHindi: suspend () -> Boolean = {
+                isHindi() || settings.current().voice.replyLanguage.equals("hi-IN", ignoreCase = true)
+            }
             val ledger = RepositoryLedgerGateway(portfolio, loans, repayments, today, borrowers)
             val localProvider = localInferenceEngine?.let { LocalConversationProvider(it) }
-            val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = isHindi), LedgerQueryService(ledger, isHindi = isHindi), settings, today, localProvider)
-            val coordinator = FinancialActionCoordinator(borrowers, loans, repayments, ledger, clock, isHindi = isHindi)
+            val engine = AssistantEngine(gemini, IntentValidator(ledger, isHindi = effectiveHindi), LedgerQueryService(ledger, isHindi = effectiveHindi), settings, today, localProvider)
+            val coordinator = FinancialActionCoordinator(borrowers, loans, repayments, ledger, clock, isHindi = effectiveHindi)
             val speech = SpeechOutput(
                 tts, MediaAudioPlayer(context), AndroidDeviceSpeaker(context),
                 sarvamConfigured = { credentials.load(ProviderId.SARVAM) is CredentialLoad.Present },
@@ -177,7 +180,7 @@ class AiServices(
             )
             return AiServices(
                 credentials, pin, CredentialRevealService(credentials, pin), AndroidBiometricAuthenticator(context), settings, gemini, stt, tts,
-                ledger, engine, coordinator, RoomConversationRepository(conversationDao, clock), speechInput, nativeSpeech, speech, clock, isHindi, localInferenceEngine, localModelManager,
+                ledger, engine, coordinator, RoomConversationRepository(conversationDao, clock), speechInput, nativeSpeech, speech, clock, effectiveHindi, localInferenceEngine, localModelManager,
             )
         }
     }

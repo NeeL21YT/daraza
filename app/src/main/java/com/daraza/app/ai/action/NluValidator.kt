@@ -88,6 +88,7 @@ class NluValidator(
         pendingProposal: ProposedAction? = null,
         fromChoice: Boolean = false,
         preExtracted: PreExtractedSignals? = null,
+        forceHindi: Boolean? = null,
     ): Understanding = validateStructured(
         interpretation = interpretation,
         userText = userText,
@@ -96,6 +97,7 @@ class NluValidator(
         pendingProposal = pendingProposal,
         fromChoice = fromChoice,
         preExtracted = preExtracted,
+        forceHindi = forceHindi,
     ).understanding
 
     suspend fun validateStructured(
@@ -106,6 +108,7 @@ class NluValidator(
         pendingProposal: ProposedAction? = null,
         fromChoice: Boolean = false,
         preExtracted: PreExtractedSignals? = null,
+        forceHindi: Boolean? = null,
     ): NluValidationResult {
         val signals = preExtracted ?: if (userText.isNotBlank() && !fromChoice) {
             PreExtractedSignals(
@@ -123,6 +126,7 @@ class NluValidator(
             pendingProposal = pendingProposal,
             fromChoice = fromChoice,
             grammar = signals?.grammar,
+            forceHindi = forceHindi,
         )
         val spec = IntentRegistry.specFor(interpretation.intent)
         val declaredMissing = IntentRegistry.missingRequiredFields(interpretation)
@@ -158,8 +162,9 @@ class NluValidator(
         pendingProposal: ProposedAction?,
         fromChoice: Boolean,
         grammar: GrammaticalRoleAnalysis?,
+        forceHindi: Boolean? = null,
     ): Understanding {
-        val hi = isHindi()
+        val hi = forceHindi ?: isHindi()
         val (i, ctx) = context.buildContext(interpretation, userText, priorUserText, priorConversation, fromChoice)
         val e = i.entities
         if ("currency" in e.invalidFields) {
@@ -647,7 +652,7 @@ class NluValidator(
                 AiStrings.tr(
                     hi,
                     "You already have an unconfirmed loan proposal for $borrowerName (${Money.ofPaise(pendingProposal.principalPaise).formatInr()}). Should I update that proposal with these details or create a separate new loan?",
-                    "$borrowerName के लिए पहले से एक लोन प्रस्ताव प्रतीक्षा में है (${Money.ofPaise(pendingProposal.principalPaise).formatInr()})। क्या आप इसी प्रस्ताव को अपडेट करना चाहते हैं या एक अलग नया लोन बनाना चाहते हैं?",
+                    "$borrowerName के लिए पहले से एक कर्ज़ प्रस्ताव प्रतीक्षा में है (${Money.ofPaise(pendingProposal.principalPaise).formatInr()})। क्या आप इसी प्रस्ताव को अपडेट करना चाहते हैं या एक अलग नया कर्ज़ बनाना चाहते हैं?",
                 ),
                 listOf(
                     Choice(
@@ -655,7 +660,7 @@ class NluValidator(
                         i.copy(intent = IntentType.CREATE_LOAN, entities = updatedEntities, resolvedBorrowerId = borrowerId ?: IntentValidator.NEW_BORROWER, resolvedLoanId = IntentValidator.UPDATE_PENDING),
                     ),
                     Choice(
-                        AiStrings.tr(hi, "Create a separate new loan", "अलग नया लोन बनाएँ"),
+                        AiStrings.tr(hi, "Create a separate new loan", "अलग नया कर्ज़ बनाएँ"),
                         i.copy(intent = IntentType.CREATE_LOAN, resolvedBorrowerId = borrowerId ?: IntentValidator.NEW_BORROWER, resolvedLoanId = IntentValidator.NEW_LOAN),
                     ),
                 ),
@@ -674,7 +679,7 @@ class NluValidator(
             return clarifyMissingField(baseWithBorrower, "principal", AiStrings.tr(hi, "How much money would you like to lend $who?", "आप $who को कितना पैसा उधार देना चाहते हैं?"))
         }
         if (principal <= 0 || principal > LoanValidator.MAX_PRINCIPAL_PAISE) {
-            return Understanding.Reject(AiStrings.tr(hi, "That loan amount isn't valid. Please give an amount greater than zero.", "लोन की यह राशि मान्य नहीं है। कृपया शून्य से अधिक राशि दर्ज करें।"))
+            return Understanding.Reject(AiStrings.tr(hi, "That loan amount isn't valid. Please give an amount greater than zero.", "कर्ज़ की यह राशि मान्य नहीं है। कृपया शून्य से अधिक राशि दर्ज करें।"))
         }
         if ("interest_rate" in e.invalidFields || e.rate == null) {
             return clarifyMissingField(
@@ -683,7 +688,7 @@ class NluValidator(
                 AiStrings.tr(
                     hi,
                     "What interest rate should I use for $who's loan? You can say 0 for no interest.",
-                    "$who के लोन पर क्या ब्याज दर रखनी है? बिना ब्याज के लिए 0 कह सकते हैं।",
+                    "$who के कर्ज़ पर क्या ब्याज दर रखनी है? बिना ब्याज के लिए 0 कह सकते हैं।",
                 ),
             )
         }
@@ -729,11 +734,11 @@ class NluValidator(
         }
         val lending = e.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
         if (lending.isAfter(today)) {
-            return Understanding.Reject(AiStrings.tr(hi, "The lending date can't be in the future (${DateFormatter.format(lending)}).", "लोन देने की तारीख भविष्य की नहीं हो सकती (${DateFormatter.format(lending, true)})।"))
+            return Understanding.Reject(AiStrings.tr(hi, "The lending date can't be in the future (${DateFormatter.format(lending)}).", "कर्ज़ देने की तारीख भविष्य की नहीं हो सकती (${DateFormatter.format(lending, true)})।"))
         }
         val maturity = e.maturityDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         if (maturity != null && !maturity.isAfter(lending)) {
-            return Understanding.Reject(AiStrings.tr(hi, "The due date must be after the lending date (${DateFormatter.format(lending)}).", "अंतिम तिथि लोन देने की तारीख (${DateFormatter.format(lending, true)}) के बाद की होनी चाहिए।"))
+            return Understanding.Reject(AiStrings.tr(hi, "The due date must be after the lending date (${DateFormatter.format(lending)}).", "अंतिम तिथि कर्ज़ देने की तारीख (${DateFormatter.format(lending, true)}) के बाद की होनी चाहिए।"))
         }
 
         val draftConfig = InterestConfiguration(
@@ -764,17 +769,17 @@ class NluValidator(
             val oneY = lending.plusYears(1)
             val rateDesc = AiStrings.rateLabel(rate, ratePeriod, if (ratePeriod == InterestRatePeriod.CUSTOM) e.customPeriodDays else null, hi)
             val choices = listOf(
-                Choice(AiStrings.tr(hi, "Open-ended (no fixed due date)", "ओपन-एंडेड (कोई तय अंतिम तिथि नहीं)"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.OPEN_ENDED, maturityDate = null))),
-                Choice(AiStrings.tr(hi, "Fixed-term — 3 months (${DateFormatter.format(threeM, false)})", "निश्चित अवधि — 3 महीने (${DateFormatter.format(threeM, true)})"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = threeM.toString()))),
-                Choice(AiStrings.tr(hi, "Fixed-term — 6 months (${DateFormatter.format(sixM, false)})", "निश्चित अवधि — 6 महीने (${DateFormatter.format(sixM, true)})"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = sixM.toString()))),
-                Choice(AiStrings.tr(hi, "Fixed-term — 1 year (${DateFormatter.format(oneY, false)})", "निश्चित अवधि — 1 साल (${DateFormatter.format(oneY, true)})"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = oneY.toString()))),
-                Choice(AiStrings.tr(hi, "Fixed-term (another due date)", "निश्चित अवधि (कोई अन्य तिथि)"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = null))),
+                Choice(AiStrings.tr(hi, "Open-ended (no fixed due date)", "अनिश्चित अवधि (कोई तय अंतिम तिथि नहीं)"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.OPEN_ENDED, maturityDate = null))),
+                Choice(AiStrings.tr(hi, "Fixed-term — 3 months (${DateFormatter.format(threeM, false)})", "नियत अवधि — 3 महीने (${DateFormatter.format(threeM, true)})"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = threeM.toString()))),
+                Choice(AiStrings.tr(hi, "Fixed-term — 6 months (${DateFormatter.format(sixM, false)})", "नियत अवधि — 6 महीने (${DateFormatter.format(sixM, true)})"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = sixM.toString()))),
+                Choice(AiStrings.tr(hi, "Fixed-term — 1 year (${DateFormatter.format(oneY, false)})", "नियत अवधि — 1 साल (${DateFormatter.format(oneY, true)})"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = oneY.toString()))),
+                Choice(AiStrings.tr(hi, "Fixed-term (another due date)", "नियत अवधि (कोई अन्य तिथि)"), readyBase.copy(entities = readyBase.entities.copy(loanType = LoanType.FIXED_TERM, maturityDate = null))),
             )
             return Understanding.Clarify(
                 AiStrings.tr(
                     hi,
                     "Is $who's ${money.formatInr()} loan ($rateDesc) open-ended or a fixed-term loan?",
-                    "क्या $who का ${money.formatInr()} का लोन ($rateDesc) ओपन-एंडेड है या निश्चित अवधि (फिक्स्ड) वाला?",
+                    "क्या $who का ${money.formatInr()} का कर्ज़ ($rateDesc) अनिश्चित अवधि का है या नियत अवधि का?",
                 ),
                 choices,
             )
@@ -794,7 +799,7 @@ class NluValidator(
                 AiStrings.tr(
                     hi,
                     "When is $who's fixed-term loan due for repayment? Pick a duration below or tell me a date (for example, \"1 June 2027\" or \"4 months\").",
-                    "$who का फिक्स्ड लोन कब तक चुकाना है? नीचे से चुनें या तारीख बताएँ (जैसे \"1 June 2027\" या \"4 महीने\")।",
+                    "$who का नियत अवधि का कर्ज़ कब तक चुकाना है? नीचे से चुनें या तारीख बताएँ (जैसे \"1 जून 2027\" या \"4 महीने\")।",
                 ),
                 fixedChoices,
             )
@@ -807,10 +812,10 @@ class NluValidator(
             CardRow(AiStrings.tr(hi, "Amount lent", "दी गई राशि"), money.formatInr(), true),
             CardRow(AiStrings.tr(hi, "Interest", "ब्याज"), AiStrings.interestTermsSummary(rate, ratePeriod, config.customPeriodDays, calc, compounding, hi)),
             CardRow(
-                AiStrings.tr(hi, "Loan type", "लोन का प्रकार"),
-                if (loanType == LoanType.FIXED_TERM) AiStrings.tr(hi, "Fixed-term", "निश्चित अवधि (फिक्स्ड)") else AiStrings.tr(hi, "Open-ended", "ओपन-एंडेड"),
+                AiStrings.tr(hi, "Loan type", "कर्ज़ का प्रकार"),
+                if (loanType == LoanType.FIXED_TERM) AiStrings.tr(hi, "Fixed-term", "नियत अवधि") else AiStrings.tr(hi, "Open-ended", "अनिश्चित अवधि"),
             ),
-            CardRow(AiStrings.tr(hi, "Lending date", "लोन देने की तारीख"), DateFormatter.format(lending, hi)),
+            CardRow(AiStrings.tr(hi, "Lending date", "कर्ज़ देने की तारीख"), DateFormatter.format(lending, hi)),
             CardRow(AiStrings.tr(hi, "Repayment due", "वापसी की अंतिम तिथि"), maturity?.let { DateFormatter.format(it, hi) } ?: AiStrings.tr(hi, "No fixed date", "कोई तय तिथि नहीं")),
         )
         val notes = mutableListOf<String>()
@@ -818,7 +823,7 @@ class NluValidator(
             notes += AiStrings.tr(
                 hi,
                 "I couldn't find \"$newName\" in your ledger, so confirming will add them as a new borrower.",
-                "आपके खाते में \"$newName\" नाम नहीं मिला, इसलिए पुष्टि करने पर इन्हें नए उधारकर्ता के रूप में जोड़ा जाएगा।",
+                "आपके बहीखाते में \"$newName\" नाम नहीं मिला, इसलिए पुष्टि करने पर इन्हें नए उधारकर्ता के रूप में जोड़ा जाएगा।",
             )
         }
         val overdueCount = existingSummary?.loans?.count { it.status == LoanStatus.OVERDUE } ?: 0
@@ -826,14 +831,14 @@ class NluValidator(
             notes += AiStrings.tr(
                 hi,
                 "Note: $borrowerName already has $overdueCount overdue loan(s) in your ledger.",
-                "ध्यान दें: $borrowerName के खाते में पहले से $overdueCount अवधि-पार लोन हैं।",
+                "ध्यान दें: $borrowerName के खाते में पहले से $overdueCount अतिदेय कर्ज़ हैं।",
             )
         }
         if (loanType == LoanType.FIXED_TERM && maturity != null && !maturity.isAfter(today)) {
             notes += AiStrings.tr(
                 hi,
                 "Since ${DateFormatter.format(maturity)} is already past or today, this loan will start marked as overdue if unpaid.",
-                "चूंकि ${DateFormatter.format(maturity, true)} बीत चुकी है या आज है, यह लोन बिना भुगतान के तुरंत अवधि-पार माना जाएगा।",
+                "चूंकि ${DateFormatter.format(maturity, true)} बीत चुकी है या आज है, बिना भुगतान के यह कर्ज़ तुरंत अतिदेय माना जाएगा।",
             )
         }
         (com.daraza.app.domain.finance.LoanEstimator.estimate(money, lending, loanType, maturity, config) as? DomainResult.Success)?.value?.forEach { p ->
@@ -848,7 +853,7 @@ class NluValidator(
             id = ids.newId(), borrowerId = borrowerId, newBorrowerName = newName, borrowerName = borrowerName, principalPaise = principal,
             lendingDate = lending.toString(), rate = rate.stripTrailingZeros().toPlainString(), ratePeriod = ratePeriod, customPeriodDays = config.customPeriodDays,
             calculationType = calc, compounding = compounding, loanType = loanType, maturityDate = maturity?.toString(),
-            card = ConfirmationCard(AiStrings.tr(hi, "Create this loan?", "यह लोन बनाएँ?"), rows, notes),
+            card = ConfirmationCard(AiStrings.tr(hi, "Create this loan?", "यह कर्ज़ बनाएँ?"), rows, notes),
         )
         return Understanding.Propose(action)
     }
@@ -872,7 +877,7 @@ class NluValidator(
 
         val targets = samePrincipalAndDate.ifEmpty { openLoans }
         val newLoanChoice = Choice(
-            AiStrings.tr(hi, "Create a new loan", "नया लोन बनाएँ"),
+            AiStrings.tr(hi, "Create a new loan", "नया कर्ज़ बनाएँ"),
             i.copy(resolvedBorrowerId = bs.borrower.id, resolvedLoanId = IntentValidator.NEW_LOAN),
         )
         return if (targets.size == 1) {
@@ -880,24 +885,24 @@ class NluValidator(
             val question = AiStrings.tr(
                 hi,
                 "$borrowerName already has an open loan (${existing.loan.principal.formatInr()} lent on ${DateFormatter.format(existing.loan.lendingDate)}). Would you like to edit this existing loan or create a new loan?",
-                "$borrowerName का पहले से एक सक्रिय लोन है (${DateFormatter.format(existing.loan.lendingDate, true)} को ${existing.loan.principal.formatInr()} दिए गए)। क्या आप इसी मौजूदा लोन को बदलना चाहते हैं या नया लोन बनाना चाहते हैं?",
+                "$borrowerName का पहले से एक सक्रिय कर्ज़ है (${DateFormatter.format(existing.loan.lendingDate, true)} को ${existing.loan.principal.formatInr()} दिए गए)। क्या आप इसी मौजूदा कर्ज़ को बदलना चाहते हैं या नया कर्ज़ बनाना चाहते हैं?",
             )
             Understanding.Clarify(
                 question,
-                listOf(Choice(AiStrings.tr(hi, "Edit existing loan", "मौजूदा लोन बदलें"), editChoiceInterpretation(i, bs, existing)), newLoanChoice),
+                listOf(Choice(AiStrings.tr(hi, "Edit existing loan", "मौजूदा कर्ज़ बदलें"), editChoiceInterpretation(i, bs, existing)), newLoanChoice),
             )
         } else {
             val question = AiStrings.tr(
                 hi,
                 "$borrowerName already has ${openLoans.size} open loans. Would you like to edit an existing loan or create a new loan?",
-                "$borrowerName के पहले से ${openLoans.size} सक्रिय लोन हैं। क्या आप किसी मौजूदा लोन को बदलना चाहते हैं या नया लोन बनाना चाहते हैं?",
+                "$borrowerName के पहले से ${openLoans.size} सक्रिय कर्ज़ हैं। क्या आप किसी मौजूदा कर्ज़ को बदलना चाहते हैं या नया कर्ज़ बनाना चाहते हैं?",
             )
             val editChoices = targets.take(4).map { loan ->
                 Choice(
                     AiStrings.tr(
                         hi,
                         "Edit ${loan.loan.principal.formatInr()} loan (${DateFormatter.format(loan.loan.lendingDate)})",
-                        "${loan.loan.principal.formatInr()} वाला लोन बदलें (${DateFormatter.format(loan.loan.lendingDate, true)})",
+                        "${loan.loan.principal.formatInr()} वाला कर्ज़ बदलें (${DateFormatter.format(loan.loan.lendingDate, true)})",
                     ),
                     editChoiceInterpretation(i, bs, loan),
                 )
@@ -958,7 +963,7 @@ class NluValidator(
         val resolvedInput = if (userText.isNotBlank()) context.resolveContextualBorrower(i, userText, recentTurns) else i
         val e = resolvedInput.entities
         if ("principal" in e.invalidFields || "amount" in e.invalidFields) {
-            return Understanding.Reject(AiStrings.tr(hi, "That loan amount isn't valid.", "लोन की यह राशि मान्य नहीं है।"))
+            return Understanding.Reject(AiStrings.tr(hi, "That loan amount isn't valid.", "कर्ज़ की यह राशि मान्य नहीं है।"))
         }
         if ("interest_rate" in e.invalidFields) {
             return Understanding.Reject(AiStrings.tr(hi, "That interest rate isn't valid.", "यह ब्याज दर मान्य नहीं है।"))
@@ -968,17 +973,17 @@ class NluValidator(
                 resolvedInput,
                 bs,
                 open = true,
-                emptyOpenMessage = AiStrings.tr(hi, "${bs.borrower.name} has no open loans to edit.", "${bs.borrower.name} का संपादन के लिए कोई सक्रिय लोन नहीं है।"),
+                emptyOpenMessage = AiStrings.tr(hi, "${bs.borrower.name} has no open loans to edit.", "${bs.borrower.name} का संपादन के लिए कोई सक्रिय कर्ज़ नहीं है।"),
                 hi = hi,
             ) { summary ->
                 val detail = ledger.loanDetail(summary.loan.id)
-                    ?: return@chooseLoan Understanding.Reject(AiStrings.tr(hi, "I couldn't load that loan.", "वह लोन लोड नहीं हो सका।"))
+                    ?: return@chooseLoan Understanding.Reject(AiStrings.tr(hi, "I couldn't load that loan.", "वह कर्ज़ लोड नहीं हो सका।"))
                 val loan = detail.loan
                 val curCfg = detail.currentConfiguration
 
                 val requestedPrincipal = e.principalPaise ?: e.amountPaise
                 if (requestedPrincipal != null && (requestedPrincipal <= 0 || requestedPrincipal > LoanValidator.MAX_PRINCIPAL_PAISE)) {
-                    return@chooseLoan Understanding.Reject(AiStrings.tr(hi, "That loan amount isn't valid. Please give an amount greater than zero.", "लोन की यह राशि मान्य नहीं है। कृपया शून्य से अधिक राशि दें।"))
+                    return@chooseLoan Understanding.Reject(AiStrings.tr(hi, "That loan amount isn't valid. Please give an amount greater than zero.", "कर्ज़ की यह राशि मान्य नहीं है। कृपया शून्य से अधिक राशि दें।"))
                 }
                 val principalChanged = requestedPrincipal != null && requestedPrincipal != loan.principal.amountInPaise
                 val targetPrincipal = requestedPrincipal ?: loan.principal.amountInPaise
@@ -999,7 +1004,7 @@ class NluValidator(
                         AiStrings.tr(
                             hi,
                             "The due date must be after the lending date (${DateFormatter.format(loan.lendingDate)}).",
-                            "अंतिम तिथि लोन देने की तारीख (${DateFormatter.format(loan.lendingDate, true)}) के बाद की होनी चाहिए।",
+                            "अंतिम तिथि कर्ज़ देने की तारीख (${DateFormatter.format(loan.lendingDate, true)}) के बाद की होनी चाहिए।",
                         ),
                     )
                 }
@@ -1011,7 +1016,7 @@ class NluValidator(
                         AiStrings.tr(
                             hi,
                             "${bs.borrower.name}'s loan already has repayments or adjustments recorded, so its amount and due date can't be changed — only the interest rate can be updated going forward.",
-                            "${bs.borrower.name} के इस लोन पर पहले से भुगतान या समायोजन दर्ज हैं, इसलिए राशि और अंतिम तिथि नहीं बदली जा सकतीं — केवल आगे की ब्याज दर बदली जा सकती है।",
+                            "${bs.borrower.name} के इस कर्ज़ पर पहले से भुगतान या समायोजन दर्ज हैं, इसलिए राशि और अंतिम तिथि नहीं बदली जा सकतीं — केवल आगे की ब्याज दर बदली जा सकती है।",
                         ),
                     )
                 }
@@ -1063,7 +1068,7 @@ class NluValidator(
                             AiStrings.tr(
                                 hi,
                                 "What would you like to change on ${bs.borrower.name}'s ${loan.principal.formatInr()} loan — the interest rate, amount, or due date?",
-                                "${bs.borrower.name} के ${loan.principal.formatInr()} वाले लोन में आप क्या बदलना चाहते हैं — ब्याज दर, राशि या अंतिम तिथि?",
+                                "${bs.borrower.name} के ${loan.principal.formatInr()} वाले कर्ज़ में आप क्या बदलना चाहते हैं — ब्याज दर, राशि या अंतिम तिथि?",
                             ),
                         )
                     } else {
@@ -1072,7 +1077,7 @@ class NluValidator(
                             AiStrings.tr(
                                 hi,
                                 "${bs.borrower.name}'s ${loan.principal.formatInr()} loan already uses those terms ($curLabel).",
-                                "${bs.borrower.name} के ${loan.principal.formatInr()} वाले लोन में पहले से यही शर्तें लागू हैं ($curLabel)।",
+                                "${bs.borrower.name} के ${loan.principal.formatInr()} वाले कर्ज़ में पहले से यही शर्तें लागू हैं ($curLabel)।",
                             ),
                         )
                     }
@@ -1117,7 +1122,7 @@ class NluValidator(
                 val rows = mutableListOf(
                     CardRow(AiStrings.tr(hi, "Borrower", "उधारकर्ता"), bs.borrower.name, true),
                     CardRow(
-                        AiStrings.tr(hi, "Loan", "लोन"),
+                        AiStrings.tr(hi, "Loan", "कर्ज़"),
                         AiStrings.tr(
                             hi,
                             "${loan.principal.formatInr()} lent on ${DateFormatter.format(loan.lendingDate)}",
@@ -1154,7 +1159,7 @@ class NluValidator(
                     notes += AiStrings.tr(
                         hi,
                         "Changing the loan amount adjusts its original principal before any repayments.",
-                        "लोन की राशि बदलने पर किसी भुगतान से पहले का मूलधन अपडेट हो जाएगा।",
+                        "कर्ज़ की राशि बदलने पर किसी भुगतान से पहले का मूलधन अपडेट हो जाएगा।",
                     )
                 }
 
@@ -1178,7 +1183,7 @@ class NluValidator(
                     newRatePeriod = targetPeriod.takeIf { wantRateChange },
                     newCustomPeriodDays = targetCustomDays.takeIf { wantRateChange },
                     rateEffectiveDate = effectiveDate?.toString(),
-                    card = ConfirmationCard(AiStrings.tr(hi, "Edit this loan?", "यह लोन बदलें?"), rows, notes),
+                    card = ConfirmationCard(AiStrings.tr(hi, "Edit this loan?", "यह कर्ज़ बदलें?"), rows, notes),
                     clearMaturityDate = clearMaturityDate,
                 )
                 Understanding.Propose(action)
@@ -1255,7 +1260,7 @@ class NluValidator(
                             is com.daraza.app.domain.error.DomainError.RepaymentExceedsBalance -> AiStrings.tr(
                                 hi,
                                 "${Money.ofPaise(amount).formatInr()} is more than the ${Money.ofPaise(err.outstandingInPaise).formatInr()} ${bs.borrower.name} owes on that loan.",
-                                "${Money.ofPaise(amount).formatInr()} उस लोन पर ${bs.borrower.name} के कुल बकाया ${Money.ofPaise(err.outstandingInPaise).formatInr()} से अधिक है।",
+                                "${Money.ofPaise(amount).formatInr()} उस कर्ज़ पर ${bs.borrower.name} के कुल बकाया ${Money.ofPaise(err.outstandingInPaise).formatInr()} से अधिक है।",
                             )
                             else -> AiStrings.domainError(err, hi)
                         },
@@ -1299,7 +1304,7 @@ class NluValidator(
                         val rows = mutableListOf(
                             CardRow(AiStrings.tr(hi, "Borrower", "उधारकर्ता"), bs.borrower.name, true),
                             CardRow(
-                                AiStrings.tr(hi, "Loan", "लोन"),
+                                AiStrings.tr(hi, "Loan", "कर्ज़"),
                                 AiStrings.tr(
                                     hi,
                                     "${loan.loan.principal.formatInr()} lent on ${DateFormatter.format(loan.loan.lendingDate)}",
@@ -1314,7 +1319,7 @@ class NluValidator(
                         )
                         val notes = mutableListOf<String>()
                         if (v.settlesLoan) {
-                            notes += AiStrings.tr(hi, "This pays the loan off in full.", "इससे यह लोन पूरी तरह चुकता हो जाएगा।")
+                            notes += AiStrings.tr(hi, "This pays the loan off in full.", "इससे यह कर्ज़ पूरी तरह चुकता हो जाएगा।")
                         } else if (basis == InterestPrincipalBasis.FULL_PRINCIPAL) {
                             notes += AiStrings.tr(
                                 hi,
@@ -1376,7 +1381,7 @@ class NluValidator(
                 base,
                 bs,
                 open = true,
-                emptyOpenMessage = AiStrings.tr(hi, "${bs.borrower.name} has no open loans to simulate a repayment on.", "${bs.borrower.name} का अनुमान देखने के लिए कोई सक्रिय लोन नहीं है।"),
+                emptyOpenMessage = AiStrings.tr(hi, "${bs.borrower.name} has no open loans to simulate a repayment on.", "${bs.borrower.name} का अनुमान देखने के लिए कोई सक्रिय कर्ज़ नहीं है।"),
                 hi = hi,
             ) { loan ->
                 if ("amount" in i.entities.invalidFields || (rawAmount != null && rawAmount <= 0)) {
@@ -1459,7 +1464,7 @@ class NluValidator(
                         AiStrings.tr(
                             hi,
                             "That loan started on ${DateFormatter.format(loan.loan.lendingDate)}, so the simulated return date can't be before then.",
-                            "यह लोन ${DateFormatter.format(loan.loan.lendingDate, true)} को शुरू हुआ था, इसलिए उससे पहले की तारीख पर भुगतान का अनुमान नहीं निकल सकता।",
+                            "यह कर्ज़ ${DateFormatter.format(loan.loan.lendingDate, true)} को शुरू हुआ था, इसलिए उससे पहले की तारीख पर भुगतान का अनुमान नहीं निकल सकता।",
                         ),
                     )
                 }
@@ -1537,7 +1542,7 @@ class NluValidator(
                 AiStrings.tr(
                     hi,
                     "Could you share a few more details — for example, the borrower's name, amount, and whether it's a loan or repayment?",
-                    "कृपया थोड़ा और विवरण दें — जैसे उधारकर्ता का नाम, राशि, और क्या यह नया लोन है या भुगतान?",
+                    "कृपया थोड़ा और विवरण दें — जैसे उधारकर्ता का नाम, राशि, और क्या यह नया कर्ज़ है या भुगतान?",
                 )
             } else {
                 raw
@@ -1548,7 +1553,7 @@ class NluValidator(
                 AiStrings.tr(
                     hi,
                     "I can help with your lending records: adding borrowers, recording loans (open-ended or fixed-term) and repayments, or checking balances and interest.",
-                    "मैं आपके उधार के रिकॉर्ड में मदद कर सकता हूँ: उधारकर्ता जोड़ना, लोन (ओपन-एंडेड या फिक्स्ड) और भुगतान दर्ज करना, और बकाया व ब्याज बताना।",
+                    "मैं आपके उधार के बहीखाते में मदद कर सकता हूँ: उधारकर्ता जोड़ना, कर्ज़ (अनिश्चित अवधि या नियत अवधि) और भुगतान दर्ज करना, और बकाया व ब्याज बताना।",
                 )
             } else {
                 raw
@@ -1563,7 +1568,7 @@ class NluValidator(
             return AiStrings.tr(
                 hi,
                 "In Daraza, an Open-ended loan has no fixed due date and continues accruing interest until settled. A Fixed-term loan has a specific repayment due date, after which any unpaid balance is marked overdue.",
-                "Daraza में, ओपन-एंडेड लोन की कोई तय अंतिम तिथि नहीं होती और चुकता होने तक ब्याज जुड़ता रहता है। फिक्स्ड (निश्चित अवधि) लोन की एक तय अंतिम तिथि होती है, जिसके बाद बकाया राशि अवधि-पार मानी जाती है।",
+                "Daraza में, अनिश्चित अवधि वाले कर्ज़ की कोई तय अंतिम तिथि नहीं होती और चुकता होने तक ब्याज जुड़ता रहता है। नियत अवधि वाले कर्ज़ की एक तय अंतिम तिथि होती है, जिसके बाद बकाया राशि अतिदेय मानी जाती है।",
             )
         }
         if (ContextManager.isAskingSimpleOrCompound(userText)) {

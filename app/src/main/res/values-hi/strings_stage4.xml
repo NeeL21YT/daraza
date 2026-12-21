@@ -176,11 +176,11 @@
     <string name="asst_open_settings">सेटिंग्स खोलें</string>
     <string name="asst_err_not_configured">सहायक को आपकी Gemini कुंजी चाहिए। इसे सेटिंग्स में जोड़ें और फिर संदेश भेजें।</string>
     <string name="asst_err_key_now_ready">आपकी Gemini कुंजी तैयार है। संदेश भेजने के लिए फिर प्रयास करें दबाएँ।</string>
-    <string name="asst_manual_still_works">आप होम और खाता टैब से खुद भी लोन और भुगतान जोड़ सकते हैं।</string>
+    <string name="asst_manual_still_works">आप होम और खाता टैब से खुद भी कर्ज़ और भुगतान जोड़ सकते हैं।</string>
     <string name="asst_retry">फिर प्रयास करें</string>
     <string name="asst_listen">सुनें</string>
     <string name="asst_stop_listening">रोकें</string>
-    <string name="asst_open_loan">लोन खोलें</string>
+    <string name="asst_open_loan">कर्ज़ खोलें</string>
     <string name="asst_open_borrower">उधारकर्ता खोलें</string>
     <string name="asst_you_chose">आपने चुना: %1$s</string>
     <string name="asst_figures_title">आपके खाते से आँकड़े</string>
@@ -268,10 +268,10 @@
     <string name="asst_edit_rate_period">ब्याज दर की अवधि</string>
     <string name="asst_edit_simple">साधारण</string>
     <string name="asst_edit_compound">चक्रवृद्धि</string>
-    <string name="asst_edit_lending_date">लोन देने की तारीख</string>
+    <string name="asst_edit_lending_date">कर्ज़ देने की तारीख</string>
     <string name="asst_edit_effective_date">लागू होने की तारीख (वैकल्पिक)</string>
-    <string name="asst_edit_due_after_lend">अंतिम तिथि लोन देने की तारीख के बाद की होनी चाहिए।</string>
-    <string name="asst_edit_terms_locked">इस लोन पर पहले से भुगतान दर्ज हैं, इसलिए राशि और अंतिम तिथि नहीं बदली जा सकतीं; केवल आगे की ब्याज दर बदल सकते हैं।</string>
+    <string name="asst_edit_due_after_lend">अंतिम तिथि कर्ज़ देने की तारीख के बाद की होनी चाहिए।</string>
+    <string name="asst_edit_terms_locked">इस कर्ज़ पर पहले से भुगतान दर्ज हैं, इसलिए राशि और अंतिम तिथि नहीं बदली जा सकतीं; केवल आगे की ब्याज दर बदल सकते हैं।</string>
     <string name="asst_edit_payment_date">भुगतान की तारीख</string>
     <string name="asst_edit_after_payment_interest">भुगतान के बाद ब्याज</string>
     <string name="asst_edit_basis_remaining">शेष पर</string>
@@ -296,7 +296,7 @@
     <string name="asst_delete">हटाएँ</string>
     <string name="asst_delete_all">सभी बातचीत हटाएँ</string>
     <string name="asst_delete_title">यह बातचीत हटाएँ?</string>
-    <string name="asst_delete_body">चैट इस फ़ोन से हट जाएगी। इसके ज़रिए सेव किए गए लोन और भुगतान आपके खाते में बने रहेंगे।</string>
+    <string name="asst_delete_body">चैट इस फ़ोन से हट जाएगी। इसके ज़रिए सेव किए गए कर्ज़ और भुगतान आपके खाते में बने रहेंगे।</string>
     <string name="asst_delete_all_title">सभी बातचीत हटाएँ?</string>
     <string name="asst_delete_all_body">सभी सहेजी गई चैट हट जाएँगी। आपका खाता सुरक्षित रहेगा।</string>
     <string name="asst_delete_confirm">हटाएँ</string>

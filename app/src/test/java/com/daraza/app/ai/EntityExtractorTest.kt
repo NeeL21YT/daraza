@@ -31,6 +31,9 @@ class EntityExtractorTest {
 
     @Test fun `extracts interest rates periods calculation types and loan terms`() {
         assertEquals("1" to null, EntityExtractor.extractRateFromText("ek percent byaaj per"))
+        assertEquals("4" to null, EntityExtractor.extractRateFromText("चार परसेंट ब्याज के"))
+        assertEquals("4" to InterestRatePeriod.MONTHLY, EntityExtractor.extractRateFromText("चार परसेंट मासिक ब्याज पर"))
+        assertEquals("5" to InterestRatePeriod.YEARLY, EntityExtractor.extractRateFromText("5 फ़ीसदी सालाना"))
         assertEquals("5" to InterestRatePeriod.MONTHLY, EntityExtractor.extractRateFromText("5% per month"))
         assertEquals("12" to InterestRatePeriod.YEARLY, EntityExtractor.extractRateFromText("12% saalana"))
         assertEquals("2" to InterestRatePeriod.DAILY, EntityExtractor.extractRateFromText("2% roz ka"))
@@ -78,6 +81,20 @@ class EntityExtractorTest {
         assertEquals("Amit", EntityExtractor.extractSubjectNameFromStatement("Amit ne 1000 wapas kiye"))
     }
 
+    @Test fun `extracts granted loan terms rate for month compound interest and return date`() {
+        val phrase = "I granted loan to Riya at rupees 5000 at 3% interest for month it's a compound interest and she will return it to me at 17th June 2027"
+        val res = EntityExtractor.extractAll(phrase, today = dec21)
+        assertEquals("Riya", res.borrowerSurfaceName)
+        assertEquals(500_000L, res.amountPaise)
+        assertEquals("3", res.rate)
+        assertEquals(InterestRatePeriod.MONTHLY, res.ratePeriod)
+        assertEquals(InterestCalculationType.COMPOUND, res.interestType)
+        assertNull(EntityExtractor.parseExplicitCompoundingInStatement(phrase))
+        assertEquals(CompoundingFrequency.QUARTERLY, EntityExtractor.parseExplicitCompoundingInStatement("$phrase compounded quarterly"))
+        assertEquals(LoanType.FIXED_TERM, res.loanType)
+        assertEquals(LocalDate.of(2027, 6, 17), res.dueDate)
+    }
+
     @Test fun `extractAll builds a unified typed snapshot for due dates and return dates`() {
         val loanRes = EntityExtractor.extractAll(
             "Munch took 2000 rupees from me at 5% per month and he will return it on the next month first day",
@@ -90,6 +107,15 @@ class EntityExtractorTest {
         assertEquals(LoanType.FIXED_TERM, loanRes.loanType)
         assertEquals(LocalDate.of(2027, 1, 1), loanRes.dueDate)
         assertTrue(loanRes.hasDateOrDurationCue)
+    }
+
+    @Test fun `extracts pure Hindi loan type terms`() {
+        val openRes = EntityExtractor.extractAll("रिया को ५००० दिए २% प्रति माह पर अनिश्चित अवधि", today = dec21)
+        assertEquals(LoanType.OPEN_ENDED, openRes.loanType)
+
+        val fixedRes = EntityExtractor.extractAll("रिया को ५००० दिए २% प्रति माह पर नियत अवधि १० मार्च २०२७", today = dec21)
+        assertEquals(LoanType.FIXED_TERM, fixedRes.loanType)
+        assertEquals(LocalDate.of(2027, 3, 10), fixedRes.dueDate)
     }
 }
 

@@ -59,14 +59,18 @@ class AssistantEngine(
     suspend fun handle(
         history: List<AiChatMessage>,
         pendingProposal: ProposedAction? = null,
+        forceHindi: Boolean? = null,
     ): EngineResult {
-        val reply = settings.current().voice.replyLanguage.let { AiLanguages.byCode(it) ?: AiLanguages.default }
-        val system = IntentSchema.systemPrompt(today(), reply.englishName)
+        val currentSettings = settings.current()
+        val reply = currentSettings.voice.replyLanguage.let { AiLanguages.byCode(it) ?: AiLanguages.default }
+        val userTurns = history.takeLast(MAX_CONTEXT_TURNS).filter { it.role == ChatRole.USER }
+        val latestHint = userTurns.lastOrNull()?.text.orEmpty()
+        val effectivePromptLanguage = if (forceHindi == true || reply.code == "hi-IN") "Hindi" else reply.englishName
+        val system = IntentSchema.systemPrompt(today(), effectivePromptLanguage)
         val recent = history.takeLast(MAX_CONTEXT_TURNS)
         val options = ChatOptions(systemInstruction = system, jsonSchema = IntentSchema.schema, maxOutputTokens = 1024)
 
-        val userTurns = recent.filter { it.role == ChatRole.USER }
-        val latest = userTurns.lastOrNull()?.text.orEmpty()
+        val latest = latestHint
         val prior = userTurns.dropLast(1).lastOrNull()?.text.orEmpty()
         val priorConversation = recent.dropLast(1).asReversed().map { it.text }
 
@@ -95,7 +99,7 @@ class AssistantEngine(
             (parsed is Step.Failed && parsed.error == AiError.InvalidResponse)
         if (canFallback) {
             return KeywordIntent.interpret(latest, prior, priorConversation)
-                ?.let { resolve(it, latest, prior, priorConversation, pendingProposal, preExtracted = preExtracted) }
+                ?.let { resolve(it, latest, prior, priorConversation, pendingProposal, preExtracted = preExtracted, forceHindi = forceHindi) }
                 ?: EngineResult.Failed(AiError.InvalidResponse)
         }
         return when (parsed) {
@@ -143,7 +147,7 @@ class AssistantEngine(
                             ?.let { f -> interpretation = interpretation.copy(entities = interpretation.entities.copy(focus = f)) }
                     }
                 }
-                resolve(interpretation, latest, prior, priorConversation, pendingProposal, preExtracted = preExtracted)
+                resolve(interpretation, latest, prior, priorConversation, pendingProposal, preExtracted = preExtracted, forceHindi = forceHindi)
             }
         }
     }
@@ -157,26 +161,28 @@ class AssistantEngine(
         pendingProposal: ProposedAction? = null,
         fromChoice: Boolean = false,
         preExtracted: PreExtractedSignals? = null,
+        forceHindi: Boolean? = null,
     ): EngineResult =
-        when (val u = validator.validate(interpretation, question, priorQuestion, priorConversation, pendingProposal, fromChoice, preExtracted)) {
+        when (val u = validator.validate(interpretation, question, priorQuestion, priorConversation, pendingProposal, fromChoice, preExtracted, forceHindi)) {
         is Understanding.Propose -> EngineResult.Proposal(u.action)
         is Understanding.Clarify -> EngineResult.Clarification(u.question, u.choices)
         is Understanding.Reply -> EngineResult.Reply(u.text)
         is Understanding.Reject -> EngineResult.Rejected(u.text)
-        is Understanding.Query -> answer(queries.answer(u.query), question)
+        is Understanding.Query -> answer(queries.answer(u.query, forceHindi), question, forceHindi)
     }
 
-    private suspend fun answer(a: com.daraza.app.ai.query.QueryAnswer, question: String): EngineResult {
+    private suspend fun answer(a: com.daraza.app.ai.query.QueryAnswer, question: String, forceHindi: Boolean? = null): EngineResult {
         val current = settings.current()
         // Local models stay faster and avoid mislabeling ledger figures when we present Daraza's verified summary directly.
         if (current.chatProvider == ChatProvider.LOCAL) {
             return EngineResult.Answer(a.summary, a.lines, a.loanId, reworded = false)
         }
         val reply = current.voice.replyLanguage.let { AiLanguages.byCode(it) ?: AiLanguages.default }
+        val languageName = if (forceHindi == true || reply.code == "hi-IN") "Hindi" else reply.englishName
         val prompt = "User's question: ${question.take(500)}\n\nFACTS (calculated by Daraza):\n${a.facts}"
         val result = (selectedProvider() ?: return EngineResult.Failed(AiError.NotConfigured)).sendMessage(
             listOf(AiChatMessage(ChatRole.USER, prompt)),
-            ChatOptions(systemInstruction = IntentSchema.explainPrompt(reply.englishName), maxOutputTokens = 1024),
+            ChatOptions(systemInstruction = IntentSchema.explainPrompt(languageName), maxOutputTokens = 1024),
         )
         val worded = (result as? AiResult.Success)?.value?.text?.trim()
         // The wording is accepted only if it adds no amount of its own; otherwise Daraza's own sentence is shown.

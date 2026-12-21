@@ -670,21 +670,21 @@ class AssistantFlowTest : ViewModelTestBase() {
 
         val choiceState = vm.await { it.messages.any { m -> m.kind == MessageKind.CHOICES } }
         val choiceMsg = choiceState.messages.single { m -> m.kind == MessageKind.CHOICES }
-        assertEquals(listOf("Edit existing loan", "Create a new loan"), choiceMsg.choices)
+        assertEquals(listOf("मौजूदा कर्ज़ बदलें", "नया कर्ज़ बनाएँ"), choiceMsg.choices)
         assertEquals(1, count("loans"))
 
-        // User chooses "Edit existing loan" -> proposes EditLoanAction
+        // User chooses "मौजूदा कर्ज़ बदलें" -> proposes EditLoanAction in Hindi
         vm.onChoice(choiceMsg.id, 0)
         val propState = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }
         val propMsg = propState.messages.single { m -> m.kind == MessageKind.PROPOSAL }
-        assertEquals("Edit this loan?", propMsg.action!!.card.title)
+        assertEquals("यह कर्ज़ बदलें?", propMsg.action!!.card.title)
         assertEquals(1, count("loans"))
 
         // Edit the proposal rate from 5% to 6% before confirming
         vm.onEdit(propMsg.id) { it.copy(rate = "6") }
         val editedState = vm.await { it.messages.count { m -> m.kind == MessageKind.PROPOSAL } == 2 }
         val editedProp = editedState.messages.filter { m -> m.kind == MessageKind.PROPOSAL }.last()
-        assertEquals("4% per month → 6% per month", editedProp.action!!.card.rows.first { it.label == "Interest" }.value)
+        assertEquals("4% प्रति माह → 6% प्रति माह", editedProp.action!!.card.rows.first { it.label == "ब्याज" }.value)
 
         // Confirming updates the existing loan's rate without creating a second loan
         vm.onConfirm(editedProp.id)
@@ -692,7 +692,7 @@ class AssistantFlowTest : ViewModelTestBase() {
         assertEquals(1, count("loans"))
         val resultMsg = doneState.messages.single { m -> m.kind == MessageKind.RESULT }
         assertEquals(existing.id, resultMsg.loanId)
-        assertTrue(resultMsg.text.contains("Loan updated"))
+        assertTrue(resultMsg.text.contains("कर्ज़ अपडेट हुआ"))
         val configs = run { repos.loans.getInterestConfigurations(existing.id).getOrThrow() }
         assertEquals("6", configs.maxBy { it.effectiveDate }.rate.stripTrailingZeros().toPlainString())
     }
@@ -709,7 +709,7 @@ class AssistantFlowTest : ViewModelTestBase() {
         val choiceMsg = vm.await { it.messages.any { m -> m.kind == MessageKind.CHOICES } }.messages.single { m -> m.kind == MessageKind.CHOICES }
         vm.onChoice(choiceMsg.id, 1) // Create a new loan
         val propMsg = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }.messages.single { m -> m.kind == MessageKind.PROPOSAL }
-        assertEquals("Create this loan?", propMsg.action!!.card.title)
+        assertEquals("यह कर्ज़ बनाएँ?", propMsg.action!!.card.title)
 
         vm.onConfirm(propMsg.id)
         vm.await { it.messages.any { m -> m.kind == MessageKind.RESULT } }
@@ -803,6 +803,62 @@ class AssistantFlowTest : ViewModelTestBase() {
         vm.toggleSpeak(msg.id, msg.text)
         val stopped = vm.await { it.speakingMessageId == null && it.phase == Phase.IDLE }
         assertNull(stopped.speechNote)
+    }
+
+    @Test fun devanagariAndSpeakHindiAutoRespondInPureHindiAndReturnToEnglish() {
+        val vm = vm()
+        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"रिया","principal":2000,"interest_rate":4,"interest_period":"MONTHLY","loan_type":"FIXED_TERM","maturity_date":"2028-03-10"}}""")
+        vm.onPromptSelected("मैंने रिया को ₹2000 दिए चार परसेंट प्रति माह ब्याज पर नियत अवधि 10 मार्च 2028 तक")
+        val prop = vm.await { it.messages.any { m -> m.kind == MessageKind.PROPOSAL } }.messages.single { it.kind == MessageKind.PROPOSAL }
+        assertEquals("यह कर्ज़ बनाएँ?", prop.action!!.card.title)
+        assertTrue(prop.action.card.rows.any { it.label == "कर्ज़ का प्रकार" && it.value == "नियत अवधि" })
+        vm.onConfirm(prop.id)
+        val res = vm.await { it.messages.any { m -> m.kind == MessageKind.RESULT } }.messages.single { it.kind == MessageKind.RESULT }
+        assertTrue(res.text.contains("कर्ज़ बन गया।"))
+
+        // Switching back to an English query returns English unless Speak: हिन्दी or Reply language Hindi is enabled.
+        t.gemini.reply("""{"intent":"GET_TOTAL_LENT","entities":{}}""")
+        t.gemini.reply("You have lent ₹2,000.00 in total.")
+        vm.onPromptSelected("How much have I lent in total?")
+        val enAns = vm.await { it.messages.any { m -> m.kind == MessageKind.ANSWER } }.messages.last { it.kind == MessageKind.ANSWER }
+        assertTrue(enAns.lines.any { it.label == "Open loans" })
+
+        // Toggling Speak: हिन्दी switches subsequent English/Latin turns to pure Hindi.
+        vm.selectSpeechScript("hi-IN")
+        val hiToggleState = vm.await { it.respondInHindi }
+        assertTrue(hiToggleState.respondInHindi)
+        t.gemini.reply("""{"intent":"GET_TOTAL_LENT","entities":{}}""")
+        t.gemini.reply("आपने कुल ₹2,000.00 उधार दिए हैं।")
+        vm.onPromptSelected("How much have I lent in total?")
+        val hiAns = vm.await { it.messages.count { m -> m.kind == MessageKind.ANSWER } == 2 }.messages.last { it.kind == MessageKind.ANSWER }
+        assertTrue(hiAns.lines.any { it.label == "सक्रिय कर्ज़" })
+
+        // Swapping Speak: EN respects EN mode even when sending Devanagari text (e.g. via Copy previous).
+        vm.selectSpeechScript("en-IN")
+        val enToggleState = vm.await { !it.respondInHindi && it.explicitSpeechScriptTag == "en-IN" }
+        assertEquals("en-IN", enToggleState.explicitSpeechScriptTag)
+        t.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"रिया","principal":3000,"interest_rate":3,"interest_period":"MONTHLY","loan_type":"FIXED_TERM","maturity_date":"2028-06-10"}}""")
+        vm.onPromptSelected("मैं रिया को ₹3000 उधार दिए 3% ब्याज पर हर महीने और वह मुझे लौटा देगी 10 जून 2028 को")
+        val enProp = vm.await { it.messages.count { m -> m.kind == MessageKind.PROPOSAL } == 2 }.messages.last { it.kind == MessageKind.PROPOSAL }
+        assertEquals("Create this loan?", enProp.action!!.card.title)
+        assertEquals(false, enProp.hindi)
+        assertTrue(enProp.action.card.rows.any { it.label == "Loan type" && it.value == "Fixed-term" })
+        vm.onConfirm(enProp.id)
+        val enRes = vm.await { it.messages.count { m -> m.kind == MessageKind.RESULT } == 2 }.messages.last { it.kind == MessageKind.RESULT }
+        assertTrue(enRes.text.contains("Loan created."))
+        assertEquals(false, enRes.hindi)
+    }
+
+    @Test fun replyLanguageHindiRespondsInPureHindiEvenWithEnglishUi() {
+        run { t.services.settings.setVoice { it.copy(replyLanguage = "hi-IN") } }
+        val vm = vm()
+        val s = vm.await { it.respondInHindi }
+        assertTrue(s.respondInHindi)
+        t.gemini.reply("""{"intent":"GET_TOTAL_LENT","entities":{}}""")
+        t.gemini.reply("आपने अभी तक कोई कर्ज़ दर्ज नहीं किया है।")
+        vm.onPromptSelected("How many active loans do I have?")
+        val ans = vm.await { it.messages.any { m -> m.kind == MessageKind.ANSWER } }.messages.last { it.kind == MessageKind.ANSWER }
+        assertTrue(ans.lines.any { it.label == "सक्रिय कर्ज़" })
     }
 
     private fun kotlinx.coroutines.CoroutineScope.launch2(block: suspend () -> Unit) = this.launch { block() }

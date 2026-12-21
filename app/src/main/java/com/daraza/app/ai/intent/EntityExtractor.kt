@@ -175,15 +175,37 @@ object EntityExtractor {
         val pToken = (m.groupValues[2].ifBlank { m.groupValues[3] }).lowercase()
         val period = when {
             pToken.isBlank() -> null
-            pToken.contains("day") || pToken.contains("roz") || pToken.contains("din") || pToken.contains("दिन") -> InterestRatePeriod.DAILY
-            pToken.contains("week") || pToken.contains("haft") || pToken.contains("सप्ताह") -> InterestRatePeriod.WEEKLY
-            pToken.contains("month") || pToken.contains("mahin") || pToken.contains("माह") -> InterestRatePeriod.MONTHLY
-            pToken.contains("quarter") -> InterestRatePeriod.QUARTERLY
-            pToken.contains("half") -> InterestRatePeriod.HALF_YEARLY
-            pToken.contains("year") || pToken.contains("annu") || pToken.startsWith("p") || pToken.contains("saal") || pToken.contains("वर्ष") -> InterestRatePeriod.YEARLY
+            pToken.contains("day") || pToken.contains("roz") || pToken.contains("din") ||
+                pToken.contains("दिन") || pToken.contains("दैनिक") || pToken.contains("रोज") -> InterestRatePeriod.DAILY
+            pToken.contains("week") || pToken.contains("haft") ||
+                pToken.contains("सप्ताह") || pToken.contains("साप्ताहिक") || pToken.contains("हफ्त") -> InterestRatePeriod.WEEKLY
+            pToken.contains("month") || pToken.contains("mahin") ||
+                pToken.contains("माह") || pToken.contains("महीन") || pToken.contains("मासिक") -> InterestRatePeriod.MONTHLY
+            pToken.contains("quarter") || pToken.contains("तिमाही") -> InterestRatePeriod.QUARTERLY
+            pToken.contains("half") || pToken.contains("छमाही") -> InterestRatePeriod.HALF_YEARLY
+            pToken.contains("year") || pToken.contains("annu") || pToken.startsWith("p") ||
+                pToken.contains("saal") || pToken.contains("वर्ष") || pToken.contains("वार्षिक") ||
+                pToken.contains("साल") -> InterestRatePeriod.YEARLY
             else -> null
         }
         return rate to period
+    }
+
+    /**
+     * True when [rawText] mentions a decimal or spoken number matching [rateStr] (e.g. `4` / `चार` / `four`),
+     * preventing small models from injecting hallucinated prompt example rates like `18`.
+     */
+    fun textMentionsRateValue(rawText: String, rateStr: String): Boolean {
+        val target = rateStr.trim().toBigDecimalOrNull() ?: return false
+        val norm = normalizeDigits(rawText)
+        if (NUMBER_TOKEN.findAll(norm).any { m ->
+                m.groupValues[1].replace(",", "").toBigDecimalOrNull()?.compareTo(target) == 0
+            }
+        ) return true
+        return RATE_WORD_IN_TEXT.findAll(norm).any { m ->
+            val mapped = RATE_WORD_NUMBER_MAP[m.value.lowercase()] ?: RATE_WORD_NUMBER_MAP[m.value]
+            mapped?.toBigDecimalOrNull()?.compareTo(target) == 0
+        }
     }
 
     fun parseRatePeriodOnlyFromText(text: String): InterestRatePeriod? {
@@ -222,11 +244,18 @@ object EntityExtractor {
         }
     }
 
+    /** Parses compounding frequency while ignoring frequency words that belong inside the quoted rate phrase (e.g. "3% monthly"). */
+    fun parseExplicitCompoundingInStatement(text: String): CompoundingFrequency? {
+        if (text.isBlank()) return null
+        val withoutRate = normalizeDigits(text).replace(RATE_EXTRACT_REGEX, " ")
+        return parseCompoundingFromText(withoutRate)
+    }
+
     fun containsOpenEndedCue(text: String): Boolean =
         text.isNotBlank() && (OPEN_ENDED_TEXT_CUE.containsMatchIn(text) || OPEN_ENDED_HINDI.any { text.contains(it) })
 
     fun containsFixedTermCue(text: String): Boolean =
-        text.isNotBlank() && (FIXED_TERM_TEXT_CUE.containsMatchIn(text) || FIXED_TERM_HINDI.any { text.contains(it) })
+        text.isNotBlank() && (FIXED_TERM_TEXT_CUE.containsMatchIn(text) || FIXED_TERM_HINDI_CUE.containsMatchIn(text))
 
     fun parseLoanTypeFromText(text: String): LoanType? {
         if (text.isBlank()) return null
@@ -638,7 +667,7 @@ object EntityExtractor {
     private val SPEAKER_WORDS = setOf("maine", "mene", "main", "mai", "humne", "hamne", "hum", "i", "मैंने", "मैने", "मैं", "हमने")
 
     private val BORROWER_FROM_LOAN_TEXT = Regex(
-        """\b(?:lent|lend|gave)\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:\d|₹|rs|rupees|on|at|for)\b|\b(?:lent|lend|gave)\s+(?:[\d,.]+(?:\s*(?:₹|rs\.?|rupees?))?|money|₹\s*[\d,.]+|a\s+loan(?:\s+of\s+[\d,.]+)?)\s+to\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\b|(?:^|[.!?]\s+|,\s*|\band\s+)(?:(?:today|yesterday|aaj|kal)\s+)?([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:took|borrowed)\s+(?:a\s+loan\b|\d|₹|rs|rupees|one|two|three|four|five|ten|twenty|fifty|some|money)|(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ne|ने)\s+(?:mujh\s*se|mere\s*se|ham\s*se|hum\s*se|मुझ\s*से|मेरे\s*से|हम\s*से)|\b(?:for|is|when\s+is)\s+([A-Za-z\u0900-\u097F]{2,30})'?s\b|(?:(?:aaj|kal|maine|mene|main|mai|humne|hamne|hum|आज|कल|मैंने|मैने|मैं|हमने)\s+)?(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ko|को)(?!\p{L})""",
+        """\b(?:lent|lend|gave|grant|granted|issue|issued|extend|extended|sanction|sanctioned|disburse|disbursed)\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:\d|₹|rs|rupees|on|at|for|(?:a\s+)?loan)\b|\b(?:lent|lend|gave|grant|granted|issue|issued|extend|extended|sanction|sanctioned|disburse|disbursed)\s+(?:[\d,.]+(?:\s*(?:₹|rs\.?|rupees?))?|money|₹\s*[\d,.]+|(?:a\s+)?loan(?:\s+of\s+[\d,.]+)?)\s+to\s+([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\b|(?:^|[.!?]\s+|,\s*|\band\s+)(?:(?:today|yesterday|aaj|kal)\s+)?([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:took|borrowed)\s+(?:a\s+loan\b|\d|₹|rs|rupees|one|two|three|four|five|ten|twenty|fifty|some|money)|(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ne|ने)\s+(?:mujh\s*se|mere\s*se|ham\s*se|hum\s*se|मुझ\s*से|मेरे\s*से|हम\s*से)|\b(?:for|is|when\s+is)\s+([A-Za-z\u0900-\u097F]{2,30})'?s\b|(?:(?:aaj|kal|maine|mene|main|mai|humne|hamne|hum|आज|कल|मैंने|मैने|मैं|हमने)\s+)?(?<!\p{L})([A-Za-z\u0900-\u097F]{2,30}(?:\s+[A-Za-z\u0900-\u097F]{2,30})?)\s+(?:ko|को)(?!\p{L})""",
         RegexOption.IGNORE_CASE,
     )
     private val SUBJECT_NAME_IN_STATEMENT = Regex(
@@ -847,13 +876,13 @@ object EntityExtractor {
     )
     private val VAGUE_MONTH_NO_DAY_HINDI = listOf("इस महीने", "इसी महीने", "पिछले महीने", "इस माह", "पिछले माह")
     private val DUE_CLAUSE_CUE = Regex(
-        """(?:\b(?:till|until|due(?:\s+on)?|before|for|repay(?:ment)?(?:\s+in|\s+on|\s+by)?|return(?:\s+it(?:\s+to\s+me)?)?(?:\s+(?:on|by|in|after|before))?|pay(?:able)?(?:\s+it)?(?:\s+(?:on|by|in|before))?|lauta(?:ye(?:gi|ga)?|na|ne|de(?:gi|ga)?)?|wapas\s+(?:kare(?:gi|ga)?|kar\s+de(?:gi|ga)?|de(?:gi|ga)?)?|vapas\s+(?:kare(?:gi|ga)?|de(?:gi|ga)?)?|chuka(?:ye(?:gi|ga)?|de(?:gi|ga)?)?)\b|लौटा(?:\s*(?:देगा|देगी|देंगे|एगा|एगी|ए|ना|ने))?|वापस\s*(?:करेगा|करेगी|देगा|देगी|कर\s*(?:देगा|देगी))?|चुका\s*(?:देगा|देगी|एगा|एगी)?)\s+(.+)$""",
+        """(?:\b(?:till|until|due(?:\s+on|\s+at)?|before|for|repay(?:ment)?(?:\s+in|\s+on|\s+at|\s+by)?|return(?:\s+it(?:\s+to\s+me)?)?(?:\s+(?:on|at|by|in|after|before))?|pay(?:able)?(?:\s+it)?(?:\s+(?:on|at|by|in|before))?|lauta(?:ye(?:gi|ga)?|na|ne|de(?:gi|ga)?)?|wapas\s+(?:kare(?:gi|ga)?|kar\s+de(?:gi|ga)?|de(?:gi|ga)?)?|vapas\s+(?:kare(?:gi|ga)?|de(?:gi|ga)?)?|chuka(?:ye(?:gi|ga)?|de(?:gi|ga)?)?)\b|लौटा(?:\s*(?:देगा|देगी|देंगे|एगा|एगी|ए|ना|ने))?|वापस\s*(?:करेगा|करेगी|देगा|देगी|कर\s*(?:देगा|देगी))?|चुका\s*(?:देगा|देगी|एगा|एगी)?)\s+(.+)$""",
         RegexOption.IGNORE_CASE,
     )
 
     // ---- Amount & currency patterns
 
-    private val CURRENCY_AMOUNT_PREFIX = Regex("""(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
+    private val CURRENCY_AMOUNT_PREFIX = Regex("""(?:₹|\b(?:rs\.?|inr|rupees?|rupaye)\b)\s*([\d,]+(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
     private val CURRENCY_AMOUNT_SUFFIX = Regex("""([\d,]+(?:\.\d{1,2})?)\s*(?:₹|\b(?:rs\.?|inr|rupees?|rupaye)\b|(?:रुपये|रुपए|रुपया)(?![\p{L}\p{M}]))""", RegexOption.IGNORE_CASE)
     private val LAKH_UNIT_AMOUNT = Regex("""([\d,]+(?:\.\d{1,2})?)\s*(?:(?:lakh|lac)\b|लाख(?![\p{L}\p{M}]))""", RegexOption.IGNORE_CASE)
     private val THOUSAND_UNIT_AMOUNT = Regex("""([\d,]+(?:\.\d{1,2})?)\s*(?:(?:k|hazaar|hajar|thousand)\b|(?:हज़ार|हजार)(?![\p{L}\p{M}]))""", RegexOption.IGNORE_CASE)
@@ -888,27 +917,41 @@ object EntityExtractor {
     // ---- Rate, loan-type & basis patterns
 
     private val RATE_WORD_NUMBER_MAP = mapOf(
+        "zero" to "0", "shunya" to "0", "शून्य" to "0", "जीरो" to "0", "ज़िरो" to "0",
         "aadha" to "0.5", "adha" to "0.5", "half" to "0.5", "आधा" to "0.5",
         "ek" to "1", "aik" to "1", "one" to "1", "एक" to "1",
-        "dedh" to "1.5", "डेढ़" to "1.5",
+        "sava" to "1.25", "सवा" to "1.25",
+        "dedh" to "1.5", "डेढ़" to "1.5", "डेढ़" to "1.5",
         "do" to "2", "two" to "2", "दो" to "2",
         "dhai" to "2.5", "ढाई" to "2.5",
         "teen" to "3", "three" to "3", "तीन" to "3",
         "char" to "4", "chaar" to "4", "four" to "4", "चार" to "4",
         "paanch" to "5", "panch" to "5", "five" to "5", "पांच" to "5", "पाँच" to "5",
-        "che" to "6", "chhe" to "6", "six" to "6", "छह" to "6",
-        "saat" to "7", "seven" to "7", "सात" to "7",
-        "aath" to "8", "eight" to "8", "आठ" to "8",
+        "che" to "6", "chhe" to "6", "chhah" to "6", "six" to "6", "छह" to "6", "छः" to "6",
+        "saat" to "7", "sat" to "7", "seven" to "7", "सात" to "7",
+        "aath" to "8", "ath" to "8", "eight" to "8", "आठ" to "8",
         "nau" to "9", "nine" to "9", "नौ" to "9",
-        "das" to "10", "ten" to "10", "दस" to "10",
-        "gyarah" to "11", "eleven" to "11",
-        "barah" to "12", "twelve" to "12",
-        "pandrah" to "15", "fifteen" to "15",
-        "bees" to "20", "twenty" to "20",
+        "das" to "10", "dus" to "10", "ten" to "10", "दस" to "10",
+        "gyarah" to "11", "gyara" to "11", "eleven" to "11", "ग्यारह" to "11",
+        "barah" to "12", "bara" to "12", "twelve" to "12", "बारह" to "12",
+        "terah" to "13", "thirteen" to "13", "तेरह" to "13",
+        "chaudah" to "14", "fourteen" to "14", "चौदह" to "14",
+        "pandrah" to "15", "fifteen" to "15", "पंद्रह" to "15",
+        "solah" to "16", "sixteen" to "16", "सोलह" to "16",
+        "satrah" to "17", "seventeen" to "17", "सत्रह" to "17",
+        "atharah" to "18", "eighteen" to "18", "अठारह" to "18",
+        "unnis" to "19", "unnees" to "19", "nineteen" to "19", "उन्नीस" to "19",
+        "bees" to "20", "bis" to "20", "twenty" to "20", "बीस" to "20",
+        "pachis" to "25", "pachees" to "25", "twenty five" to "25", "पच्चीस" to "25",
+        "tees" to "30", "thirty" to "30", "तीस" to "30",
+        "chalis" to "40", "forty" to "40", "चालीस" to "40",
+        "pachas" to "50", "fifty" to "50", "पचास" to "50",
     )
     private val RATE_WORD_ALT = RATE_WORD_NUMBER_MAP.keys.sortedByDescending { it.length }.joinToString("|")
+    private val RATE_WORD_IN_TEXT = Regex("""(?<![\p{L}\p{M}])(?:$RATE_WORD_ALT)(?![\p{L}\p{M}])""", RegexOption.IGNORE_CASE)
+    private const val PERCENT_UNIT_ALT = """%|percent(?:age)?|pratishat|pratisat|parsent|persent|fisdi|feesdi|saikda|taka|प्रतिशत|परसेंटेज|परसेंट|पर्सेंट|परसेन्ट|पर्सेन्ट|फ़ीसदी|फीसदी|सैकड़ा|सैकड़ा|टके|टका"""
     private val RATE_EXTRACT_REGEX = Regex(
-        """(\d+(?:\.\d+)?|(?<!\p{L})(?:$RATE_WORD_ALT)(?!\p{L}))\s*(?:%|percent|प्रतिशत)\s*(?:(?:interest|byaaj|byaj|vyaj|ब्याज)\s*)?(?:(?:per|par|a|every)\s*(?:(?:aur|har)\s+)?(day|week|month|quarter|half[- ]?year|year|annum|mahine(?:\s+(?:ka|ki|par|per|ke\s+hisaab\s+se))?|mahina(?:\s+(?:ka|ki|par|per))?|saal(?:\s+(?:ka|ki|par|per))?|haft[ae](?:\s+(?:ka|ki|par|per))?|din(?:\s+(?:ka|ki|par|per))?)|(p\.?\s*a\.?|daily|weekly|monthly|quarterly|half[- ]?yearly|yearly|annual|mahine(?:\s+(?:ka|ki|par|per|ke\s+hisaab\s+se))?|mahina(?:\s+(?:ka|ki|par|per))?|saal(?:\s+(?:ka|ki|par|per))?|saalana|rozana|roz\s+(?:ka|ki)|din\s+(?:ka|ki)|hafte(?:\s+(?:ka|ki|par|per))?|प्रति माह|प्रति वर्ष|प्रति सप्ताह|प्रति दिन))?""",
+        """(\d+(?:\.\d+)?|(?<![\p{L}\p{M}])(?:$RATE_WORD_ALT)(?![\p{L}\p{M}]))\s*(?:$PERCENT_UNIT_ALT)(?![\p{L}\p{M}])\s*(?:(?:interest|byaaj|byaj|vyaj|ब्याज)\s*)?(?:(?:per|par|a|every|for(?:\s+(?:a|each|every))?|har|प्रति|हर)\s*(?:(?:aur|har)\s+)?(day|week|month|quarter|half[- ]?year|year|annum|mahine(?:\s+(?:ka|ki|par|per|ke\s+hisaab\s+se))?|mahina(?:\s+(?:ka|ki|par|per))?|saal(?:\s+(?:ka|ki|par|per))?|haft[ae](?:\s+(?:ka|ki|par|per))?|din(?:\s+(?:ka|ki|par|per))?|महीने(?:\s+(?:का|की|पर))?|माह(?:\s+(?:का|की|पर))?|साल(?:\s+(?:का|की|पर))?|वर्ष(?:\s+(?:का|की|पर))?|हफ्ते(?:\s+(?:का|की|पर))?|सप्ताह(?:\s+(?:का|की|पर))?|दिन(?:\s+(?:का|की|पर))?)|(p\.?\s*a\.?|daily|weekly|monthly|quarterly|half[- ]?yearly|yearly|annual|mahine(?:\s+(?:ka|ki|par|per|ke\s+hisaab\s+se))?|mahina(?:\s+(?:ka|ki|par|per))?|saal(?:\s+(?:ka|ki|par|per))?|saalana|rozana|roz\s+(?:ka|ki)|din\s+(?:ka|ki)|hafte(?:\s+(?:ka|ki|par|per))?|प्रति माह|प्रति वर्ष|प्रति सप्ताह|प्रति दिन|मासिक|साप्ताहिक|दैनिक|रोज़ाना|रोजाना|वार्षिक|सालाना|तिमाही|छमाही|महीने\s+(?:का|की|पर)|माह\s+(?:का|की|पर)|साल\s+(?:का|की|पर)|हफ्ते\s+(?:का|की|पर)|दिन\s+(?:का|की|पर)))?""",
         RegexOption.IGNORE_CASE,
     )
     private val COMPOUND_CUE = Regex("""\b(?:compound|compounding)\b|(?<![\p{L}\p{M}])चक्रवृद्धि(?![\p{L}\p{M}])""", RegexOption.IGNORE_CASE)
@@ -917,12 +960,12 @@ object EntityExtractor {
         """\b(open[- ]?ended|open loan|no fixed(?:\s+due)?\s+date|no due date|without due date|anytime)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val OPEN_ENDED_HINDI = listOf("ओपन-एंडेड", "ओपन एंडेड", "कोई तय तिथि नहीं", "कोई अंतिम तिथि नहीं", "बिना अंतिम तिथि")
+    private val OPEN_ENDED_HINDI = listOf("अनिश्चित अवधि", "ओपन-एंडेड", "ओपन एंडेड", "कोई तय तिथि नहीं", "कोई अंतिम तिथि नहीं", "बिना अंतिम तिथि", "बिना तय तिथि")
     private val FIXED_TERM_TEXT_CUE = Regex(
         """\b(fixed[- ]?term|fixed loan|fixed due|make it fixed|it'?s fixed|only fixed)\b|\bfixed\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val FIXED_TERM_HINDI = listOf("निश्चित अवधि", "फिक्स्ड")
+    private val FIXED_TERM_HINDI_CUE = Regex("""(?<![\p{L}\p{M}])(?:नियत\s+अवधि|निश्चित\s+अवधि|फिक्स्ड)(?![\p{L}\p{M}])""")
     private val FULL_BASIS_CUE = Regex("""\b(full|entire|whole|original|pura|poora|puri|poori)\b""", RegexOption.IGNORE_CASE)
     private val FULL_BASIS_HINDI = listOf("पूरा", "पूरी", "कुल राशि", "मूल राशि")
     private val REMAINING_BASIS_CUE = Regex("""\b(remaining(?:\s+balance)?|partial(?:\s+amount)?|rest|reduced|baki|baaki|bacha|bache)\b""", RegexOption.IGNORE_CASE)
@@ -936,8 +979,8 @@ object EntityExtractor {
     private val RATE_DAY_HINDI = listOf("प्रति दिन", "प्रतिदिन", "हर दिन", "रोज़", "रोजाना", "रोज", "दैनिक", "दिन का", "दिन की")
     private val RATE_MONTH_HINDI = listOf("प्रति माह", "हर महीने", "हर माह", "मासिक", "महीने का", "महीने की")
     private val RATE_YEAR_HINDI = listOf("प्रति वर्ष", "हर साल", "सालाना", "वार्षिक", "साल का", "साल की")
-    private val RATE_WORD = Regex("""(\b(rate|percent|percentage|dar)\b|%)""", RegexOption.IGNORE_CASE)
-    private val RATE_WORD_HINDI = listOf("दर", "प्रतिशत")
+    private val RATE_WORD = Regex("""(\b(rate|percent|percentage|dar|pratishat|parsent|persent|fisdi)\b|%)""", RegexOption.IGNORE_CASE)
+    private val RATE_WORD_HINDI = listOf("दर", "प्रतिशत", "परसेंट", "पर्सेंट", "फ़ीसदी", "फीसदी")
     private val EARNING_CUE = Regex("""\b(getting|earn|earning|earned|earnings|income|kamai|kama\w*|milega|milta|milti|mil\s*raha|mil\s*rahi|receive|receiving|make|making)\b""", RegexOption.IGNORE_CASE)
     private val EARNING_HINDI = listOf("कमा", "कमाई", "आमदनी", "मिल रहा", "मिल रही", "मिलेगा", "मिलता")
 }

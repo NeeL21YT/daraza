@@ -1,5 +1,6 @@
 package com.daraza.app.feature.assistant
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.daraza.app.R
+import com.daraza.app.ai.AiStrings
 import com.daraza.app.ai.action.AddBorrowerAction
 import com.daraza.app.ai.action.CreateLoanAction
 import com.daraza.app.ai.action.EditLoanAction
@@ -53,7 +55,13 @@ private val EDITABLE_COMPOUND_FREQUENCIES = listOf(
  * request and produces a fresh proposal to confirm. Anything invalid is explained in the chat and the original stays pending.
  */
 @Composable
-fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities) -> Unit, onDismiss: () -> Unit) {
+fun EditProposalDialog(
+    action: ProposedAction,
+    respondInHindi: Boolean = false,
+    onApply: ((Entities) -> Entities) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val hi = respondInHindi || AiStrings.containsDevanagari(action.card.title)
     val today by LocalAppContainer.current.todayTicker.today.collectAsStateWithLifecycle()
     var name by remember { mutableStateOf((action as? AddBorrowerAction)?.name.orEmpty()) }
     var phone by remember { mutableStateOf((action as? AddBorrowerAction)?.phoneNumber.orEmpty()) }
@@ -168,12 +176,12 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
         loanType == LoanType.OPEN_ENDED ||
         (maturityDate != null && editLendingDate != null && maturityDate!!.isAfter(editLendingDate))
     val createDueError = if (action is CreateLoanAction && loanType == LoanType.FIXED_TERM && !createDueValid) {
-        stringResource(R.string.asst_edit_due_after_lend)
+        editText(hi, R.string.asst_edit_due_after_lend, "अंतिम तिथि कर्ज़ देने की तारीख के बाद की होनी चाहिए।")
     } else {
         null
     }
     val editDueError = if (action is EditLoanAction && action.termsEditable && loanType == LoanType.FIXED_TERM && !editDueValid) {
-        stringResource(R.string.asst_edit_due_after_lend)
+        editText(hi, R.string.asst_edit_due_after_lend, "अंतिम तिथि कर्ज़ देने की तारीख के बाद की होनी चाहिए।")
     } else {
         null
     }
@@ -198,29 +206,29 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.asst_edit_title)) },
+        title = { Text(editText(hi, R.string.asst_edit_title, "विवरण बदलें")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(stringResource(R.string.asst_edit_note), style = MaterialTheme.typography.bodySmall)
+                Text(editText(hi, R.string.asst_edit_note, "इससे केवल यह कार्ड अपडेट होता है। पुष्टि दबाने से पहले कुछ भी सेव नहीं होता।"), style = MaterialTheme.typography.bodySmall)
                 when (action) {
                     is AddBorrowerAction -> {
-                        DarazaTextField(name, { name = it }, stringResource(R.string.asst_edit_name))
-                        DarazaTextField(phone, { phone = it }, stringResource(R.string.asst_edit_phone), keyboardType = KeyboardType.Phone)
+                        DarazaTextField(name, { name = it }, editText(hi, R.string.asst_edit_name, "उधारकर्ता का नाम"))
+                        DarazaTextField(phone, { phone = it }, editText(hi, R.string.asst_edit_phone, "फ़ोन नंबर (वैकल्पिक)"), keyboardType = KeyboardType.Phone)
                     }
                     is CreateLoanAction -> {
-                        DarazaTextField(borrowerName, { borrowerName = it }, stringResource(R.string.asst_edit_borrower))
-                        AmountField(amount, { amount = it }, stringResource(R.string.asst_edit_amount_lent))
+                        DarazaTextField(borrowerName, { borrowerName = it }, editText(hi, R.string.asst_edit_borrower, "उधारकर्ता"))
+                        AmountField(amount, { amount = it }, editText(hi, R.string.asst_edit_amount_lent, "दी गई राशि"))
                         DarazaTextField(
                             rate,
                             { rate = it.filter { c -> c.isDigit() || c == '.' }.take(10) },
-                            stringResource(R.string.asst_edit_rate, stringResource(periodLabel(ratePeriod))),
+                            if (hi) "ब्याज दर (% ${periodLabelHindi(ratePeriod)})" else stringResource(R.string.asst_edit_rate, stringResource(periodLabel(ratePeriod))),
                             keyboardType = KeyboardType.Decimal,
                         )
-                        FieldSectionLabel(stringResource(R.string.asst_edit_rate_period))
+                        FieldSectionLabel(editText(hi, R.string.asst_edit_rate_period, "ब्याज अवधि"))
                         PillSegmentedTabs(
                             options = InterestRatePeriod.entries,
                             selected = ratePeriod,
-                            label = { stringResource(ratePeriodTabLabel(it)) },
+                            label = { ratePeriodTabText(it, hi) },
                             onSelected = { ratePeriod = it },
                             scrollable = true,
                         )
@@ -228,41 +236,39 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                             DarazaTextField(
                                 customDays,
                                 { customDays = it.filter(Char::isDigit).take(4) },
-                                stringResource(R.string.field_custom_days),
-                                error = if (customDaysValid) null else stringResource(R.string.error_custom_days),
-                                supportingText = stringResource(R.string.custom_days_help),
+                                editText(hi, R.string.field_custom_days, "कस्टम अवधि (दिन)"),
+                                error = if (customDaysValid) null else editText(hi, R.string.error_custom_days, "1 से 3650 के बीच दिन लिखें"),
+                                supportingText = editText(hi, R.string.custom_days_help, "हर कितने दिन में यह ब्याज दर लागू होगी"),
                                 keyboardType = KeyboardType.Number,
                             )
                         }
-                        FieldSectionLabel(stringResource(R.string.label_interest_type))
+                        FieldSectionLabel(editText(hi, R.string.label_interest_type, "ब्याज का प्रकार"))
                         PillSegmentedTabs(
                             options = InterestCalculationType.entries,
                             selected = calculationType,
                             label = {
-                                stringResource(
-                                    if (it == InterestCalculationType.SIMPLE) R.string.asst_edit_simple else R.string.asst_edit_compound,
-                                )
+                                if (it == InterestCalculationType.SIMPLE) editText(hi, R.string.asst_edit_simple, "साधारण")
+                                else editText(hi, R.string.asst_edit_compound, "चक्रवृद्धि")
                             },
                             onSelected = { calculationType = it },
                         )
                         if (calculationType == InterestCalculationType.COMPOUND) {
-                            FieldSectionLabel(stringResource(R.string.label_compounding))
+                            FieldSectionLabel(editText(hi, R.string.label_compounding, "चक्रवृद्धि अवधि"))
                             PillSegmentedTabs(
                                 options = EDITABLE_COMPOUND_FREQUENCIES,
                                 selected = compounding,
-                                label = { stringResource(compoundingLabel(it)) },
+                                label = { compoundingText(it, hi) },
                                 onSelected = { compounding = it },
                                 scrollable = true,
                             )
                         }
-                        FieldSectionLabel(stringResource(R.string.label_loan_type))
+                        FieldSectionLabel(editText(hi, R.string.label_loan_type, "कर्ज़ का प्रकार"))
                         PillSegmentedTabs(
                             options = listOf(LoanType.OPEN_ENDED, LoanType.FIXED_TERM),
                             selected = loanType,
                             label = {
-                                stringResource(
-                                    if (it == LoanType.OPEN_ENDED) R.string.filter_open_ended else R.string.filter_fixed_term,
-                                )
+                                if (it == LoanType.OPEN_ENDED) editText(hi, R.string.filter_open_ended, "अनिश्चित अवधि")
+                                else editText(hi, R.string.filter_fixed_term, "नियत अवधि")
                             },
                             onSelected = { selectedType ->
                                 loanType = selectedType
@@ -274,12 +280,12 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                                 }
                             },
                         )
-                        DateField(date, { date = it }, stringResource(R.string.asst_edit_lending_date), maxDate = today)
+                        DateField(date, { date = it }, editText(hi, R.string.asst_edit_lending_date, "कर्ज़ देने की तारीख"), maxDate = today)
                         if (loanType == LoanType.FIXED_TERM) {
                             DateField(
                                 maturityDate,
                                 { maturityDate = it },
-                                stringResource(R.string.label_maturity_date),
+                                editText(hi, R.string.label_maturity_date, "अंतिम (देय) तिथि"),
                                 error = createDueError,
                                 minDate = (date ?: today).plusDays(1),
                             )
@@ -287,15 +293,14 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                     }
                     is EditLoanAction -> {
                         if (action.termsEditable) {
-                            AmountField(amount, { amount = it }, stringResource(R.string.asst_edit_amount_lent))
-                            FieldSectionLabel(stringResource(R.string.label_loan_type))
+                            AmountField(amount, { amount = it }, editText(hi, R.string.asst_edit_amount_lent, "दी गई राशि"))
+                            FieldSectionLabel(editText(hi, R.string.label_loan_type, "कर्ज़ का प्रकार"))
                             PillSegmentedTabs(
                                 options = listOf(LoanType.OPEN_ENDED, LoanType.FIXED_TERM),
                                 selected = loanType,
                                 label = {
-                                    stringResource(
-                                        if (it == LoanType.OPEN_ENDED) R.string.filter_open_ended else R.string.filter_fixed_term,
-                                    )
+                                    if (it == LoanType.OPEN_ENDED) editText(hi, R.string.filter_open_ended, "अनिश्चित अवधि")
+                                    else editText(hi, R.string.filter_fixed_term, "नियत अवधि")
                                 },
                                 onSelected = { selectedType ->
                                     loanType = selectedType
@@ -312,14 +317,18 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                                 DateField(
                                     maturityDate,
                                     { maturityDate = it },
-                                    stringResource(R.string.label_maturity_date),
+                                    editText(hi, R.string.label_maturity_date, "अंतिम (देय) तिथि"),
                                     error = editDueError,
                                     minDate = editLendingDate!!.plusDays(1),
                                 )
                             }
                         } else {
                             Text(
-                                stringResource(R.string.asst_edit_terms_locked),
+                                editText(
+                                    hi,
+                                    R.string.asst_edit_terms_locked,
+                                    "इस कर्ज़ पर पहले से भुगतान दर्ज हैं, इसलिए राशि और अंतिम तिथि नहीं बदली जा सकतीं; केवल आगे की ब्याज दर बदल सकते हैं।",
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -327,14 +336,14 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                         DarazaTextField(
                             rate,
                             { rate = it.filter { c -> c.isDigit() || c == '.' }.take(10) },
-                            stringResource(R.string.asst_edit_rate, stringResource(periodLabel(ratePeriod))),
+                            if (hi) "ब्याज दर (% ${periodLabelHindi(ratePeriod)})" else stringResource(R.string.asst_edit_rate, stringResource(periodLabel(ratePeriod))),
                             keyboardType = KeyboardType.Decimal,
                         )
-                        FieldSectionLabel(stringResource(R.string.asst_edit_rate_period))
+                        FieldSectionLabel(editText(hi, R.string.asst_edit_rate_period, "ब्याज अवधि"))
                         PillSegmentedTabs(
                             options = InterestRatePeriod.entries,
                             selected = ratePeriod,
-                            label = { stringResource(ratePeriodTabLabel(it)) },
+                            label = { ratePeriodTabText(it, hi) },
                             onSelected = { ratePeriod = it },
                             scrollable = true,
                         )
@@ -342,9 +351,9 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                             DarazaTextField(
                                 customDays,
                                 { customDays = it.filter(Char::isDigit).take(4) },
-                                stringResource(R.string.field_custom_days),
-                                error = if (customDaysValid) null else stringResource(R.string.error_custom_days),
-                                supportingText = stringResource(R.string.custom_days_help),
+                                editText(hi, R.string.field_custom_days, "कस्टम अवधि (दिन)"),
+                                error = if (customDaysValid) null else editText(hi, R.string.error_custom_days, "1 से 3650 के बीच दिन लिखें"),
+                                supportingText = editText(hi, R.string.custom_days_help, "हर कितने दिन में यह ब्याज दर लागू होगी"),
                                 keyboardType = KeyboardType.Number,
                             )
                         }
@@ -352,23 +361,22 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                             DateField(
                                 effectiveDate,
                                 { effectiveDate = it },
-                                stringResource(R.string.asst_edit_effective_date),
+                                editText(hi, R.string.asst_edit_effective_date, "ब्याज दर लागू होने की तारीख (वैकल्पिक)"),
                                 minDate = editLendingDate!!.plusDays(1),
                             )
                         }
                     }
                     is RecordRepaymentAction -> {
-                        AmountField(amount, { amount = it }, stringResource(R.string.asst_edit_amount_paid))
-                        DateField(date, { date = it }, stringResource(R.string.asst_edit_payment_date), maxDate = today)
+                        AmountField(amount, { amount = it }, editText(hi, R.string.asst_edit_amount_paid, "प्राप्त राशि"))
+                        DateField(date, { date = it }, editText(hi, R.string.asst_edit_payment_date, "भुगतान की तारीख"), maxDate = today)
                         if (action.principalBasis != null) {
-                            FieldSectionLabel(stringResource(R.string.asst_edit_after_payment_interest))
+                            FieldSectionLabel(editText(hi, R.string.asst_edit_after_payment_interest, "भुगतान के बाद ब्याज"))
                             PillSegmentedTabs(
                                 options = listOf(InterestPrincipalBasis.REMAINING_PRINCIPAL, InterestPrincipalBasis.FULL_PRINCIPAL),
                                 selected = principalBasis,
                                 label = {
-                                    stringResource(
-                                        if (it == InterestPrincipalBasis.REMAINING_PRINCIPAL) R.string.asst_edit_basis_remaining else R.string.asst_edit_basis_full,
-                                    )
+                                    if (it == InterestPrincipalBasis.REMAINING_PRINCIPAL) editText(hi, R.string.asst_edit_basis_remaining, "शेष पर")
+                                    else editText(hi, R.string.asst_edit_basis_full, "पूरी राशि पर")
                                 },
                                 onSelected = { principalBasis = it },
                             )
@@ -414,10 +422,54 @@ fun EditProposalDialog(action: ProposedAction, onApply: ((Entities) -> Entities)
                         )
                     }
                 }
-            }) { Text(stringResource(R.string.asst_edit_review)) }
+            }) { Text(editText(hi, R.string.asst_edit_review, "समीक्षा करें")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(editText(hi, R.string.action_cancel, "रद्द करें")) } },
     )
+}
+
+@Composable
+private fun editText(hi: Boolean, @StringRes resId: Int, hindi: String): String =
+    if (hi) hindi else stringResource(resId)
+
+private fun periodLabelHindi(period: InterestRatePeriod): String = when (period) {
+    InterestRatePeriod.DAILY -> "प्रति दिन"
+    InterestRatePeriod.WEEKLY -> "प्रति सप्ताह"
+    InterestRatePeriod.MONTHLY -> "प्रति माह"
+    InterestRatePeriod.QUARTERLY -> "प्रति तिमाही"
+    InterestRatePeriod.HALF_YEARLY -> "प्रति छमाही"
+    InterestRatePeriod.YEARLY -> "प्रति वर्ष"
+    InterestRatePeriod.CUSTOM -> "प्रति अवधि"
+}
+
+@Composable
+private fun ratePeriodTabText(period: InterestRatePeriod, hi: Boolean): String = if (hi) {
+    when (period) {
+        InterestRatePeriod.DAILY -> "प्रति दिन"
+        InterestRatePeriod.WEEKLY -> "प्रति सप्ताह"
+        InterestRatePeriod.MONTHLY -> "प्रति माह"
+        InterestRatePeriod.QUARTERLY -> "3 माह"
+        InterestRatePeriod.HALF_YEARLY -> "6 माह"
+        InterestRatePeriod.YEARLY -> "प्रति वर्ष"
+        InterestRatePeriod.CUSTOM -> "कस्टम"
+    }
+} else {
+    stringResource(ratePeriodTabLabel(period))
+}
+
+@Composable
+private fun compoundingText(freq: CompoundingFrequency, hi: Boolean): String = if (hi) {
+    when (freq) {
+        CompoundingFrequency.NONE -> "नहीं"
+        CompoundingFrequency.DAILY -> "दैनिक"
+        CompoundingFrequency.WEEKLY -> "साप्ताहिक"
+        CompoundingFrequency.MONTHLY -> "मासिक"
+        CompoundingFrequency.QUARTERLY -> "तिमाही"
+        CompoundingFrequency.HALF_YEARLY -> "छमाही"
+        CompoundingFrequency.YEARLY, CompoundingFrequency.ANNIVERSARY -> "वार्षिक"
+    }
+} else {
+    stringResource(compoundingLabel(freq))
 }
 
 @Composable

@@ -95,7 +95,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.annotation.StringRes
 import com.daraza.app.R
+import com.daraza.app.ai.AiStrings
 import com.daraza.app.ai.action.ActionStatus
 import com.daraza.app.ai.action.ProposedAction
 import com.daraza.app.ai.conversation.ConversationSummary
@@ -181,7 +183,14 @@ fun AssistantRoute(nav: AssistantNav) {
 
     editing?.let { msg ->
         val action = msg.action
-        if (action != null) EditProposalDialog(action, onApply = { change -> vm.onEdit(msg.id, change); editing = null }, onDismiss = { editing = null })
+        if (action != null) {
+            EditProposalDialog(
+                action,
+                respondInHindi = msg.hindi ?: state.respondInHindi,
+                onApply = { change -> vm.onEdit(msg.id, change); editing = null },
+                onDismiss = { editing = null },
+            )
+        }
     }
 
     if (showHistory) HistorySheet(
@@ -501,15 +510,25 @@ private fun CapabilityMiniCard(
 // ---------------------------------------------------------------------------------------------- messages
 
 @Composable
+private fun msgText(hi: Boolean, @StringRes resId: Int, hindi: String): String =
+    if (hi) hindi else stringResource(resId)
+
+@Composable
 private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav, actions: AssistantActions, isLast: Boolean) {
     val time = remember(m.createdAt) { timeText(m.createdAt) }
     val ext = DarazaTheme.colors
+    val msgHi = m.hindi ?: when (state.explicitSpeechScriptTag) {
+        "hi-IN" -> true
+        "en-IN" -> false
+        else -> state.respondInHindi || AiStrings.containsDevanagari(m.text)
+    }
     when (m.kind) {
         MessageKind.USER -> Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
-            Bubble(m.text, user = true, time = time, speakerLabel = stringResource(R.string.assistant_from_you), showCopy = true)
+            Bubble(m.text, user = true, time = time, speakerLabel = msgText(msgHi, R.string.assistant_from_you, "आप"), showCopy = true, hi = msgHi)
             m.heard?.let {
+                val heardHi = msgHi || (state.explicitSpeechScriptTag != "en-IN" && AiStrings.containsDevanagari(it))
                 Text(
-                    stringResource(R.string.asst_you_said, it),
+                    if (heardHi) "आपने कहा: $it" else stringResource(R.string.asst_you_said, it),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = Spacing.xs, end = 34.dp, top = 2.dp),
@@ -517,13 +536,14 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
             }
         }
         MessageKind.ASSISTANT -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
-            Bubble(m.text, user = false, time = time, speakerLabel = stringResource(R.string.assistant_from_daraza))
+            Bubble(m.text, user = false, time = time, speakerLabel = msgText(msgHi, R.string.assistant_from_daraza, "Daraza"), hi = msgHi)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ListenButton(m, state, actions)
-                CopyMessageTextButton(m.text)
+                ListenButton(m, state, actions, msgHi)
+                CopyMessageTextButton(m.text, msgHi)
             }
         }
         MessageKind.ANSWER -> {
+            val answerHi = msgHi
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 TintedCircleIcon(
                     icon = painterResource(R.drawable.ic_sparkles),
@@ -545,7 +565,7 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                             Column(modifier = Modifier.padding(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                                     Icon(painterResource(R.drawable.ic_nav_analytics), contentDescription = null, tint = ext.onMintTile, modifier = Modifier.size(16.dp))
-                                    Text(stringResource(R.string.asst_figures_title), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ext.onMintTile)
+                                    Text(msgText(answerHi, R.string.asst_figures_title, "आपके बहीखाते से आँकड़े"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = ext.onMintTile)
                                 }
                                 m.lines.forEachIndexed { idx, l ->
                                     if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
@@ -554,7 +574,7 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                                         Text(l.value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
                                     }
                                 }
-                                Text(stringResource(R.string.asst_figures_note), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                                Text(msgText(answerHi, R.string.asst_figures_note, "इस फ़ोन पर Daraza द्वारा गणना की गई।"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
                             }
                         }
                     }
@@ -564,15 +584,15 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ListenButton(m, state, actions)
-                        CopyMessageTextButton(m.text)
+                        ListenButton(m, state, actions, answerHi)
+                        CopyMessageTextButton(m.text, answerHi)
                         m.loanId?.let { id ->
                             OutlinedButton(
                                 onClick = { nav.onOpenLoan(id) },
                                 shape = RoundedCornerShape(50),
                                 contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = 4.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                            ) { Text(stringResource(R.string.asst_open_loan), style = MaterialTheme.typography.labelMedium) }
+                            ) { Text(msgText(answerHi, R.string.asst_open_loan, "कर्ज़ खोलें"), style = MaterialTheme.typography.labelMedium) }
                         }
                         if (m.lines.isNotEmpty()) {
                             OutlinedButton(
@@ -580,7 +600,7 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                                 shape = RoundedCornerShape(50),
                                 contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = 4.dp),
                                 modifier = Modifier.defaultMinSize(minHeight = 36.dp),
-                            ) { Text(stringResource(R.string.asst_view_analytics), style = MaterialTheme.typography.labelMedium) }
+                            ) { Text(msgText(answerHi, R.string.asst_view_analytics, "विश्लेषण देखें"), style = MaterialTheme.typography.labelMedium) }
                         }
                         Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -589,7 +609,7 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
         }
         MessageKind.PROPOSAL -> m.action?.let { ProposalCard(m, it, state, actions) }
         MessageKind.CHOICES -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Bubble(m.text, user = false, time = time, speakerLabel = stringResource(R.string.assistant_from_daraza))
+            Bubble(m.text, user = false, time = time, speakerLabel = msgText(msgHi, R.string.assistant_from_daraza, "Daraza"), hi = msgHi)
             if (m.status == AssistantViewModel.STATUS_OPEN) {
                 m.choices.forEachIndexed { i, label ->
                     OutlinedButton(
@@ -600,17 +620,19 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
                         modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Size.minTouchTarget),
                     ) { Text(label, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth()) }
                 }
-            } else m.status?.removePrefix(AssistantViewModel.STATUS_CHOSE)?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.asst_you_chose, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            } else m.status?.removePrefix(AssistantViewModel.STATUS_CHOSE)?.takeIf { it.isNotBlank() }?.let {
+                Text(if (msgHi) "आपने चुना: $it" else stringResource(R.string.asst_you_chose, it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         MessageKind.RESULT -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             DarazaCard(Modifier.fillMaxWidth(), containerColor = ext.mintTile, border = null) {
-                Text(stringResource(R.string.asst_saved_label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ext.onMintTile)
+                Text(msgText(msgHi, R.string.asst_saved_label, "सेव हुआ"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = ext.onMintTile)
                 Text(m.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = Spacing.xxs))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                ListenButton(m, state, actions)
-                m.loanId?.let { id -> TextButton(onClick = { nav.onOpenLoan(id) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_loan)) } }
-                m.borrowerId?.let { id -> TextButton(onClick = { nav.onOpenBorrower(id) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(stringResource(R.string.asst_open_borrower)) } }
+                ListenButton(m, state, actions, msgHi)
+                m.loanId?.let { id -> TextButton(onClick = { nav.onOpenLoan(id) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(msgText(msgHi, R.string.asst_open_loan, "कर्ज़ खोलें")) } }
+                m.borrowerId?.let { id -> TextButton(onClick = { nav.onOpenBorrower(id) }, modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget)) { Text(msgText(msgHi, R.string.asst_open_borrower, "उधारकर्ता खोलें")) } }
             }
         }
         MessageKind.ERROR -> ErrorCard(m, isLast, state, nav, actions)
@@ -618,13 +640,13 @@ private fun MessageItem(m: UiMessage, state: AssistantUiState, nav: AssistantNav
 }
 
 @Composable
-private fun ListenButton(m: UiMessage, state: AssistantUiState, actions: AssistantActions) {
+private fun ListenButton(m: UiMessage, state: AssistantUiState, actions: AssistantActions, hi: Boolean = false) {
     val speaking = state.speakingMessageId == m.id
     TextButton(
         onClick = { actions.onToggleSpeak(m.id, m.text) },
         enabled = !state.isBusy || speaking,
         modifier = Modifier.defaultMinSize(minHeight = Size.minTouchTarget),
-    ) { Text(stringResource(if (speaking) R.string.asst_stop_listening else R.string.asst_listen)) }
+    ) { Text(msgText(hi, if (speaking) R.string.asst_stop_listening else R.string.asst_listen, if (speaking) "रोकें" else "सुनें")) }
 }
 
 @Composable
@@ -637,7 +659,7 @@ private fun CopyIcon(copied: Boolean, contentDescription: String?, tint: Color =
 }
 
 @Composable
-private fun CopyMessageTextButton(text: String) {
+private fun CopyMessageTextButton(text: String, hi: Boolean = false) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(text) { mutableStateOf(false) }
     TextButton(
@@ -650,12 +672,12 @@ private fun CopyMessageTextButton(text: String) {
     ) {
         CopyIcon(
             copied = copied,
-            contentDescription = stringResource(R.string.asst_copy_message_cd),
+            contentDescription = msgText(hi, R.string.asst_copy_message_cd, "संदेश कॉपी करें"),
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(14.dp),
         )
         Text(
-            stringResource(if (copied) R.string.asst_copied else R.string.asst_copy_message),
+            msgText(hi, if (copied) R.string.asst_copied else R.string.asst_copy_message, if (copied) "कॉपी हुआ" else "कॉपी"),
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             softWrap = false,
@@ -665,7 +687,7 @@ private fun CopyMessageTextButton(text: String) {
 }
 
 @Composable
-private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: String, showCopy: Boolean = false) {
+private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: String, showCopy: Boolean = false, hi: Boolean = false) {
     val ext = DarazaTheme.colors
     val clipboard = LocalClipboardManager.current
     var copied by remember(text) { mutableStateOf(false) }
@@ -690,7 +712,10 @@ private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: Str
                 modifier = Modifier.padding(end = Spacing.xs, bottom = if (time != null) 20.dp else 2.dp),
             )
         }
-        Column(horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+        Column(
+            modifier = Modifier.weight(1f, fill = false),
+            horizontalAlignment = if (user) Alignment.End else Alignment.Start,
+        ) {
             Surface(
                 shape = shape,
                 color = if (user) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
@@ -723,12 +748,12 @@ private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: Str
                         ) {
                             CopyIcon(
                                 copied = copied,
-                                contentDescription = stringResource(R.string.asst_copy_message_cd),
+                                contentDescription = msgText(hi, R.string.asst_copy_message_cd, "संदेश कॉपी करें"),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(12.dp),
                             )
                             Text(
-                                stringResource(if (copied) R.string.asst_copied else R.string.asst_copy_message),
+                                msgText(hi, if (copied) R.string.asst_copied else R.string.asst_copy_message, if (copied) "कॉपी हुआ" else "कॉपी"),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 softWrap = false,
@@ -760,6 +785,7 @@ private fun Bubble(text: String, user: Boolean, time: String?, speakerLabel: Str
 private fun ProposalCard(m: UiMessage, action: ProposedAction, state: AssistantUiState, actions: AssistantActions) {
     val pending = m.status == ActionStatus.PENDING.name
     val ext = DarazaTheme.colors
+    val cardHi = m.hindi ?: (state.respondInHindi || AiStrings.containsDevanagari(action.card.title))
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Image(
             painter = painterResource(R.drawable.daraza_dashboard_logo),
@@ -768,7 +794,7 @@ private fun ProposalCard(m: UiMessage, action: ProposedAction, state: AssistantU
             modifier = Modifier.padding(top = Spacing.xs).size(30.dp),
         )
         DarazaCard(Modifier.weight(1f).testTag("proposal_card"), containerColor = MaterialTheme.colorScheme.surface) {
-            Text(stringResource(R.string.asst_understood), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(msgText(cardHi, R.string.asst_understood, "मैंने यह समझा"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Text(action.card.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 2.dp))
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(top = Spacing.sm),
@@ -788,7 +814,7 @@ private fun ProposalCard(m: UiMessage, action: ProposedAction, state: AssistantU
             }
             action.card.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.xs)) }
             if (pending) {
-                Text(stringResource(R.string.asst_nothing_saved_yet), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.sm))
+                Text(msgText(cardHi, R.string.asst_nothing_saved_yet, "पुष्टि करने तक कुछ भी सेव नहीं होता।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.sm))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs).height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -801,7 +827,7 @@ private fun ProposalCard(m: UiMessage, action: ProposedAction, state: AssistantU
                         modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget).testTag("edit_action"),
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(stringResource(R.string.action_edit), textAlign = TextAlign.Center, modifier = Modifier.padding(start = Spacing.xxs))
+                        Text(msgText(cardHi, R.string.action_edit, "बदलें"), textAlign = TextAlign.Center, modifier = Modifier.padding(start = Spacing.xxs))
                     }
                     val executing = state.phase == Phase.EXECUTING
                     Button(
@@ -812,17 +838,22 @@ private fun ProposalCard(m: UiMessage, action: ProposedAction, state: AssistantU
                         modifier = Modifier.weight(1f).fillMaxHeight().defaultMinSize(minHeight = Size.minTouchTarget).testTag("confirm_action"),
                     ) {
                         Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(stringResource(if (executing) R.string.asst_saving else R.string.asst_confirm), textAlign = TextAlign.Center, modifier = Modifier.padding(start = Spacing.xxs))
+                        Text(msgText(cardHi, if (executing) R.string.asst_saving else R.string.asst_confirm, if (executing) "सेव हो रहा है…" else "पुष्टि करें"), textAlign = TextAlign.Center, modifier = Modifier.padding(start = Spacing.xxs))
                     }
                 }
                 TextButton(
                     onClick = { actions.onCancelAction(m.id) },
                     enabled = !state.isBusy,
                     modifier = Modifier.align(Alignment.CenterHorizontally).defaultMinSize(minHeight = Size.minTouchTarget).testTag("cancel_action"),
-                ) { Text(stringResource(R.string.action_cancel)) }
+                ) { Text(msgText(cardHi, R.string.action_cancel, "रद्द करें")) }
             } else {
                 Text(
-                    stringResource(when (m.status) { ActionStatus.EXECUTED.name -> R.string.asst_status_saved; ActionStatus.CANCELLED.name -> R.string.asst_status_cancelled; ActionStatus.SUPERSEDED.name -> R.string.asst_status_replaced; else -> R.string.asst_status_closed }),
+                    when (m.status) {
+                        ActionStatus.EXECUTED.name -> msgText(cardHi, R.string.asst_status_saved, "सेव हो गया। यह अब आपके बहीखाते में है।")
+                        ActionStatus.CANCELLED.name -> msgText(cardHi, R.string.asst_status_cancelled, "रद्द किया गया। कुछ सेव नहीं हुआ।")
+                        ActionStatus.SUPERSEDED.name -> msgText(cardHi, R.string.asst_status_replaced, "नीचे संपादित संस्करण से बदल दिया गया।")
+                        else -> msgText(cardHi, R.string.asst_status_closed, "बंद।")
+                    },
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Spacing.sm),
                 )
             }
@@ -906,12 +937,14 @@ private fun StatusStrip(state: AssistantUiState, actions: AssistantActions) {
     val notice = state.recordingNotice
     val note = state.speechNote
     if (label == null && notice == null && note == null && state.voiceInfo == null) return
+    val pendingMsg = state.messages.lastOrNull { it.kind == MessageKind.PROPOSAL && it.status == ActionStatus.PENDING.name }
+    val waitingHindi = state.phase == Phase.WAITING_CONFIRMATION && (pendingMsg?.hindi ?: state.respondInHindi)
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column {
             HorizontalDivider(color = DarazaTheme.colors.hairlineBorder)
             Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.screenHorizontal, vertical = Spacing.xs).semantics { liveRegion = LiveRegionMode.Polite }) {
                 if (label != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = if (state.phase == Phase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("phase_label"))
+                    Text(msgText(waitingHindi, label, "आपकी पुष्टि की प्रतीक्षा"), style = MaterialTheme.typography.labelLarge, color = if (state.phase == Phase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, modifier = Modifier.testTag("phase_label"))
                     if (state.phase == Phase.THINKING) TextButton(onClick = actions.onCancelThinking, contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 2.dp), modifier = Modifier.defaultMinSize(minHeight = 32.dp)) { Text(stringResource(R.string.action_cancel)) }
                     if (state.phase == Phase.SPEAKING) TextButton(onClick = actions.onStopSpeaking, contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = 2.dp), modifier = Modifier.defaultMinSize(minHeight = 32.dp)) { Text(stringResource(R.string.asst_stop_listening)) }
                 }

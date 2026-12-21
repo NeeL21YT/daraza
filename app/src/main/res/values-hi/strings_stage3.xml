@@ -5,16 +5,16 @@
     <string name="action_add_first_borrower">पहला उधारकर्ता जोड़ें</string>
     <string name="action_add_new_borrower">नया उधारकर्ता जोड़ें</string>
     <string name="action_apply_change">बदलाव लागू करें</string>
-    <string name="action_archive">आर्काइव करें</string>
+    <string name="action_archive">संग्रहीत करें</string>
     <string name="action_back">वापस</string>
     <string name="action_cancel">रद्द करें</string>
     <string name="action_change_rate">ब्याज दर बदलें</string>
     <string name="action_close">बंद करें</string>
     <string name="action_confirm_save">हाँ, सेव करें</string>
     <string name="action_correct_repayment">यह भुगतान सुधारें</string>
-    <string name="action_create_loan">लोन बनाएँ</string>
+    <string name="action_create_loan">कर्ज़ बनाएँ</string>
     <string name="action_edit">बदलें</string>
-    <string name="action_edit_loan">लोन बदलें</string>
+    <string name="action_edit_loan">कर्ज़ बदलें</string>
     <string name="action_next">आगे</string>
     <string name="action_ok">ठीक है</string>
     <string name="action_pay_full">पूरी राशि चुकाएँ (%1$s)</string>
@@ -26,14 +26,14 @@
     <string name="action_review_repayment">भुगतान की समीक्षा करें</string>
     <string name="action_review_settle">निपटान की समीक्षा करें</string>
     <string name="action_save">सेव करें</string>
-    <string name="action_settle_loan">लोन बंद करें</string>
+    <string name="action_settle_loan">कर्ज़ बंद करें</string>
     <string name="action_settle_now">अभी बंद करें</string>
     <string name="action_transaction_history">लेन-देन इतिहास</string>
     <string name="action_view_borrower">उधारकर्ता देखें</string>
 
     <!-- ===== Dashboard ===== -->
     <string name="principal_outstanding">बकाया मूलधन</string>
-    <string name="overdue_loans">अतिदेय लोन</string>
+    <string name="overdue_loans">अतिदेय कर्ज़</string>
     <string name="repayments_received">प्राप्त भुगतान</string>
 
     <!-- ===== Borrowers ===== -->
@@ -45,35 +45,35 @@
     <string name="borrower_form_hint">केवल नाम ज़रूरी है। फ़ोन नंबर होने से उधारकर्ता को ढूँढना आसान होता है।</string>
     <string name="borrower_not_found_title">उधारकर्ता नहीं मिला</string>
     <string name="borrower_not_found_body">यह उधारकर्ता नहीं मिल सका।</string>
-    <string name="borrower_status_archived">आर्काइव्ड</string>
+    <string name="borrower_status_archived">संग्रहीत</string>
     <string name="borrower_status_overdue">अतिदेय</string>
     <string name="borrower_status_active">सक्रिय</string>
     <string name="borrower_status_settled">सब चुक्ता</string>
-    <string name="borrower_status_no_loans">अभी कोई लोन नहीं</string>
-    <string name="archive_confirm_title">इस उधारकर्ता को आर्काइव करें?</string>
-    <string name="archive_confirm_body">ये आपकी सक्रिय सूची से छिप जाएँगे। इनके लोन और भुगतान इतिहास सुरक्षित रहेंगे और आप इन्हें कभी भी वापस ला सकते हैं।</string>
+    <string name="borrower_status_no_loans">अभी कोई कर्ज़ नहीं</string>
+    <string name="archive_confirm_title">इस उधारकर्ता को संग्रहीत करें?</string>
+    <string name="archive_confirm_body">ये आपकी सक्रिय सूची से छिप जाएँगे। इनके कर्ज़ और भुगतान इतिहास सुरक्षित रहेंगे और आप इन्हें कभी भी वापस ला सकते हैं।</string>
     <string name="add_borrower_inline_hint">इन्हें अभी जोड़ें। अब तक दर्ज की गई सारी जानकारी सुरक्षित रहेगी।</string>
     <string name="contact_none">अभी कोई संपर्क जानकारी नहीं जोड़ी गई है।</string>
     <string name="section_contact">संपर्क विवरण</string>
-    <string name="section_loan_history">लोन</string>
-    <string name="loans_none_for_borrower">अभी कोई लोन नहीं।</string>
-    <string name="loan_row_title">%1$s का लोन</string>
+    <string name="section_loan_history">कर्ज़</string>
+    <string name="loans_none_for_borrower">अभी कोई कर्ज़ नहीं।</string>
+    <string name="loan_row_title">%1$s का कर्ज़</string>
     <string name="loan_row_lent">दिया गया: %1$s</string>
-    <string name="filter_archived">आर्काइव्ड (%1$d)</string>
-    <string name="filter_open_ended">बिना तय तिथि</string>
+    <string name="filter_archived">संग्रहीत (%1$d)</string>
+    <string name="filter_open_ended">अनिश्चित अवधि</string>
     <string name="filter_fixed_term">नियत अवधि</string>
     <string name="sort_name">अ–ज्ञ</string>
     <string name="sort_outstanding">सबसे बड़ा बकाया</string>
     <string name="ledger_no_match_title">कोई उधारकर्ता नहीं मिला</string>
     <string name="ledger_no_match_body">कोई अन्य खोज या फ़िल्टर आज़माएँ।</string>
-    <string name="ledger_no_archived">कोई आर्काइव किया हुआ उधारकर्ता नहीं।</string>
+    <string name="ledger_no_archived">कोई संग्रहीत उधारकर्ता नहीं।</string>
     <plurals name="active_loans_count">
-        <item quantity="one">%d सक्रिय लोन</item>
-        <item quantity="other">%d सक्रिय लोन</item>
+        <item quantity="one">%d सक्रिय कर्ज़</item>
+        <item quantity="other">%d सक्रिय कर्ज़</item>
     </plurals>
     <plurals name="loans_count">
-        <item quantity="one">%d लोन</item>
-        <item quantity="other">%d लोन</item>
+        <item quantity="one">%d कर्ज़</item>
+        <item quantity="other">%d कर्ज़</item>
     </plurals>
 
     <!-- ===== Form fields ===== -->
@@ -108,9 +108,9 @@
     <string name="error_amount_required">राशि दर्ज करें।</string>
     <string name="error_amount_positive">शून्य से अधिक राशि दर्ज करें।</string>
     <string name="error_amount_too_large">यह राशि बहुत अधिक है।</string>
-    <string name="error_lending_date_future">लोन देने की तारीख भविष्य की नहीं हो सकती।</string>
-    <string name="error_maturity_required">लोन चुकाने की अंतिम तारीख चुनें।</string>
-    <string name="error_maturity_after_lending">अंतिम तारीख लोन देने की तारीख के बाद की होनी चाहिए।</string>
+    <string name="error_lending_date_future">कर्ज़ देने की तारीख भविष्य की नहीं हो सकती।</string>
+    <string name="error_maturity_required">कर्ज़ चुकाने की अंतिम तारीख चुनें।</string>
+    <string name="error_maturity_after_lending">अंतिम तारीख कर्ज़ देने की तारीख के बाद की होनी चाहिए।</string>
     <string name="error_rate_required">ब्याज दर दर्ज करें।</string>
     <string name="error_custom_days">1 से 3650 के बीच दिनों की संख्या दर्ज करें।</string>
     <string name="error_overdue_rate_required">अंतिम तिथि के बाद लागू होने वाली दर दर्ज करें।</string>
@@ -122,8 +122,8 @@
     <!-- ===== Common labels ===== -->
     <string name="label_borrower">उधारकर्ता</string>
     <string name="label_amount_lent">दी गई राशि</string>
-    <string name="label_lending_date">लोन देने की तारीख</string>
-    <string name="label_loan_type">लोन का प्रकार</string>
+    <string name="label_lending_date">कर्ज़ देने की तारीख</string>
+    <string name="label_loan_type">कर्ज़ का प्रकार</string>
     <string name="label_maturity_date">अंतिम तिथि</string>
     <string name="label_interest_rate">ब्याज दर</string>
     <string name="label_interest_type">ब्याज प्रकार</string>
@@ -135,14 +135,14 @@
     <string name="label_total_outstanding">कुल बकाया</string>
     <string name="label_total_lent">कुल दिया गया</string>
     <string name="label_repayments_received">प्राप्त भुगतान</string>
-    <string name="label_active_loans">सक्रिय लोन</string>
-    <string name="label_settled_loans">चुक्ता लोन</string>
+    <string name="label_active_loans">सक्रिय कर्ज़</string>
+    <string name="label_settled_loans">चुक्ता कर्ज़</string>
     <string name="label_original_principal">मूल दी गई राशि</string>
     <string name="label_outstanding_principal">बकाया मूलधन</string>
     <string name="label_outstanding_interest">बकाया ब्याज</string>
     <string name="label_accrued_interest">जुड़ा ब्याज</string>
     <string name="label_capitalized_interest">मूलधन में जुड़ा ब्याज</string>
-    <string name="label_days_elapsed">लोन दिए हुए दिन</string>
+    <string name="label_days_elapsed">कर्ज़ दिए हुए दिन</string>
     <string name="label_next_compounding">अगली बार ब्याज जुड़ने की तिथि</string>
     <string name="label_rate_changes">दर बदलाव</string>
     <string name="label_received">प्राप्त</string>
@@ -165,14 +165,14 @@
     <string name="status_matured">आज देय</string>
     <string name="status_overdue">अतिदेय</string>
     <string name="status_settled">चुक्ता</string>
-    <string name="status_draft">ड्राफ़्ट</string>
+    <string name="status_draft">प्रारूप</string>
     <string name="status_cancelled">रद्द</string>
-    <string name="loan_type_fixed">नियत अवधि लोन</string>
+    <string name="loan_type_fixed">नियत अवधि कर्ज़</string>
     <string name="loan_type_fixed_desc">इसकी अंतिम तिथि तय होती है। यदि वापसी की तारीख तय है तो इसे चुनें।</string>
-    <string name="loan_type_open">बिना तय तिथि का लोन</string>
-    <string name="loan_type_open_desc">कोई अंतिम तिथि नहीं। लोन बंद होने तक ब्याज जुड़ता रहता है।</string>
+    <string name="loan_type_open">अनिश्चित अवधि कर्ज़</string>
+    <string name="loan_type_open_desc">कोई अंतिम तिथि नहीं। कर्ज़ बंद होने तक ब्याज जुड़ता रहता है।</string>
     <string name="open_ended_no_maturity">खुली अवधि — कोई तय अंतिम तिथि नहीं।</string>
-    <string name="open_ended_hint">किसी अंतिम तिथि की ज़रूरत नहीं। जब भी भुगतान मिले दर्ज करें और पूरा चुकने पर लोन बंद करें।</string>
+    <string name="open_ended_hint">किसी अंतिम तिथि की ज़रूरत नहीं। जब भी भुगतान मिले दर्ज करें और पूरा चुकने पर कर्ज़ बंद करें।</string>
 
     <!-- ===== Interest settings (plain language) ===== -->
     <string name="calc_simple">साधारण ब्याज</string>
@@ -229,17 +229,17 @@
     <string name="section_compounding">ब्याज कितनी बार जुड़ता है?</string>
     <string name="section_day_counting">दिनों की गिनती</string>
     <string name="section_overdue">अंतिम तिथि के बाद</string>
-    <string name="section_loan_terms">लोन की शर्तें</string>
+    <string name="section_loan_terms">कर्ज़ की शर्तें</string>
     <string name="overdue_toggle">अंतिम तिथि के बाद अलग ब्याज दर लगाएँ</string>
     <string name="overdue_toggle_help">वैकल्पिक। बंद होने पर सामान्य दर ही जारी रहती है।</string>
     <string name="overdue_rate_help">अंतिम तिथि के बाद के समय के लिए सामान्य दर की जगह लागू होती है।</string>
 
     <!-- ===== Create-loan wizard ===== -->
-    <string name="create_loan_title">नया लोन</string>
+    <string name="create_loan_title">नया कर्ज़</string>
     <string name="step_borrower">आप किसे उधार दे रहे हैं?</string>
     <string name="step_borrower_help">कोई उधारकर्ता चुनें, या नया जोड़ें।</string>
     <string name="step_amount">राशि और तारीख</string>
-    <string name="step_type">लोन का प्रकार</string>
+    <string name="step_type">कर्ज़ का प्रकार</string>
     <string name="step_interest">ब्याज</string>
     <string name="step_repayment">भुगतान का हिसाब</string>
     <string name="step_review">समीक्षा</string>
@@ -260,32 +260,32 @@
     <string name="estimate_3_months">3 माह बाद, %1$s को</string>
     <string name="estimate_1_year">1 वर्ष बाद, %1$s को</string>
     <string name="estimate_line">लगभग ब्याज %1$s, कुल लगभग %2$s</string>
-    <string name="create_confirm_title">यह लोन बनाएँ?</string>
+    <string name="create_confirm_title">यह कर्ज़ बनाएँ?</string>
     <string name="create_confirm_body">%2$s को %1$s उधार दें?</string>
-    <string name="loan_created">लोन बन गया</string>
+    <string name="loan_created">कर्ज़ बन गया</string>
 
     <!-- ===== Loan details ===== -->
-    <string name="loan_details_title">लोन का विवरण</string>
-    <string name="loan_not_found_title">लोन नहीं मिला</string>
-    <string name="loan_not_found_body">यह लोन नहीं मिल सका।</string>
-    <string name="loan_identifier">लोन %1$s</string>
+    <string name="loan_details_title">कर्ज़ का विवरण</string>
+    <string name="loan_not_found_title">कर्ज़ नहीं मिला</string>
+    <string name="loan_not_found_body">यह कर्ज़ नहीं मिल सका।</string>
+    <string name="loan_identifier">कर्ज़ %1$s</string>
     <string name="lent_on">दिया गया: %1$s</string>
     <string name="due_on">देय तिथि: %1$s</string>
     <string name="balance_as_of">%1$s तक की स्थिति</string>
-    <string name="balance_unavailable">इस लोन का बकाया निकाला नहीं जा सका।</string>
-    <string name="overdue_banner_title">यह लोन अतिदेय है</string>
+    <string name="balance_unavailable">इस कर्ज़ का बकाया निकाला नहीं जा सका।</string>
+    <string name="overdue_banner_title">यह कर्ज़ अतिदेय है</string>
     <string name="overdue_banner_body">इसकी देय तिथि %1$s थी और पूरा भुगतान नहीं हुआ है। ब्याज लगातार जुड़ रहा है। बकाया राशि: %2$s।</string>
-    <string name="settled_banner_title">यह लोन चुकता हो चुका है</string>
+    <string name="settled_banner_title">यह कर्ज़ चुकता हो चुका है</string>
     <string name="settled_banner_body">%1$s को पूरा चुका दिया गया।</string>
     <string name="settled_banner_body_unknown">पूरा चुका दिया गया।</string>
     <string name="settled_no_more_repayments">अब नए भुगतान दर्ज नहीं किए जा सकते। इतिहास सुरक्षित रहेगा।</string>
-    <string name="repayments_closed_settled">यह लोन चुकता है। अब भुगतान दर्ज नहीं किए जा सकते।</string>
-    <string name="repayments_closed_other">यह लोन भुगतान के लिए खुला नहीं है।</string>
-    <string name="loan_settled_message">लोन बंद हो गया</string>
+    <string name="repayments_closed_settled">यह कर्ज़ चुकता है। अब भुगतान दर्ज नहीं किए जा सकते।</string>
+    <string name="repayments_closed_other">यह कर्ज़ भुगतान के लिए खुला नहीं है।</string>
+    <string name="loan_settled_message">कर्ज़ बंद हो गया</string>
 
     <!-- ===== Repayments ===== -->
     <string name="repayment_title">भुगतान दर्ज करें</string>
-    <string name="settle_title">लोन बंद करें</string>
+    <string name="settle_title">कर्ज़ बंद करें</string>
     <string name="repayment_correct_title">भुगतान सुधारें</string>
     <string name="repayment_from">%1$s से भुगतान</string>
     <string name="repayment_saved">भुगतान दर्ज हुआ</string>
@@ -300,12 +300,12 @@
     <string name="preview_title">क्या असर होगा</string>
     <string name="preview_as_of">%1$s तक के बकाया के आधार पर</string>
     <string name="preview_enter_amount">यह देखने के लिए प्राप्त राशि दर्ज करें कि वह कैसे समायोजित होगी।</string>
-    <string name="preview_settles">यह भुगतान लोन को पूरी तरह चुकता कर देता है।</string>
+    <string name="preview_settles">यह भुगतान कर्ज़ को पूरी तरह चुकता कर देता है।</string>
     <string name="confirm_repayment_title">यह भुगतान दर्ज करें?</string>
     <string name="confirm_repayment_body">%2$s से %1$s प्राप्त होना दर्ज करें?</string>
     <string name="confirm_correct_title">यह भुगतान बदलें?</string>
-    <string name="confirm_settle_title">यह लोन बंद करें?</string>
-    <string name="confirm_settle_body">आप ठीक बकाया राशि %1$s के साथ यह लोन बंद कर रहे हैं। लोन चुक्ता माना जाएगा।</string>
+    <string name="confirm_settle_title">यह कर्ज़ बंद करें?</string>
+    <string name="confirm_settle_body">आप ठीक बकाया राशि %1$s के साथ यह कर्ज़ बंद कर रहे हैं। कर्ज़ चुक्ता माना जाएगा।</string>
     <string name="confirm_allocation">ब्याज: %1$s · मूलधन: %2$s</string>
     <string name="confirm_remaining">इसके बाद शेष: %1$s</string>
     <string name="repayment_history_title">भुगतान</string>
@@ -315,37 +315,37 @@
     <string name="repayment_reversed_tag">निरस्त</string>
     <string name="repayment_detail_title">%1$s का भुगतान</string>
     <string name="reverse_confirm_title">यह भुगतान वापस लें?</string>
-    <string name="reverse_confirm_body">भुगतान इतिहास में निरस्त के रूप में रहेगा और लोन पहले की स्थिति में लौट आएगा। कृपया कारण लिखें।</string>
+    <string name="reverse_confirm_body">भुगतान इतिहास में निरस्त के रूप में रहेगा और कर्ज़ पहले की स्थिति में लौट आएगा। कृपया कारण लिखें।</string>
     <string name="transaction_history_title">लेन-देन इतिहास</string>
     <string name="transactions_empty_title">अभी कोई लेन-देन नहीं</string>
     <string name="transactions_empty_body">पैसा देने और लेने पर प्रविष्टियाँ यहाँ दिखेंगी।</string>
     <string name="show_interest_entries">ब्याज प्रविष्टियाँ दिखाएँ</string>
     <string name="tx_dates">तारीख %1$s · दर्ज %2$s</string>
-    <string name="tx_loan_created">लोन बनाया गया</string>
+    <string name="tx_loan_created">कर्ज़ बनाया गया</string>
     <string name="tx_repayment">भुगतान प्राप्त</string>
     <string name="tx_interest_accrued">ब्याज जुड़ा</string>
     <string name="tx_interest_capitalized">ब्याज मूलधन में जुड़ा</string>
     <string name="tx_rate_changed">ब्याज दर बदली</string>
     <string name="tx_matured">देय तिथि पूरी</string>
     <string name="tx_overdue">अतिदेय हुआ</string>
-    <string name="tx_settled">लोन चुक्ता</string>
+    <string name="tx_settled">कर्ज़ चुक्ता</string>
     <string name="tx_adjustment">समायोजन</string>
     <string name="tx_reversal">निरस्तीकरण</string>
-    <string name="pick_loan_title">किस लोन का भुगतान मिला?</string>
-    <string name="pick_loan_empty_title">कोई खुला लोन नहीं</string>
-    <string name="pick_loan_empty_body">भुगतान दर्ज करने के लिए आपके पास कोई खुला लोन नहीं है।</string>
+    <string name="pick_loan_title">किस कर्ज़ का भुगतान मिला?</string>
+    <string name="pick_loan_empty_title">कोई खुला कर्ज़ नहीं</string>
+    <string name="pick_loan_empty_body">भुगतान दर्ज करने के लिए आपके पास कोई खुला कर्ज़ नहीं है।</string>
 
     <!-- ===== Editing a loan and changing the rate ===== -->
-    <string name="edit_loan_title">लोन संपादित करें</string>
-    <string name="edit_not_allowed_title">यह लोन बदला नहीं जा सकता</string>
-    <string name="edit_not_allowed_body">चुक्ता या रद्द किया गया लोन बदला नहीं जा सकता।</string>
+    <string name="edit_loan_title">कर्ज़ संपादित करें</string>
+    <string name="edit_not_allowed_title">यह कर्ज़ बदला नहीं जा सकता</string>
+    <string name="edit_not_allowed_body">चुक्ता या रद्द किया गया कर्ज़ बदला नहीं जा सकता।</string>
     <string name="terms_editable_hint">आप राशि और अंतिम तिथि बदल सकते हैं क्योंकि अभी तक कोई भुगतान दर्ज नहीं हुआ है।</string>
     <string name="terms_locked_hint">राशि और अंतिम तिथि लॉक हैं क्योंकि भुगतान दर्ज हो चुके हैं। आप अभी भी नोट्स बदल सकते हैं या किसी तारीख से ब्याज दर बदल सकते हैं।</string>
-    <string name="loan_updated">लोन अपडेट किया गया</string>
+    <string name="loan_updated">कर्ज़ अपडेट किया गया</string>
     <string name="confirm_edit_title">ये बदलाव सेव करें?</string>
     <string name="confirm_edit_amount">दी गई राशि %1$s से बदलकर %2$s हो जाएगी।</string>
     <string name="confirm_edit_maturity">अंतिम तिथि %1$s से बदलकर %2$s हो जाएगी।</string>
-    <string name="confirm_edit_effect">नई शर्तों के अनुसार लोन देने की तारीख से ब्याज की फिर से गणना होगी। यह केवल इसलिए संभव है क्योंकि कोई भुगतान दर्ज नहीं हुआ है।</string>
+    <string name="confirm_edit_effect">नई शर्तों के अनुसार कर्ज़ देने की तारीख से ब्याज की फिर से गणना होगी। यह केवल इसलिए संभव है क्योंकि कोई भुगतान दर्ज नहीं हुआ है।</string>
     <string name="rate_change_intro">ब्याज दर बदलने से पहले का अर्जित ब्याज नहीं बदलता। नई दर आपकी चुनी तारीख से लागू होती है।</string>
     <string name="rate_change_title">ब्याज दर बदलें</string>
     <string name="rate_current">वर्तमान दर: %1$s</string>

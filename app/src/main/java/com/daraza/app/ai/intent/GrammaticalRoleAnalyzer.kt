@@ -64,19 +64,19 @@ object GrammaticalRoleAnalyzer {
         """\b(new loan|another loan|second loan|add loan|create loan|naya loan|nava loan|dusra loan|doosra loan)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val NEW_LOAN_HINDI = listOf("नया लोन", "नई लोन", "नया कर्ज़", "दूसरा लोन", "और एक लोन")
+    private val NEW_LOAN_HINDI = listOf("नया लोन", "नई लोन", "नया कर्ज़", "नया कर्ज", "दूसरा लोन", "दूसरा कर्ज़", "और एक लोन", "और एक कर्ज़")
 
     private val PORTFOLIO_QUERY_CUE = Regex(
         """\b(in\s+total|total\s+of|total\s+money|all\s+loans|all\s+borrowers|all\s+lenders|all\s+people|from\s+all|of\s+all|for\s+all|what\s+about\s+all|how\s+about\s+all|both\s+loans|both\s+borrowers|both\s+lenders|everyone|everybody|overall|altogether|combined|will\s+i\s+earn|will\s+i\s+get|i\s+earn|i\s+get|sabka|sabhi|dono\s+loan|kul|kitna\s+milega)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val PORTFOLIO_QUERY_HINDI = listOf("सबका", "सभी का", "सभी उधारकर्ता", "दोनों लोन", "कुल", "सभी लोन", "सभी")
+    private val PORTFOLIO_QUERY_HINDI = listOf("सबका", "सभी का", "सभी उधारकर्ता", "दोनों लोन", "दोनों कर्ज़", "कुल", "सभी लोन", "सभी कर्ज़", "सभी")
 
     private val LOAN_DETAILS_CUE = Regex(
         """\b(when\s+(?:did|was|were)|which date|what date|loan date|lending date|took\s+(?:a\s+|the\s+)?loans?|take\s+(?:a\s+|the\s+)?loans?|taken\s+(?:a\s+|the\s+)?loans?|kab\s+loan|loan\s+kab|kab\s+diya|kab\s+liya|kab\s+liye|kab\s+udhaar|udhaar\s+kab|tarikh|tareekh|loan details)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val LOAN_DETAILS_HINDI = listOf("कब लोन", "लोन कब", "कब दिया", "कब लिया", "कब उधार", "तारीख")
+    private val LOAN_DETAILS_HINDI = listOf("कब लोन", "लोन कब", "कब कर्ज़", "कर्ज़ कब", "कब कर्ज", "कब दिया", "कब लिया", "कब उधार", "तारीख")
 
     private val REPAYMENT_HISTORY_CUE = Regex(
         """\b(repayment history|paid back|repaid|repayments?\b|wapas\s+kiya|wapas\s+kiye|kitna\s+chukaya|kitna\s+wapas|ne\s+kitna\s+(wapas|vapas))\b""",
@@ -100,7 +100,7 @@ object GrammaticalRoleAnalyzer {
         """\b(in\s+total|total\s+of|all\s+loans|all\s+borrowers|all\s+lenders|all\s+people|from\s+all|of\s+all|for\s+all|what\s+about\s+all|how\s+about\s+all|both\s+loans|both\s+borrowers|both\s+lenders|both\s+of\s+them|both|everyone|everybody|overall|altogether|combined|sabka|sabhi|sab|dono\s+loan|dono|kul)\b|\ball\s*\??$""",
         RegexOption.IGNORE_CASE,
     )
-    val ALL_LOANS_HINDI = listOf("सबका", "सभी का", "सभी उधारकर्ता", "दोनों लोन", "दोनों", "कुल", "सभी लोन", "सभी")
+    val ALL_LOANS_HINDI = listOf("सबका", "सभी का", "सभी उधारकर्ता", "दोनों लोन", "दोनों कर्ज़", "दोनों", "कुल", "सभी लोन", "सभी कर्ज़", "सभी")
 
     private val INTEREST_QUERY_CUE = Regex(
         """\b(interest|intrest|interst|intarest|intrst|byaj|byaaj|byaaz|vyaj|vyaaj|biyaj)\b""",
@@ -168,14 +168,14 @@ object GrammaticalRoleAnalyzer {
         RegexOption.IGNORE_CASE,
     )
     private val ENGLISH_LEND_VERB = Regex(
-        """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+[a-z]+\s+(?:\d+(?:\.\d+)?|₹|rs)|(?:give|gave)\s+(?:[a-z]+|\d+(?:\.\d+)?|₹|rs).*?\b(?:to\s+[a-z]+|loan|rupees|rs|₹|interest)|borrowed\b.*\b(?:from\s+me|rupees|rs|₹|thousand|lakh|\d)|(?:took|taken)\b(?:\s+a\s+loan(?:\s+of)?)?.*\bfrom\s+me\b|\btook\s+(?:[\d,]+|₹|rs|a\s+loan\s+of\s+[\d,]+|one|two|three|four|five|ten|twenty|fifty)\b.*\b(?:rupees|rs|₹|interest|percent|%|return|repay)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
+        """\b(?:i\s+lent|lent\s+[a-z]|lend\s+[a-z]|(?:give|gave)\s+[a-z]+\s+(?:\d+(?:\.\d+)?|₹|rs)|(?:give|gave)\s+(?:(?:a\s+)?loan\b|(?:[a-z]+|\d+(?:\.\d+)?|₹|rs).*?\b(?:to\s+[a-z]+|loan|rupees|rs|₹|interest))|(?:grant|granted|issue|issued|extend|extended|sanction|sanctioned|disburse|disbursed)\s+(?:(?:a\s+)?loan\b|[a-z]+\s+(?:(?:a\s+)?loan\b|(?:\d+(?:\.\d+)?|₹|rs|rupees)\b))|borrowed\b.*\b(?:from\s+me|rupees|rs|₹|thousand|lakh|\d)|(?:took|taken)\b(?:\s+a\s+loan(?:\s+of)?)?.*\bfrom\s+me\b|\btook\s+(?:[\d,]+|₹|rs|a\s+loan\s+of\s+[\d,]+|one|two|three|four|five|ten|twenty|fifty)\b.*\b(?:rupees|rs|₹|interest|percent|%|return|repay)|create\s+(?:a\s+)?loan|add\s+(?:a\s+)?loan)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val HINGLISH_LEND_CUE = Regex(
         """\bko\b.*\b(?:udhaar|udhar|loan|diye|diya)\b|\b(?:ne\s+)?(?:mujh\s*se|mere\s*se|ham\s*se|hum\s*se)\b.*\b(?:udhaar|udhar|loan|liye|liya)\b""",
         RegexOption.IGNORE_CASE,
     )
-    private val HINDI_LEND_CUE = Regex("""को.*(?:उधार|लोन|दिए|दिया)|(?:मुझ\s*से|मेरे\s*से|हम\s*से).*(?:उधार|लोन|लिए|लिया)""")
+    private val HINDI_LEND_CUE = Regex("""को.*(?:उधार|लोन|कर्ज़|कर्ज|ऋण|दिए|दिया)|(?:मुझ\s*से|मेरे\s*से|हम\s*से).*(?:उधार|लोन|कर्ज़|कर्ज|ऋण|लिए|लिया)""")
     private val QUERY_ABOUT_LOAN_CUE = Regex(
         """\b(?:when\s+did|did\s+[a-z\u0900-\u097F]+\s+(?:take|took|borrow)|has\s+[a-z\u0900-\u097F]+\s+taken|how\s+much|is\s+this|what\s+is|who\s+owes|who\s+took|which\s+loan|kitna|kitne|kitni|kab|kaun)\b""",
         RegexOption.IGNORE_CASE,
@@ -309,7 +309,7 @@ object GrammaticalRoleAnalyzer {
         text.isNotBlank() && (
             LOAN_DETAILS_CUE.containsMatchIn(text) ||
                 LOAN_DETAILS_HINDI.any { text.contains(it) } ||
-                (text.contains("कब") && listOf("लोन", "उधार", "दिया", "लिया", "लिए").any { text.contains(it) })
+                (text.contains("कब") && listOf("लोन", "कर्ज़", "कर्ज", "ऋण", "उधार", "दिया", "लिया", "लिए").any { text.contains(it) })
             )
 
     fun looksLikeRepaymentHistoryQuery(text: String): Boolean =

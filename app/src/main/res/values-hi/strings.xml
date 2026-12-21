@@ -20,16 +20,16 @@
     <string name="dashboard_mic_cd">Daraza से बात करें</string>
     <string name="overview_title">सारांश</string>
     <string name="total_outstanding">कुल बकाया</string>
-    <string name="active_loans">सक्रिय लोन</string>
+    <string name="active_loans">सक्रिय कर्ज़</string>
     <string name="interest_accrued">जुड़ा हुआ ब्याज</string>
-    <string name="overview_empty_note">अभी कोई उधार रिकॉर्ड नहीं है। लोन जोड़ते ही ये आँकड़े अपडेट हो जाएँगे।</string>
+    <string name="overview_empty_note">अभी कोई उधार रिकॉर्ड नहीं है। कर्ज़ जोड़ते ही ये आँकड़े अपडेट हो जाएँगे।</string>
     <string name="quick_actions_title">त्वरित कार्य</string>
-    <string name="action_add_loan">लोन जोड़ें</string>
+    <string name="action_add_loan">कर्ज़ जोड़ें</string>
     <string name="action_record_repayment">भुगतान दर्ज करें</string>
     <string name="action_view_ledger">खाता देखें</string>
     <string name="recent_activity_title">हाल की गतिविधि</string>
     <string name="recent_activity_empty_title">अभी कोई गतिविधि नहीं</string>
-    <string name="recent_activity_empty_body">आपके द्वारा दर्ज किए गए लोन और भुगतान यहाँ दिखेंगे।</string>
+    <string name="recent_activity_empty_body">आपके द्वारा दर्ज किए गए कर्ज़ और भुगतान यहाँ दिखेंगे।</string>
 
     <!-- Ledger -->
     <string name="ledger_title">मेरा खाता</string>
@@ -39,14 +39,14 @@
     <string name="filter_active">सक्रिय</string>
     <string name="filter_overdue">अतिदेय</string>
     <string name="filter_settled">चुक्ता</string>
-    <string name="ledger_add_loan">लोन जोड़ें</string>
+    <string name="ledger_add_loan">कर्ज़ जोड़ें</string>
     <string name="ledger_empty_title">आपके उधार के रिकॉर्ड यहाँ दिखेंगे।</string>
     <string name="ledger_empty_body">दिए गए पैसे, भुगतान और बकाया राशि का हिसाब एक ही जगह रखें।</string>
 
     <!-- Assistant -->
     <string name="assistant_opening">नमस्ते! मैं Daraza हूँ। आप मुझसे अपने उधार के रिकॉर्ड के बारे में पूछ सकते हैं या जो करना है वह बता सकते हैं।</string>
     <string name="prompt_owed">मुझे कुल कितना पैसा मिलना बाकी है?</string>
-    <string name="prompt_new_loan">मुझे नया लोन दर्ज करना है।</string>
+    <string name="prompt_new_loan">मुझे नया कर्ज़ दर्ज करना है।</string>
     <string name="prompt_not_repaid">किसने अभी तक भुगतान नहीं किया है?</string>
     <string name="prompt_interest">मैंने कितना ब्याज कमाया है?</string>
     <string name="assistant_input_placeholder">Daraza को संदेश लिखें</string>
@@ -83,7 +83,7 @@
     <string name="privacy_local_title">आपके फ़ोन पर सुरक्षित</string>
     <string name="privacy_local_body">आपके सभी रिकॉर्ड इस फ़ोन के लोकल डेटाबेस में रहते हैं। Daraza का कोई सर्वर नहीं है और आपका डेटा अपलोड नहीं होता।</string>
     <string name="privacy_offline_title">ऑफ़लाइन काम करता है</string>
-    <string name="privacy_offline_body">लोन, भुगतान, बकाया, विश्लेषण और एन्क्रिप्टेड बैकअप बिना इंटरनेट के काम करते हैं। इंटरनेट केवल वैकल्पिक सहायक और आवाज़ के लिए, आपकी अपनी कुंजियों के साथ उपयोग होता है।</string>
+    <string name="privacy_offline_body">कर्ज़, भुगतान, बकाया, विश्लेषण और एन्क्रिप्टेड बैकअप बिना इंटरनेट के काम करते हैं। इंटरनेट केवल वैकल्पिक सहायक और आवाज़ के लिए, आपकी अपनी कुंजियों के साथ उपयोग होता है।</string>
     <string name="privacy_no_account_title">अकाउंट की ज़रूरत नहीं</string>
     <string name="privacy_no_account_body">कोई साइन-अप या लॉगिन नहीं है। ऐप खोलें और शुरू करें।</string>
     <string name="settings_backup">बैकअप और रिकवरी</string>
@@ -127,12 +127,12 @@
     <string name="analytics_trends">रुझान</string>
     <string name="analytics_monthly_activity">मासिक गतिविधि</string>
     <string name="analytics_empty_title">इस अवधि में कोई गतिविधि नहीं</string>
-    <string name="analytics_empty_body">चुनी गई अवधि में दर्ज लोन और भुगतान यहाँ दिखेंगे।</string>
+    <string name="analytics_empty_body">चुनी गई अवधि में दर्ज कर्ज़ और भुगतान यहाँ दिखेंगे।</string>
     <string name="analytics_balance_period_note">बकाया राशि वर्तमान मान है; अवधि फ़िल्टर नीचे की गतिविधि और लेन-देन पर लागू होता है।</string>
     <string name="analytics_interest_note">जुड़ा ब्याज प्राप्त नकद नहीं है। वसूला गया ब्याज केवल दर्ज भुगतान बँटवारे से गिना जाता है।</string>
-    <string name="analytics_rankings_basis">सबसे बड़ा सक्रिय लोन वर्तमान बकाया के आधार पर है। उधारकर्ता का कोई जोखिम मूल्यांकन नहीं किया जाता।</string>
-    <string name="analytics_largest_active_loan">सबसे बड़ा सक्रिय लोन</string>
-    <string name="analytics_closed_loans">बंद हुए लोन</string>
+    <string name="analytics_rankings_basis">सबसे बड़ा सक्रिय कर्ज़ वर्तमान बकाया के आधार पर है। उधारकर्ता का कोई जोखिम मूल्यांकन नहीं किया जाता।</string>
+    <string name="analytics_largest_active_loan">सबसे बड़ा सक्रिय कर्ज़</string>
+    <string name="analytics_closed_loans">बंद हुए कर्ज़</string>
     <string name="outstanding_interest">बकाया ब्याज</string>
     <string name="total_principal_lent">कुल दिया गया मूलधन</string>
     <string name="total_repayments">प्राप्त भुगतान</string>

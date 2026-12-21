@@ -555,4 +555,32 @@ class AiUiTest : UiTestBase() {
         waitForText("Loan created.")
         assertEquals(1, count("loans"))
     }
+
+    @Test fun swappingSpeakChipFromHindiToEnRespectsEnModeForCopiedDevanagariMessage() {
+        useGemini()
+        ai.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"रिया","principal":2000,"interest_rate":3,"interest_period":"MONTHLY","loan_type":"FIXED_TERM","maturity_date":"2028-06-10"}}""")
+        launchApp(); openTab("Assistant")
+
+        rule.onNodeWithTag("voice_script_hi").performClick()
+        askAssistant("मैं रिया को ₹2000 उधार दिए 3% ब्याज पर हर महीने और वह मुझे लौटा देगी 10 जून 2028 को")
+        waitForText("यह कर्ज़ बनाएँ?")
+        assertShown("नियत अवधि")
+        assertShown("आपकी पुष्टि की प्रतीक्षा")
+        tap("रद्द करें")
+        waitForText("रद्द किया गया। कुछ सेव नहीं हुआ।")
+
+        // Swap back to EN and re-send the copied Devanagari prompt: card and chrome must respect EN mode.
+        rule.onNodeWithTag("voice_script_en").performClick()
+        rule.onNodeWithTag("copy_previous_button").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("send_button") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        ai.gemini.reply("""{"intent":"CREATE_LOAN","entities":{"borrower_name":"रिया","principal":2000,"interest_rate":3,"interest_period":"MONTHLY","loan_type":"FIXED_TERM","maturity_date":"2028-06-10"}}""")
+        rule.onNodeWithTag("send_button").performClick()
+        waitForText("Create this loan?")
+        assertShown("Fixed-term")
+        assertShown("Waiting for your confirmation")
+        tap("Confirm")
+        waitForText("Loan created.")
+        assertShown("Saved")
+        assertEquals(1, count("loans"))
+    }
 }
