@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -324,6 +326,7 @@ private fun AmountStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> U
 }
 
 // ============================================================ 3. type
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TypeStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Unit) {
     DarazaCard(modifier = Modifier.fillMaxWidth(), contentPadding = Spacing.xs) {
@@ -342,9 +345,13 @@ private fun TypeStep(state: CreateLoanUiState, onEvent: (CreateLoanEvent) -> Uni
                     supportingText = stringResource(R.string.maturity_help), minDate = state.lendingDate.plusDays(1),
                 )
                 Text(stringResource(R.string.maturity_quick), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
                     listOf(1L to R.string.quick_1_month, 3L to R.string.quick_3_months, 6L to R.string.quick_6_months, 12L to R.string.quick_1_year).forEach { (months, label) ->
-                        AssistChip(onClick = { onEvent(CreateLoanEvent.MaturityAfterMonths(months)) }, label = { Text(stringResource(label)) })
+                        AssistChip(onClick = { onEvent(CreateLoanEvent.MaturityAfterMonths(months)) }, label = { Text(stringResource(label), maxLines = 1) })
                     }
                 }
             }
