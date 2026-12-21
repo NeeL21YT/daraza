@@ -33,6 +33,7 @@ interface LedgerGateway {
     suspend fun simulateRepayment(
         input: NewRepayment,
         principalBasis: InterestPrincipalBasis = InterestPrincipalBasis.REMAINING_PRINCIPAL,
+        projectionDate: LocalDate? = null,
     ): DomainResult<RepaymentSimulation>
 }
 
@@ -52,6 +53,9 @@ class RepositoryLedgerGateway(
         (repaymentRepository.getRepayments(loanId, includeReversed = false) as? DomainResult.Success)?.value.orEmpty()
     override suspend fun balanceOn(loanId: String, date: LocalDate) = loanRepository.getLoanBalance(loanId, date)
     override suspend fun preview(input: NewRepayment) = repaymentRepository.previewRepayment(input)
-    override suspend fun simulateRepayment(input: NewRepayment, principalBasis: InterestPrincipalBasis) =
-        repaymentRepository.simulateRepayment(input, principalBasis)
+    override suspend fun simulateRepayment(
+        input: NewRepayment,
+        principalBasis: InterestPrincipalBasis,
+        projectionDate: LocalDate?,
+    ) = repaymentRepository.simulateRepayment(input, principalBasis, projectionDate)
 }

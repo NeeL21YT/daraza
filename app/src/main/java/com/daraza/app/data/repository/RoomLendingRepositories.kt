@@ -190,8 +190,11 @@ private class RoomRepaymentRepository(
         }
 
     override suspend fun previewRepayment(input: NewRepayment, replacingRepaymentId: String?) = service.previewRepayment(input, replacingRepaymentId)
-    override suspend fun simulateRepayment(input: NewRepayment, principalBasis: com.daraza.app.domain.model.InterestPrincipalBasis) =
-        service.simulateRepayment(input, principalBasis)
+    override suspend fun simulateRepayment(
+        input: NewRepayment,
+        principalBasis: com.daraza.app.domain.model.InterestPrincipalBasis,
+        projectionDate: LocalDate?,
+    ) = service.simulateRepayment(input, principalBasis, projectionDate)
     override suspend fun reverseRepayment(repaymentId: String, reason: String) = service.reverseRepayment(repaymentId, reason)
     override suspend fun replaceRepayment(repaymentId: String, replacement: NewRepayment, reason: String) =
         service.replaceRepayment(repaymentId, replacement, reason)

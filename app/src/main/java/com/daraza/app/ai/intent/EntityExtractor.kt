@@ -514,6 +514,29 @@ object EntityExtractor {
         return findAllTextDateHits(norm, today).lastOrNull { it.date.isAfter(baseDate) }?.date
     }
 
+    /**
+     * Resolves a hypothetical repayment date and an optional later projection date from natural text:
+     * - "pay ₹2000 now (`अभी`), how much interest by March 17" -> `(today, 2027-03-17)`
+     * - "pay ₹2000 on 15 Jan 2027, how much interest by 17 Mar 2027" -> `(2027-01-15, 2027-03-17)`
+     * - "pay ₹2000 on 17 Mar 2027" -> `(2027-03-17, null)`
+     */
+    fun resolveWhatIfTwoDatesFromText(userText: String, today: LocalDate, priorText: String = ""): Pair<LocalDate?, LocalDate?> {
+        if (userText.isBlank()) return null to null
+        val norm = normalizeDateText(userText)
+        val hasNow = PAYMENT_NOW_EN.containsMatchIn(norm) || PAYMENT_NOW_HI.containsMatchIn(norm)
+        val hits = findAllTextDateHits(userText, today, priorText).map { it.date }.distinct().sorted()
+        if (hasNow) {
+            val proj = hits.firstOrNull { it.isAfter(today) }
+            return today to proj
+        }
+        if (hits.size >= 2) {
+            val pay = hits.first()
+            val proj = hits.lastOrNull { it.isAfter(pay) }
+            return pay to proj
+        }
+        return resolveExplicitReturnDateFromText(userText, today, priorText) to null
+    }
+
     fun resolveExplicitReturnDateFromText(userText: String, today: LocalDate, priorText: String): LocalDate? {
         if (userText.isBlank()) return null
         if (TODAY_CUE.containsMatchIn(userText) || TODAY_HINDI.any { userText.contains(it) }) return today
@@ -910,6 +933,8 @@ object EntityExtractor {
     private val END_OF_NEXT_MONTH_HINDI = listOf("अगले महीने के अंत")
     private val END_OF_THIS_MONTH_CUE = Regex("""\bend of (?:this )?month\b""", RegexOption.IGNORE_CASE)
     private val END_OF_THIS_MONTH_HINDI = listOf("इस महीने के अंत")
+    private val PAYMENT_NOW_EN = Regex("""\b(?:right\s+now|now|today|aaj)\b""", RegexOption.IGNORE_CASE)
+    private val PAYMENT_NOW_HI = Regex("""(?<![\p{L}\p{M}])(?:आज|अभी|अभि)(?![\p{L}\p{M}])(?!\s*तक(?![\p{L}\p{M}]))""")
     private val DATE_HINT_CUE = Regex("""\b(\d{4}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|today|tomorrow|next|month|week|day|year)\b""", RegexOption.IGNORE_CASE)
     private val DATE_HINT_HINDI = listOf("आज", "कल", "परसों", "महीने", "माह", "दिन", "सप्ताह", "साल", "जनवरी", "फ़रवरी", "फरवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")
     private val YESTERDAY_CUE = Regex("""\b(yesterday|kal)\b""", RegexOption.IGNORE_CASE)

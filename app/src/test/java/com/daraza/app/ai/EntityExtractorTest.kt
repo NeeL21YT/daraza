@@ -164,5 +164,44 @@ class EntityExtractorTest {
         assertNull(EntityExtractor.resolveTextDate("मैं 19 तारीख को ₹2000 दूंगा", dec21))
         assertNull(EntityExtractor.resolveTextDate("मुझे मैं 5000 रुपये दिए", dec21))
     }
+
+    @Test fun `resolves two-date what-if repayment and projection dates`() {
+        assertEquals(
+            dec21 to LocalDate.of(2027, 3, 17),
+            EntityExtractor.resolveWhatIfTwoDatesFromText(
+                "अगर राहुल मुझे ₹2000 अभी दे दे और तो मुझे मार्च 17 तक कितना ब्याज मिलेगा",
+                dec21,
+            ),
+        )
+        assertEquals(
+            dec21 to LocalDate.of(2027, 3, 17),
+            EntityExtractor.resolveWhatIfTwoDatesFromText(
+                "If Rahul pays ₹2000 today, how much interest by 17 Mar 2027?",
+                dec21,
+            ),
+        )
+        assertEquals(
+            LocalDate.of(2027, 1, 15) to LocalDate.of(2027, 3, 17),
+            EntityExtractor.resolveWhatIfTwoDatesFromText(
+                "If Rahul pays ₹2000 on 15 Jan 2027, how much interest by 17 Mar 2027?",
+                dec21,
+            ),
+        )
+        assertEquals(
+            LocalDate.of(2027, 3, 17) to null,
+            EntityExtractor.resolveWhatIfTwoDatesFromText(
+                "What if Rahul returns ₹2000 on 17 Mar 2027?",
+                dec21,
+            ),
+        )
+        // "अभी तक" means "so far", not paying right now.
+        assertEquals(
+            LocalDate.of(2027, 3, 17) to null,
+            EntityExtractor.resolveWhatIfTwoDatesFromText(
+                "अगर राहुल अभी तक 17 मार्च को ₹2000 दे",
+                dec21,
+            ),
+        )
+    }
 }
 

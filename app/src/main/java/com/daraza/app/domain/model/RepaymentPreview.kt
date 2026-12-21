@@ -30,4 +30,6 @@ data class RepaymentSimulation(
     val balanceAfterOneMonth: LoanBalance? = null,
     val baselineAfterOneMonth: LoanBalance? = null,
     val balanceAtMaturity: LoanBalance? = null,
+    val balanceAtProjection: LoanBalance? = null,
+    val baselineAtProjection: LoanBalance? = null,
 )

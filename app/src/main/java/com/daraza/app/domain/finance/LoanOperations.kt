@@ -178,6 +178,7 @@ object LoanOperations {
         today: LocalDate,
         recordedAt: Instant = Instant.EPOCH,
         principalBasis: InterestPrincipalBasis = InterestPrincipalBasis.REMAINING_PRINCIPAL,
+        projectionDate: LocalDate? = null,
     ): DomainResult<RepaymentSimulation> {
         val simToday = maxOf(today, repaymentDate)
         val req = NewRepayment(snapshot.loan.id, amount, repaymentDate, PaymentMethod.CASH)
@@ -208,6 +209,16 @@ object LoanOperations {
             }?.let { maturity ->
                 LoanBalanceCalculator.calculate(afterSnapshot, maturity).getOrNull()
             }
+            val atProjection = projectionDate?.takeIf {
+                !prepared.settlesLoan && it.isAfter(repaymentDate)
+            }?.let { target ->
+                LoanBalanceCalculator.calculate(afterSnapshot, target).getOrNull()
+            }
+            val baseProjection = projectionDate?.takeIf {
+                !prepared.settlesLoan && it.isAfter(repaymentDate)
+            }?.let { target ->
+                LoanBalanceCalculator.calculate(snapshot, target).getOrNull()
+            }
             val policy = curCfg.repaymentAllocation
             RepaymentSimulation(
                 preview = RepaymentPreview(
@@ -226,6 +237,8 @@ object LoanOperations {
                 balanceAfterOneMonth = afterOneMonth,
                 baselineAfterOneMonth = baselineOneMonth,
                 balanceAtMaturity = atMaturity,
+                balanceAtProjection = atProjection,
+                baselineAtProjection = baseProjection,
             ).asSuccess()
         }
     }

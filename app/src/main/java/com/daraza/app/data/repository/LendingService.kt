@@ -458,10 +458,11 @@ internal class LendingService(
     suspend fun simulateRepayment(
         request: NewRepayment,
         principalBasis: com.daraza.app.domain.model.InterestPrincipalBasis = com.daraza.app.domain.model.InterestPrincipalBasis.REMAINING_PRINCIPAL,
+        projectionDate: LocalDate? = null,
     ): DomainResult<com.daraza.app.domain.model.RepaymentSimulation> = atomic {
         val snapshot = load(request.loanId).let { if (it is DomainResult.Failure) return@atomic it else (it as DomainResult.Success).value }
         val at = nextRecordedAt(request.loanId)
-        LoanOperations.simulateRepayment(snapshot, request.amount, request.repaymentDate, today(), at.plusMillis(1), principalBasis)
+        LoanOperations.simulateRepayment(snapshot, request.amount, request.repaymentDate, today(), at.plusMillis(1), principalBasis, projectionDate)
     }
 
     private suspend fun reverseInside(repaymentId: String, reason: String): DomainResult<Repayment> {

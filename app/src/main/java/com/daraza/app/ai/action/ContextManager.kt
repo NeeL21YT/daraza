@@ -312,27 +312,38 @@ class ContextManager(
         return null
     }
 
-    /** Resolves a return/projection date for what-if simulations without letting small models invent `today`. */
-    fun resolveWhatIfReturnDate(i: Interpretation, userText: String, recentTurns: List<String>): LocalDate? {
+    /** Resolves (repaymentDate, optional projectionDate) for what-if simulations without letting small models invent `today`. */
+    fun resolveWhatIfDates(i: Interpretation, userText: String, recentTurns: List<String>): Pair<LocalDate?, LocalDate?> {
+        val carriedProj = i.entities.projectionDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         if (i.intent == IntentType.SIMULATE_REPAYMENT && i.resolvedLoanId != null && i.entities.date != null) {
-            runCatching { LocalDate.parse(i.entities.date) }.getOrNull()?.let { return it }
+            runCatching { LocalDate.parse(i.entities.date) }.getOrNull()?.let { ret ->
+                return ret to carriedProj?.takeIf { it.isAfter(ret) }
+            }
         }
         val priorText = recentTurns.firstOrNull().orEmpty()
-        EntityExtractor.resolveExplicitReturnDateFromText(userText, ledger.today, priorText)?.let { return it }
+        val (textPay, textProj) = EntityExtractor.resolveWhatIfTwoDatesFromText(userText, ledger.today, priorText)
+        if (textPay != null) {
+            return textPay to (textProj ?: carriedProj)?.takeIf { it.isAfter(textPay) }
+        }
         val modelDate = i.entities.date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             ?: i.entities.month?.let { runCatching { YearMonth.parse(it).atEndOfMonth() }.getOrNull() }
-        // Ignore blindly copied "$today" defaults from small local prompts unless the user actually spoke a date/today word.
         if (modelDate != null && modelDate != ledger.today && EntityExtractor.userTextContainsDateHint(userText)) {
-            return modelDate
+            return modelDate to carriedProj?.takeIf { it.isAfter(modelDate) }
         }
         if (EntityExtractor.parsePrincipalBasisFromText(userText) != null) {
             for (turn in recentTurns) {
                 if (!looksLikeWhatIfAssistantMessage(turn) && !GrammaticalRoleAnalyzer.looksLikeHypotheticalRepayment(turn)) break
-                EntityExtractor.extractExactDateFromPrompt(turn)?.let { return it }
+                EntityExtractor.extractExactDateFromPrompt(turn)?.let { ret ->
+                    return ret to carriedProj?.takeIf { it.isAfter(ret) }
+                }
             }
         }
-        return null
+        return null to carriedProj
     }
+
+    /** Resolves a return/projection date for what-if simulations without letting small models invent `today`. */
+    fun resolveWhatIfReturnDate(i: Interpretation, userText: String, recentTurns: List<String>): LocalDate? =
+        resolveWhatIfDates(i, userText, recentTurns).first
 
     fun extractExplicitDateInReply(userText: String, recentTurns: List<String>): LocalDate? {
         if (userText.isBlank()) return null

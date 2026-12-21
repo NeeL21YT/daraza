@@ -136,6 +136,7 @@ interface RepaymentRepository {
     suspend fun simulateRepayment(
         input: NewRepayment,
         principalBasis: InterestPrincipalBasis = InterestPrincipalBasis.REMAINING_PRINCIPAL,
+        projectionDate: LocalDate? = null,
     ): DomainResult<RepaymentSimulation>
 
     /** Only the most recent active entry of a loan can be reversed. A reason is mandatory. */

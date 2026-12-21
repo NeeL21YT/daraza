@@ -64,6 +64,8 @@ data class Entities(
     val loanType: LoanType? = null,
     val date: String? = null,
     val maturityDate: String? = null,
+    /** Optional future projection date in a two-date what-if repayment query (e.g. pay today, project interest by March 17). */
+    val projectionDate: String? = null,
     val timePeriod: TimePeriod? = null,
     /** yyyy-MM */
     val month: String? = null,

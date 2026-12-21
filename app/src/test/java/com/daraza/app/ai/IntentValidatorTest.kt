@@ -507,6 +507,39 @@ class IntentValidatorTest {
         assertEquals(java.time.LocalDate.of(2027, 5, 19), may19Query.asOfDate)
     }
 
+    @Test fun `two-date what-if pays now and projects interest to target date`() = runTest {
+        ledger.borrower("b-rk", "Rakesh")
+        ledger.loan("l-rk", "b-rk", 30_000, lending = ledger.today.minusDays(4).toString(), rate = "4")
+
+        val askBasis = validator.validate(
+            parse("""{"intent":"SIMULATE_REPAYMENT","entities":{"borrower_name":"Rakesh","amount":2000,"date":"2027-06-17"}}"""),
+            "अगर Rakesh मुझे ₹2000 अभी दे दे और तो मुझे जून 17 तक कितना ब्याज मिलेगा",
+            forceHindi = true,
+        ) as Understanding.Clarify
+        assertEquals(2, askBasis.choices.size)
+        assertTrue(askBasis.question.contains("बकाया मूलधन") && askBasis.question.contains("पूरी मूल राशि"))
+
+        val remQuery = (validator.validate(askBasis.choices[0].interpretation, forceHindi = true) as Understanding.Query).query as LedgerQuery.SimulateRepayment
+        assertEquals(ledger.today, remQuery.repaymentDate)
+        assertEquals(java.time.LocalDate.of(2027, 6, 17), remQuery.projectionDate)
+        assertEquals(com.daraza.app.domain.model.InterestPrincipalBasis.REMAINING_PRINCIPAL, remQuery.principalBasis)
+
+        val fullQuery = (validator.validate(askBasis.choices[1].interpretation, forceHindi = true) as Understanding.Query).query as LedgerQuery.SimulateRepayment
+        assertEquals(ledger.today, fullQuery.repaymentDate)
+        assertEquals(java.time.LocalDate.of(2027, 6, 17), fullQuery.projectionDate)
+        assertEquals(com.daraza.app.domain.model.InterestPrincipalBasis.FULL_PRINCIPAL, fullQuery.principalBasis)
+
+        val remAns = LedgerQueryService(ledger) { true }.answer(remQuery)
+        val fullAns = LedgerQueryService(ledger) { true }.answer(fullQuery)
+        assertTrue(remAns.lines.any { it.label.contains("17 जून 2027 तक कुल ब्याज") })
+        assertTrue(remAns.lines.any { it.label.contains("17 जून 2027 तक ब्याज की बचत") })
+        assertTrue(remAns.summary.contains("17 जून 2027 तक कुल ब्याज"))
+        assertTrue(remAns.summary.contains("ब्याज की बचत"))
+        assertFalse(fullAns.lines.any { it.label.contains("ब्याज की बचत") })
+        assertTrue(fullAns.summary.contains("पूरी ₹30,000.00"))
+        assertNotEquals(remAns.summary, fullAns.summary)
+    }
+
     @Test fun `repayment statement misclassified as monthly summary with isi mahine asks date then remaining vs full basis`() = runTest {
         ledger.borrower("b-lx", "Laxmi")
         ledger.loan("l-lx", "b-lx", 5_000, lending = "2027-02-01", rate = "6")

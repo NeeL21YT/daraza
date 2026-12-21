@@ -69,9 +69,13 @@ class FakeLedger(override val today: LocalDate = LocalDate.parse("2027-03-01")) 
             }
         }
     }
-    override suspend fun simulateRepayment(input: NewRepayment, principalBasis: InterestPrincipalBasis): DomainResult<RepaymentSimulation> {
+    override suspend fun simulateRepayment(
+        input: NewRepayment,
+        principalBasis: InterestPrincipalBasis,
+        projectionDate: java.time.LocalDate?,
+    ): DomainResult<RepaymentSimulation> {
         val s = snapshots.firstOrNull { it.loan.id == input.loanId } ?: return com.daraza.app.domain.error.DomainError.LoanNotFound(input.loanId).asFailure()
-        return LoanOperations.simulateRepayment(s, input.amount, input.repaymentDate, today, Fx.T0, principalBasis)
+        return LoanOperations.simulateRepayment(s, input.amount, input.repaymentDate, today, Fx.T0, principalBasis, projectionDate)
     }
 }
 

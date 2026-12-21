@@ -41,6 +41,7 @@ sealed interface LedgerQuery {
         val amountPaise: Long,
         val repaymentDate: LocalDate,
         val principalBasis: InterestPrincipalBasis = InterestPrincipalBasis.REMAINING_PRINCIPAL,
+        val projectionDate: LocalDate? = null,
     ) : LedgerQuery
 }
 
@@ -245,7 +246,7 @@ class LedgerQueryService(
             }
 
             is LedgerQuery.ExplainInterest -> explain(query.loanId, hi)
-            is LedgerQuery.SimulateRepayment -> simulateRepayment(query.loanId, query.amountPaise, query.repaymentDate, query.principalBasis, hi)
+            is LedgerQuery.SimulateRepayment -> simulateRepayment(query.loanId, query.amountPaise, query.repaymentDate, query.principalBasis, hi, query.projectionDate)
         }
     }
 
@@ -815,13 +816,14 @@ class LedgerQueryService(
         repaymentDate: LocalDate,
         principalBasis: InterestPrincipalBasis,
         hi: Boolean,
+        projectionDate: LocalDate? = null,
     ): QueryAnswer {
         val detail = ledger.loanDetail(loanId) ?: return notFound(hi)
         val name = detail.borrower.name
         val amount = Money.ofPaise(amountPaise)
         val dateText = DateFormatter.format(repaymentDate, hi)
         val req = NewRepayment(loanId, amount, repaymentDate, PaymentMethod.CASH)
-        return when (val r = ledger.simulateRepayment(req, principalBasis)) {
+        return when (val r = ledger.simulateRepayment(req, principalBasis, projectionDate)) {
             is DomainResult.Failure -> {
                 val b = Builder()
                 b.money(AiStrings.tr(hi, "Hypothetical payment ($dateText)", "अनुमानित भुगतान ($dateText)"), amount)
@@ -881,11 +883,32 @@ class LedgerQueryService(
                 } else {
                     null
                 }
-                sim.balanceAfterOneMonth?.let { nextBal ->
-                    b.money(AiStrings.tr(hi, "Owed 1 month later (${oneMonthDateText})", "1 महीने बाद बकाया ($oneMonthDateText)"), nextBal.totalOutstanding)
-                    b.allow(nextBal.totalInterest)
+                val projBal = sim.balanceAtProjection
+                val baseProj = sim.baselineAtProjection
+                val projDateText = projBal?.asOfDate?.let { DateFormatter.format(it, hi) }
+                val projInterestEarned = projBal?.let { it.totalInterest + it.interestPaid }
+                val projInterestSaved = if (!fullBase && projBal != null && baseProj != null) {
+                    ((baseProj.totalInterest + baseProj.interestPaid) - (projBal.totalInterest + projBal.interestPaid))
+                        .takeIf { it.isPositive }
+                } else {
+                    null
                 }
-                interestSaved?.let { b.money(AiStrings.tr(hi, "Interest saved next month", "अगले महीने ब्याज की बचत"), it) }
+                if (projBal != null && projInterestEarned != null) {
+                    b.money(AiStrings.tr(hi, "Total interest by $projDateText", "$projDateText तक कुल ब्याज"), projInterestEarned)
+                    if (!projBal.totalInterest.isZero) {
+                        b.money(AiStrings.tr(hi, "Interest still owed on $projDateText", "$projDateText को बकाया ब्याज"), projBal.totalInterest)
+                    }
+                    b.money(AiStrings.tr(hi, "Owed on $projDateText", "$projDateText को कुल बकाया"), projBal.totalOutstanding)
+                    projInterestSaved?.let {
+                        b.money(AiStrings.tr(hi, "Interest saved by $projDateText", "$projDateText तक ब्याज की बचत"), it)
+                    }
+                } else {
+                    sim.balanceAfterOneMonth?.let { nextBal ->
+                        b.money(AiStrings.tr(hi, "Owed 1 month later (${oneMonthDateText})", "1 महीने बाद बकाया ($oneMonthDateText)"), nextBal.totalOutstanding)
+                        b.allow(nextBal.totalInterest)
+                    }
+                    interestSaved?.let { b.money(AiStrings.tr(hi, "Interest saved next month", "अगले महीने ब्याज की बचत"), it) }
+                }
                 sim.balanceAtMaturity?.let { matBal ->
                     val matDateText = DateFormatter.format(matBal.asOfDate, hi)
                     b.money(AiStrings.tr(hi, "Owed on due date ($matDateText)", "अंतिम तिथि ($matDateText) पर बकाया"), matBal.totalOutstanding)
@@ -903,11 +926,18 @@ class LedgerQueryService(
                             if (fullBase) {
                                 append(" With ongoing interest on the full ${detail.loan.principal.formatInr()},")
                             }
-                            sim.balanceAfterOneMonth?.let { nb ->
-                                append(if (fullBase) " 1 month later ($oneMonthDateText), total owed would be ${nb.totalOutstanding.formatInr()}." else " One month later ($oneMonthDateText), total owed would be ${nb.totalOutstanding.formatInr()}")
-                                if (!fullBase) {
-                                    interestSaved?.let { append(" (saving ${it.formatInr()} in interest that month)") }
-                                    append(".")
+                            if (projBal != null && projInterestEarned != null) {
+                                append(if (fullBase) " by $projDateText" else " By $projDateText")
+                                append(", total interest would be ${projInterestEarned.formatInr()} (${p.toInterest.formatInr()} paid + ${projBal.totalInterest.formatInr()} still owed) and total owed ${projBal.totalOutstanding.formatInr()}")
+                                if (!fullBase) projInterestSaved?.let { append(" (saving ${it.formatInr()} in interest)") }
+                                append(".")
+                            } else {
+                                sim.balanceAfterOneMonth?.let { nb ->
+                                    append(if (fullBase) " 1 month later ($oneMonthDateText), total owed would be ${nb.totalOutstanding.formatInr()}." else " One month later ($oneMonthDateText), total owed would be ${nb.totalOutstanding.formatInr()}")
+                                    if (!fullBase) {
+                                        interestSaved?.let { append(" (saving ${it.formatInr()} in interest that month)") }
+                                        append(".")
+                                    }
                                 }
                             }
                         }
@@ -924,10 +954,16 @@ class LedgerQueryService(
                             if (fullBase) {
                                 append(" पूरी ${detail.loan.principal.formatInr()} राशि पर ब्याज जारी रखने से,")
                             }
-                            sim.balanceAfterOneMonth?.let { nb ->
-                                append(" 1 महीने बाद ($oneMonthDateText) कुल बकाया ${nb.totalOutstanding.formatInr()} होगा")
-                                if (!fullBase) interestSaved?.let { append(" (उस महीने ${it.formatInr()} ब्याज की बचत)") }
+                            if (projBal != null && projInterestEarned != null) {
+                                append(" $projDateText तक कुल ब्याज ${projInterestEarned.formatInr()} बनेगा (${p.toInterest.formatInr()} प्राप्त + ${projBal.totalInterest.formatInr()} बकाया) और कुल बकाया ${projBal.totalOutstanding.formatInr()} होगा")
+                                if (!fullBase) projInterestSaved?.let { append(" (${it.formatInr()} ब्याज की बचत)") }
                                 append("।")
+                            } else {
+                                sim.balanceAfterOneMonth?.let { nb ->
+                                    append(" 1 महीने बाद ($oneMonthDateText) कुल बकाया ${nb.totalOutstanding.formatInr()} होगा")
+                                    if (!fullBase) interestSaved?.let { append(" (उस महीने ${it.formatInr()} ब्याज की बचत)") }
+                                    append("।")
+                                }
                             }
                         }
                     }

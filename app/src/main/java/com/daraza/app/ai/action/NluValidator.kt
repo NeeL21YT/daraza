@@ -1358,7 +1358,7 @@ class NluValidator(
     ): Understanding {
         val borrowerResolved = context.resolveContextualBorrower(i, userText, recentTurns)
         val rawAmount = context.resolveContextualAmountPaise(borrowerResolved, userText, recentTurns, forWhatIf = true)
-        val resolvedDate = context.resolveWhatIfReturnDate(borrowerResolved, userText, recentTurns)
+        val (resolvedDate, projectionDate) = context.resolveWhatIfDates(borrowerResolved, userText, recentTurns)
         val basis = borrowerResolved.entities.interestBasis ?: EntityExtractor.parsePrincipalBasisFromText(userText)
         val base = borrowerResolved.copy(
             intent = IntentType.SIMULATE_REPAYMENT,
@@ -1366,6 +1366,7 @@ class NluValidator(
                 amountPaise = rawAmount,
                 principalPaise = null,
                 date = resolvedDate?.toString(),
+                projectionDate = projectionDate?.toString(),
                 interestBasis = basis,
             ),
         )
@@ -1512,6 +1513,7 @@ class NluValidator(
                         rawAmount,
                         resolvedDate,
                         basis ?: InterestPrincipalBasis.REMAINING_PRINCIPAL,
+                        projectionDate = projectionDate?.takeIf { it.isAfter(resolvedDate) },
                     ),
                 )
             }
